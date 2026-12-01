@@ -16,7 +16,18 @@ Zeltは`AsyncLocalStorage`（ALS）なしでも実行できます。リクエス
 
 ## 方式の選択
 
-coreの初期状態は`sync`で、Node組み込みモジュールをimportしません。非同期の暗黙伝播を使う場合は、別エントリからALSを有効にしてからruntimeを作成します。
+コンテキスト方式はアプリが宣言します。`createApp`の既定値は`async`です。`await`後に暗黙のコンテキスト取得を使わないアプリは`sync`を宣言します。
+
+```typescript
+import { createApp, http } from '@zeltjs/core';
+
+const app = createApp([http({ controllers: [] })], { contextMode: 'sync' });
+app.contextMode; // 'sync'
+```
+
+アダプタやruntimeが宣言された方式を変えることはありません。ALSが有効なNode上でも、`sync`のアプリは`sync`のままで、暗黙取得は非同期区間へ延長されません。
+
+`async`のアプリを実行するにはALSが必要です。ALSは別エントリで提供される独立した機能で、core自体はNode組み込みモジュールをimportしません。runtimeを作成する前に有効にします。
 
 ```typescript
 import { createApp, http } from '@zeltjs/core';
@@ -25,14 +36,14 @@ import { enableAsyncContext } from '@zeltjs/core/async-context';
 enableAsyncContext();
 
 const app = createApp([http({ controllers: [] })]);
-const runtime = await app.createRuntime({ contextMode: 'async' });
+const runtime = await app.createRuntime();
 ```
 
-`enableAsyncContext()`は複数回呼んでも同じ状態です。有効化後に作成するruntimeの既定値は`async`になります。既存runtimeの方式は変わりません。ALSが有効な環境でも、`contextMode: 'sync'`を明示したruntimeの暗黙取得は非同期区間へ延長されません。
+`enableAsyncContext()`はプロセス全体に効き、複数回呼んでも同じ状態です。`async`のアプリを実行可能にするだけで、アプリの方式は変えません。
 
-Node・Bun・Lambda・ElectronアダプタはALSを有効にし、既定で`async`を選びます。各アダプタの`contextMode`で`sync`も選べます。Cloudflare WorkersアダプタはALSをimportせず、Zeltのcoreコンテキスト処理のための`nodejs_compat`・`nodejs_als`は不要です。アプリケーションの別の依存がこれらのフラグを必要とする場合はあります。
+Node・Bun・Lambda・Electronアダプタは`enableAsyncContext()`を呼びます。Cloudflare Workers・txiki.js・tinyjsのアダプタはALSをimportしないため、これらのランタイムで動かすアプリは`{ contextMode: 'sync' }`を宣言します。Cloudflare Workersでは代わりに`nodejs_als`（または`nodejs_compat`）を有効にし、runtime作成前に自分で`enableAsyncContext()`を呼ぶこともできます。アプリケーションの別の依存がこれらのフラグを必要とする場合はあります。
 
-ALSを有効にせず`async`を指定すると、runtime作成時にエラーになります。自動で同期方式に切り替えて再実行はしません。
+ALSを有効にせず`async`のアプリのruntimeを作成すると、`TypeError`になります。自動で同期方式に切り替えはしません。
 
 ## 移植できるhandlerの書き方
 
@@ -79,4 +90,4 @@ class ExampleController {
 - DB：自動トランザクション伝播には`async`が必要です。この変更でDBのトランザクション設計は変更していません。
 - CLI・GraphQL：`args(...)`をメソッドのデフォルト引数で受け取ります。非同期のresolver解決後にも、呼び出し時の実行コンテキストを復元します。
 
-移植性を確認するテストでは、`onTest`に`{ contextMode: 'sync' }`を渡します。`await`後の暗黙取得が必要なテストは、setupで`enableAsyncContext()`を呼べます。
+`@zeltjs/testing`の`onTest`・`createTestTarget`は、`async`のアプリに対してALSを自動で有効にします。そのため、テストも本番と同じ方式で動きます。移植性を確認するテストでは、`{ contextMode: 'sync' }`を宣言したアプリを使います。

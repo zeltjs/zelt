@@ -7,6 +7,8 @@ slug: /getting-started
 
 ZeltはNode.js、Bun、Cloudflare Workersなどの上で動作します。環境を切り替えるには、`onNode()` を `onBun()` に変更するだけです。
 
+アプリの[実行コンテキスト](./async-context)は既定で`async`で、`AsyncLocalStorage`を必要とします。既定のCloudflare Workersなど、これを持たないランタイムでは`createApp(features, { contextMode: 'sync' })`を宣言します。
+
 ## パッケージ {#packages}
 
 Zeltは目的別のパッケージに分割されています。各機能がどこにあるかは以下の通りです:

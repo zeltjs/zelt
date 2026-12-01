@@ -148,6 +148,9 @@ No feature registration is needed — inject `TaskService` wherever you need it.
 
 ```typescript
 import { Controller, Post, TaskService, createApp, http, inject } from '@zeltjs/core';
+import { enableAsyncContext } from '@zeltjs/core/async-context';
+
+enableAsyncContext();
 
 @Controller('/users')
 class UserController {
@@ -190,13 +193,15 @@ work on Lambda.
 
 ## Deploy Anywhere
 
-Same application code, different adapters:
+Same application code, different adapters. An app that also targets runtimes without `AsyncLocalStorage`, such as Cloudflare Workers, declares `contextMode: 'sync'`:
 
 ```typescript
 import { createApp, http } from '@zeltjs/core';
 import { lambdaHandler } from '@zeltjs/adapter-lambda';
 
-const app = createApp([http({ controllers: [UserController] }), lambdaHandler()]);
+const app = createApp([http({ controllers: [UserController] }), lambdaHandler()], {
+  contextMode: 'sync',
+});
 
 // Node.js
 import { onNode, serve } from '@zeltjs/adapter-node';

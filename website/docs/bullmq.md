@@ -183,6 +183,7 @@ To start workers, ensure they are instantiated at startup:
 
 ```typescript
 import { createApp, inject, Config, Env, http } from '@zeltjs/core';
+import { onNode } from '@zeltjs/adapter-node';
 type ConnectionOptions = { host?: string; port?: number };
 declare class UserController {}
 declare class EmailWorker {}
@@ -195,7 +196,7 @@ class BullMQConfig {
 const app = createApp([http({ controllers: [UserController] })], { configs: [BullMQConfig] });
 
 // Instantiate worker to start processing
-const readyApp = await app.createRuntime();
+const readyApp = await onNode(app);
 await readyApp.get(EmailWorker);
 ```
 

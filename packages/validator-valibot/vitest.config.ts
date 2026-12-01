@@ -7,6 +7,7 @@ export default mergeConfig(
   defineConfig({
     resolve: {
       alias: {
+        '@zeltjs/core/async-context': resolve(__dirname, '../core/src/async-context/index.ts'),
         '@zeltjs/core': resolve(__dirname, '../core/src/index.ts'),
         '@zeltjs/openapi': resolve(__dirname, '../openapi/src/index.ts'),
         '@zeltjs/validator-valibot': resolve(__dirname, './src/index.ts'),

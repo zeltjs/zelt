@@ -54,9 +54,9 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
       }
     }
 
-    const runtime = await createApp([
-      http({ controllers: [Endpoint], errorHandlers: [Errors] }),
-    ]).createRuntime({ contextMode });
+    const runtime = await createApp([http({ controllers: [Endpoint], errorHandlers: [Errors] })], {
+      contextMode,
+    }).createRuntime();
     try {
       const ids = ['a', 'b', 'c'];
       const results = await Promise.all(ids.map((id) => runtime.http.request(`/${id}`)));
@@ -99,9 +99,9 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
           .json({ id: user.id, path: req.pathParam('id'), body, raw });
       }
     }
-    const runtime = await createApp([http({ controllers: [Endpoint] })]).createRuntime({
+    const runtime = await createApp([http({ controllers: [Endpoint] })], {
       contextMode,
-    });
+    }).createRuntime();
     try {
       const responses = await Promise.all(
         Array.from({ length: 100 }, (_, id) =>
@@ -150,9 +150,9 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
         return { a, b };
       }
     }
-    const runtime = await createApp([http({ controllers: [Endpoint] })]).createRuntime({
+    const runtime = await createApp([http({ controllers: [Endpoint] })], {
       contextMode,
-    });
+    }).createRuntime();
     try {
       const result = await runtime.http.request('/');
       expect(await result.json()).toEqual({ a: 'outer', b: 'inner' });
@@ -187,9 +187,9 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
         return { user, captured: captured.run(() => middlewareValue(Value)) };
       }
     }
-    const runtime = await createApp([http({ controllers: [Endpoint] })]).createRuntime({
+    const runtime = await createApp([http({ controllers: [Endpoint] })], {
       contextMode,
-    });
+    }).createRuntime();
     try {
       const result = await runtime.http.request('/');
       expect(result.status).toBe(200);
@@ -226,10 +226,13 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
         return { value, path: req.path(), inner: await inner.json() };
       }
     }
-    const runtime = await createApp([
-      http({ name: 'outer', controllers: [Outer] }),
-      http({ name: 'inner', controllers: [Inner] }),
-    ]).createRuntime({ contextMode });
+    const runtime = await createApp(
+      [
+        http({ name: 'outer', controllers: [Outer] }),
+        http({ name: 'inner', controllers: [Inner] }),
+      ],
+      { contextMode },
+    ).createRuntime();
     fetchInner = () => runtime.inner.request('/');
     try {
       const result = await runtime.outer.request('/');
@@ -270,14 +273,17 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
         return { id: req.pathParam('id'), value };
       }
     }
-    const runtime = await createApp([
-      http({
-        path: '/api',
-        middlewares: [ParentValue],
-        errorHandlers: [Errors],
-        children: [http({ path: '/child', controllers: [Child] })],
-      }),
-    ]).createRuntime({ contextMode });
+    const runtime = await createApp(
+      [
+        http({
+          path: '/api',
+          middlewares: [ParentValue],
+          errorHandlers: [Errors],
+          children: [http({ path: '/child', controllers: [Child] })],
+        }),
+      ],
+      { contextMode },
+    ).createRuntime();
     try {
       const result = await runtime.http.request('/api/child/42');
       expect(result.status).toBe(200);

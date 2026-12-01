@@ -129,7 +129,7 @@ it('retains Scheduler and its immediate start/stop behavior in a consumer bundle
     class Job { tick() {} }
     Cron('* * * * * *')(Job.prototype, 'tick', Object.getOwnPropertyDescriptor(Job.prototype, 'tick'));
     Scheduled()(Job);
-    const runtime = await createApp([scheduler([Job])]).createRuntime();
+    const runtime = await createApp([scheduler([Job])], { contextMode: 'sync' }).createRuntime();
     const started = runtime.scheduler.startScheduler();
     if (!runtime.scheduler.isSchedulerRunning()) throw new Error('startup added an async boundary');
     if (runtime.scheduler.getSchedulerJobs().length !== 1) throw new Error('job metadata was lost');

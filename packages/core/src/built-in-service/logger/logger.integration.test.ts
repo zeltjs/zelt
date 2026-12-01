@@ -115,9 +115,10 @@ describe('Logger integration', () => {
           }
         }
 
-        const runtime = await createApp([
-          http({ controllers: [Endpoint], middlewares: [Logging] }),
-        ]).createRuntime({ contextMode });
+        const runtime = await createApp(
+          [http({ controllers: [Endpoint], middlewares: [Logging] })],
+          { contextMode },
+        ).createRuntime();
         try {
           const ids = ['a', 'b', 'c'];
           const responses = await Promise.all(

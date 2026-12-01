@@ -49,7 +49,7 @@ class OrderService {
   }
 }
 
-const startRuntime = () => createApp([]).createRuntime({ contextMode: 'async' });
+const startRuntime = () => createApp([]).createRuntime();
 
 describe('createTransactionDecorator', () => {
   it('runs a method called after construction inside a transaction', async () => {

@@ -13,7 +13,9 @@ import { createApp, http } from '@zeltjs/core';
 import { onTinyjs, tinyjsBridge } from '@zeltjs/adapter-tinyjs';
 import { ApiController } from './api.controller';
 
-const desktop = await onTinyjs(createApp([http({ controllers: [ApiController] }), tinyjsBridge()]));
+const desktop = await onTinyjs(
+  createApp([http({ controllers: [ApiController] }), tinyjsBridge()], { contextMode: 'sync' }),
+);
 export const { api, init } = desktop.tinyjsBridge.create(desktop.http);
 ```
 
@@ -61,7 +63,7 @@ export class DesktopAppAdaptor extends TinyjsAppAdaptor<NativeApp> {}
 const desktop = await onTinyjs(createApp([
   http({ controllers: [ApiController] }),
   tinyjsBridge({ adaptor: DesktopAppAdaptor }),
-]));
+], { contextMode: 'sync' }));
 export const { api, init } = desktop.tinyjsBridge.create(desktop.http);
 ```
 
@@ -69,7 +71,7 @@ Inject `DesktopAppAdaptor` in controllers or services with `inject(DesktopAppAda
 
 `TinyjsNativeApp` describes only Zelt's lifecycle requirement (`done`); it is not a replacement for tinyjs's app type. Without a custom adaptor, `tinyjsBridge()` uses this minimum contract. Applications select and install their tinyjs runtime and types; Zelt does not pin a tinyjs type version.
 
-The runtime uses synchronous context. Capture `request()`, `response()` and `middlewareValue()` at entry, as method default parameters, and retain those references across `await`. Backend DI and controller syntax are the same as other Zelt adapters.
+The txiki.js backend has no AsyncLocalStorage, so declare the app with `createApp(features, { contextMode: 'sync' })`. Capture `request()`, `response()` and `middlewareValue()` at entry, as method default parameters, and retain those references across `await`. Backend DI and controller syntax are the same as other Zelt adapters.
 
 ## Build and run
 

@@ -65,8 +65,10 @@ class HelloController {
 // ---cut---
 export const app = createApp([http({
     controllers: [HelloController],
-  })]);
+  })], { contextMode: 'sync' });
 ```
+
+Workers do not provide `AsyncLocalStorage` unless you enable it, so the app declares `{ contextMode: 'sync' }`. Capture `request()` and other context helpers in method default parameters or before the first `await`. To use the default `async` mode instead, enable `nodejs_als` (or `nodejs_compat`) and call `enableAsyncContext()` from `@zeltjs/core/async-context` before creating the runtime. See [Execution Context](../async-context).
 
 ### Step 3: Create the Worker Entry Point
 
@@ -82,7 +84,7 @@ class HelloController {
   greet(req = request()) { const name = req.pathParam('name'); return { message: `Hello, ${name}!` }; }
 }
 
-const app = createApp([http({ controllers: [HelloController] })]);
+const app = createApp([http({ controllers: [HelloController] })], { contextMode: 'sync' });
 // ---cut---
 const workers = await onCloudflareWorkers(app);
 
@@ -167,7 +169,7 @@ class ConfigController {
 // ---cut---
 export const app = createApp([http({
     controllers: [ConfigController],
-  })]);
+  })], { contextMode: 'sync' });
 ```
 
 **Important:** `onCloudflareWorkers()` automatically registers the env adaptor, so `inject(Env)` reads environment variables from the Workers runtime (`cloudflare:workers` module) without any extra configuration.
@@ -291,7 +293,7 @@ class HelloController {
   greet(req = request()) { const name = req.pathParam('name'); return { message: `Hello, ${name}!` }; }
 }
 
-const app = createApp([http({ controllers: [HelloController] })]);
+const app = createApp([http({ controllers: [HelloController] })], { contextMode: 'sync' });
 // ---cut---
 const workers = await onCloudflareWorkers(app, { warmup: true });
 

@@ -65,8 +65,10 @@ class HelloController {
 // ---cut---
 export const app = createApp([http({
     controllers: [HelloController],
-  })]);
+  })], { contextMode: 'sync' });
 ```
+
+Workersでは有効にしない限り`AsyncLocalStorage`を使えないため、アプリで`{ contextMode: 'sync' }`を宣言します。`request()`などのコンテキスト取得関数は、メソッドのデフォルト引数か最初の`await`より前で呼びます。既定の`async`を使う場合は、`nodejs_als`(または`nodejs_compat`)を有効にし、runtime作成前に`@zeltjs/core/async-context`の`enableAsyncContext()`を呼びます。詳しくは[実行コンテキスト](../async-context)を参照してください。
 
 ### Step 3: Workerのentryを作成する {#step-3-create-the-worker-entry-point}
 
@@ -82,7 +84,7 @@ class HelloController {
   greet(req = request()) { const name = req.pathParam('name'); return { message: `Hello, ${name}!` }; }
 }
 
-const app = createApp([http({ controllers: [HelloController] })]);
+const app = createApp([http({ controllers: [HelloController] })], { contextMode: 'sync' });
 // ---cut---
 const workers = await onCloudflareWorkers(app);
 
@@ -167,7 +169,7 @@ class ConfigController {
 // ---cut---
 export const app = createApp([http({
     controllers: [ConfigController],
-  })]);
+  })], { contextMode: 'sync' });
 ```
 
 **重要:** `onCloudflareWorkers()` はenv adaptorを自動で登録するため、`inject(Env)` は追加設定なしにWorkersランタイム(`cloudflare:workers` モジュール)から環境変数を読み取ります。
@@ -292,7 +294,7 @@ class HelloController {
   greet(req = request()) { const name = req.pathParam('name'); return { message: `Hello, ${name}!` }; }
 }
 
-const app = createApp([http({ controllers: [HelloController] })]);
+const app = createApp([http({ controllers: [HelloController] })], { contextMode: 'sync' });
 // ---cut---
 const workers = await onCloudflareWorkers(app, { warmup: true });
 

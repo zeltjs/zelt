@@ -11,7 +11,7 @@ import { TaskRunnerSynchronousShutdownError } from './task-runner.lib';
 
 describe('TaskService', () => {
   it('keeps the runtime disposed after an actual lifecycle shutdown failure', async () => {
-    const runtime = await createApp([]).createRuntime({ contextMode: 'sync' });
+    const runtime = await createApp([], { contextMode: 'sync' }).createRuntime();
     const tasks = await runtime.get(TaskService);
     const lifecycle = await runtime.get(LifecycleManager);
     const shutdownError = new Error('resource shutdown failed');
@@ -32,7 +32,7 @@ describe('TaskService', () => {
   });
 
   it('retries shutdown when a task starts while a shutdown callback is awaited', async () => {
-    const runtime = await createApp([]).createRuntime({ contextMode: 'sync' });
+    const runtime = await createApp([], { contextMode: 'sync' }).createRuntime();
     const tasks = await runtime.get(TaskService);
     const lifecycle = await runtime.get(LifecycleManager);
     const events: string[] = [];
@@ -83,7 +83,7 @@ describe('TaskService', () => {
   });
 
   it('preserves the runtime and services when shutdown rejects active synchronous tasks', async () => {
-    const runtime = await createApp([]).createRuntime({ contextMode: 'sync' });
+    const runtime = await createApp([], { contextMode: 'sync' }).createRuntime();
     const tasks = await runtime.get(TaskService);
     const lifecycle = await runtime.get(LifecycleManager);
     const events: string[] = [];

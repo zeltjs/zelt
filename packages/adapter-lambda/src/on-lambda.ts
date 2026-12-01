@@ -1,7 +1,6 @@
 import type {
   ConfigClass,
   ConfiguredFeature,
-  ContextMode,
   FeatureApp,
   RuntimeApp,
   ZeltPrebuilt,
@@ -11,7 +10,6 @@ import { enableAsyncContext } from '@zeltjs/core/async-context';
 import { LambdaEnvAdaptor } from './lambda-env.adaptor';
 
 export type LambdaAppOptions = {
-  readonly contextMode?: ContextMode;
   readonly configs?: readonly ConfigClass<object>[];
   readonly warmup?: boolean;
   readonly prebuilt?: ZeltPrebuilt;
@@ -27,7 +25,6 @@ export const onLambda = async <const F extends readonly ConfiguredFeature[]>(
 ): Promise<LambdaApp<F>> => {
   enableAsyncContext();
   return app.createRuntime({
-    ...(options.contextMode === undefined ? {} : { contextMode: options.contextMode }),
     ...(options.configs === undefined ? {} : { configs: options.configs }),
     ...(options.prebuilt === undefined ? {} : { prebuilt: options.prebuilt }),
     fallbackConfigs: [LambdaEnvAdaptor],

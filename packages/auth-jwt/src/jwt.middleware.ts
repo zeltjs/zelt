@@ -1,5 +1,5 @@
 import type { Next, RequestAccessor } from '@zeltjs/core';
-import { inject, Middleware, request, setUser } from '@zeltjs/core';
+import { captureContext, inject, Middleware, request, setUser } from '@zeltjs/core';
 import { JwtConfig } from './jwt.config';
 import { UnauthorizedException } from './jwt.exceptions';
 import { JwtService } from './jwt.service';
@@ -17,6 +17,8 @@ export class JwtMiddleware {
    * @throws {ZeltContextNotAvailableError}
    */
   async use(next: Next, req = request()): Promise<Response | undefined> {
+    // Sync-context apps lose ambient access after await, so setUser runs in the entry context.
+    const context = captureContext();
     const token = this.extractToken(req);
 
     if (!token) {
@@ -33,7 +35,7 @@ export class JwtMiddleware {
     }
 
     const { user, roles } = await this.config.resolveUser(verified.payload);
-    setUser(user, roles);
+    context.run(() => setUser(user, roles));
     await next();
     return undefined;
   }

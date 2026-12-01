@@ -76,6 +76,8 @@ const app = createApp([http({
   })], { configs: [DatabaseConfig] });
 ```
 
+同じoptionsでは`contextMode`(既定値は`'async'`)も指定でき、アプリの[実行コンテキストの方式](./async-context)を宣言します。
+
 ## Overriding Configuration {#overriding-configuration}
 
 configクラスを継承することで、テスト用に設定値をオーバーライドできます:
@@ -158,7 +160,7 @@ class DevPaymentGatewayConfig extends PaymentGatewayConfig {
   }
 }
 // ---cut---
-const app = createApp([]);
+const app = createApp([], { contextMode: 'sync' });
 const readyApp = await app.createRuntime({
   fallbackConfigs: [DevPaymentGatewayConfig],
 });

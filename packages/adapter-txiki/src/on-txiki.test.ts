@@ -53,9 +53,12 @@ afterEach(() => vi.unstubAllGlobals());
 describe('onTxiki', () => {
   it('applies RequestInit method, headers and body to a Request input', async () => {
     vi.stubGlobal('tjs', nativeRuntime());
-    const app = await onTxiki(createApp([http({ controllers: [EchoController] }), httpServer()]), {
-      signals: false,
-    });
+    const app = await onTxiki(
+      createApp([http({ controllers: [EchoController] }), httpServer()], { contextMode: 'sync' }),
+      {
+        signals: false,
+      },
+    );
     expect(app.shutdown).toBe((await app.get(RuntimeShutdownService)).shutdown);
     const result = await app.http.request(new Request('http://localhost/echo/override'), {
       method: 'POST',
@@ -80,7 +83,9 @@ describe('onTxiki', () => {
   it('preserves serving after shutdown rejects an active sync task and permits retry', async () => {
     const native = nativeRuntime();
     vi.stubGlobal('tjs', native);
-    const app = await onTxiki(createApp([http({ controllers: [EchoController] }), httpServer()]));
+    const app = await onTxiki(
+      createApp([http({ controllers: [EchoController] }), httpServer()], { contextMode: 'sync' }),
+    );
     await app.httpServer.listen(app.http);
     const tasks = await app.get(TaskService);
     let finish!: () => void;
@@ -106,7 +111,7 @@ describe('onTxiki', () => {
   it('retains signals when a task starts during cleanup and shutdown is refused', async () => {
     const native = nativeRuntime();
     vi.stubGlobal('tjs', native);
-    const app = await onTxiki(createApp([]));
+    const app = await onTxiki(createApp([], { contextMode: 'sync' }));
     const tasks = await app.get(TaskService);
     const shutdown = await app.get(RuntimeShutdownService);
     const gate = Promise.withResolvers<void>();
@@ -141,7 +146,7 @@ describe('onTxiki', () => {
     async (signal) => {
       const native = nativeRuntime();
       vi.stubGlobal('tjs', native);
-      const app = await onTxiki(createApp([]));
+      const app = await onTxiki(createApp([], { contextMode: 'sync' }));
       const lifecycle = await app.get(LifecycleManager);
       const gate = Promise.withResolvers<void>();
       const started = Promise.withResolvers<void>();
@@ -176,11 +181,14 @@ describe('onTxiki', () => {
     const native = nativeRuntime();
     vi.stubGlobal('tjs', native);
     const app = await onTxiki(
-      createApp([
-        http({ controllers: [EchoController] }),
-        httpServer(),
-        http({ name: 'admin', controllers: [EchoController] }),
-      ]),
+      createApp(
+        [
+          http({ controllers: [EchoController] }),
+          httpServer(),
+          http({ name: 'admin', controllers: [EchoController] }),
+        ],
+        { contextMode: 'sync' },
+      ),
     );
     const first = await app.httpServer.listen(app.http, { port: 0 });
     const second = await app.httpServer.listen(app.admin, { port: 41000, hostname: '0.0.0.0' });
@@ -200,11 +208,14 @@ describe('onTxiki', () => {
     expect(native.serve).toHaveBeenCalledTimes(2);
   });
 
-  it('uses sync context even when Node has enabled ALS and isolates concurrent requests', async () => {
+  it('keeps a sync-declared app synchronous even when Node has enabled ALS and isolates concurrent requests', async () => {
     vi.stubGlobal('tjs', nativeRuntime());
-    const app = await onTxiki(createApp([http({ controllers: [EchoController] }), httpServer()]), {
-      signals: false,
-    });
+    const app = await onTxiki(
+      createApp([http({ controllers: [EchoController] }), httpServer()], { contextMode: 'sync' }),
+      {
+        signals: false,
+      },
+    );
     const responses = await Promise.all(
       Array.from({ length: 30 }, (_, id) => app.http.request(`/echo?id=${id}`)),
     );
@@ -235,9 +246,9 @@ describe('onTxiki', () => {
       throw new Error('signal registration failed');
     });
     vi.stubGlobal('tjs', native);
-    await expect(onTxiki(createApp([new ResourceFeature()]))).rejects.toThrow(
-      'signal registration failed',
-    );
+    await expect(
+      onTxiki(createApp([new ResourceFeature()], { contextMode: 'sync' })),
+    ).rejects.toThrow('signal registration failed');
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(native.removeSignalListener).toHaveBeenCalledTimes(2);
   });

@@ -24,6 +24,16 @@ pnpm dev
 
 ## Key Code
 
+**App definition** (`src/app.ts`) — the Worker does not enable `AsyncLocalStorage`, so the app declares synchronous [execution context](/docs/async-context):
+
+```typescript source=examples/workers-url-shortener/src/app.ts
+import { createApp, http } from '@zeltjs/core';
+
+import { controllers } from './controllers';
+
+export const app = createApp([http({ controllers })], { contextMode: 'sync' });
+```
+
 **Worker entry point** (`src/worker.ts`):
 
 ```typescript source=examples/workers-url-shortener/src/worker.ts

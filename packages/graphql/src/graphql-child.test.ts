@@ -326,13 +326,16 @@ describe.each(['sync', 'async'] as const)('GraphQL HTTP context mode: %s', (cont
         },
       },
     };
-    const app = createApp([
-      http({
-        middlewares: [Identity],
-        children: [graphql({ path: '/graphql', resolvers: [PortableResolver] })],
-      }),
-    ]);
-    const running = await app.createRuntime({ prebuilt, contextMode });
+    const app = createApp(
+      [
+        http({
+          middlewares: [Identity],
+          children: [graphql({ path: '/graphql', resolvers: [PortableResolver] })],
+        }),
+      ],
+      { contextMode },
+    );
+    const running = await app.createRuntime({ prebuilt });
     try {
       const responses = await Promise.all(
         Array.from({ length: 20 }, (_, id) =>

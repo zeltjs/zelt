@@ -276,10 +276,10 @@ it('renders merged model fields and primitive brands with the existing supplier 
 
 describe.each(['sync', 'async'] as const)('generated resolver endpoint (%s)', (contextMode) => {
   it('injects both constructors and base fields, batches string ids and reuses relation data', async () => {
-    const running = await createApp([
-      http({ children: [graphql({ path: '/graphql', resolvers })] }),
-    ]).createRuntime({
-      contextMode,
+    const running = await createApp(
+      [http({ children: [graphql({ path: '/graphql', resolvers })] })],
+      { contextMode },
+    ).createRuntime({
       prebuilt: { version: 1, features: { graphql: { graphql: { runtime, resolversHash } } } },
     });
     try {

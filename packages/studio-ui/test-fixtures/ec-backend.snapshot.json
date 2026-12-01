@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "snapshotId": "ac112e4458e0acedc2e695ca4e676d43255d57aa53115ea0519b8c22de8ab06b",
+  "snapshotId": "4ae65b538a949284790bccce057f3f0215f932f2b8b5f5182410c55f609710e2",
   "project": {
     "id": "ec-backend",
     "name": "ec-backend"
@@ -24712,12 +24712,12 @@
               "location": {
                 "filePath": "packages/auth-jwt/src/jwt.middleware.ts",
                 "startLine": 19,
-                "endLine": 39
+                "endLine": 41
               },
               "signature": "async use(next: Next, req = request()): Promise<Response | undefined>",
               "excerpt": {
                 "kind": "code",
-                "text": "async use(next: Next, req = request()): Promise<Response | undefined> {\n    const token = this.extractToken(req);\n\n    if (!token) {\n      throw new UnauthorizedException({ reason: 'missing_token' });\n    }\n\n    const verified = await this.jwtService.verify(token).then(\n      (payload) => ({ ok: true as const, payload }),\n      () => ({ ok: false as const }),\n    );\n\n    if (!verified.ok) {\n      throw new UnauthorizedException({ reason: 'invalid_token' });\n    }\n\n    const { user, roles } = await this.config.resolveUser(verified.payload);\n    setUser(user, roles);\n    await next();\n    return undefined;\n  }"
+                "text": "async use(next: Next, req = request()): Promise<Response | undefined> {\n    // Sync-context apps lose ambient access after await, so setUser runs in the entry context.\n    const context = captureContext();\n    const token = this.extractToken(req);\n\n    if (!token) {\n      throw new UnauthorizedException({ reason: 'missing_token' });\n    }\n\n    const verified = await this.jwtService.verify(token).then(\n      (payload) => ({ ok: true as const, payload }),\n      () => ({ ok: false as const }),\n    );\n\n    if (!verified.ok) {\n      throw new UnauthorizedException({ reason: 'invalid_token' });\n    }\n\n    const { user, roles } = await this.config.resolveUser(verified.payload);\n    context.run(() => setUser(user, roles));\n    await next();\n    return undefined;\n  }"
               }
             },
             "unitTests": {
@@ -24740,7 +24740,7 @@
           "location": {
             "filePath": "packages/auth-jwt/src/jwt.middleware.ts",
             "startLine": 7,
-            "endLine": 52
+            "endLine": 54
           },
           "signature": "@Middleware\nexport class JwtMiddleware",
           "excerpt": {

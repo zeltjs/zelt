@@ -123,40 +123,44 @@ describe('JwtMiddleware', () => {
   });
 });
 
-describe('JwtMiddleware — setUser integration', () => {
-  it('should expose currentUser and currentRoles after middleware runs', async () => {
-    let capturedUser: unknown;
-    let capturedRoles: readonly string[] = [];
+describe.each(['sync', 'async'] as const)(
+  'JwtMiddleware — setUser integration (%s)',
+  (contextMode) => {
+    it('should expose currentUser and currentRoles after middleware runs', async () => {
+      let capturedUser: unknown;
+      let capturedRoles: readonly string[] = [];
 
-    @Controller('/user-check')
-    @UseMiddleware(JwtMiddleware)
-    class UserCheckController {
-      @Get('/')
-      get() {
-        capturedUser = currentUser();
-        capturedRoles = currentRoles();
-        return { ok: true };
+      @Controller('/user-check')
+      @UseMiddleware(JwtMiddleware)
+      class UserCheckController {
+        @Get('/')
+        get() {
+          capturedUser = currentUser();
+          capturedRoles = currentRoles();
+          return { ok: true };
+        }
       }
-    }
 
-    const httpApp = createApp([http({ controllers: [UserCheckController] })], {
-      configs: [TestJwtConfig],
+      const httpApp = createApp([http({ controllers: [UserCheckController] })], {
+        configs: [TestJwtConfig],
+        contextMode,
+      });
+      const readyApp = await httpApp.createRuntime();
+
+      const { jwtService, shutdown } = await buildJwtService();
+      const token = await jwtService.sign({ sub: 'user-42' });
+
+      const res = await readyApp.http.request('/user-check/', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      expect(res.status).toBe(200);
+      expect(capturedUser).toEqual({ sub: 'user-42' });
+      expect(capturedRoles).toEqual(['user', 'admin']);
+      await shutdown();
     });
-    const readyApp = await httpApp.createRuntime();
-
-    const { jwtService, shutdown } = await buildJwtService();
-    const token = await jwtService.sign({ sub: 'user-42' });
-
-    const res = await readyApp.http.request('/user-check/', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    expect(res.status).toBe(200);
-    expect(capturedUser).toEqual({ sub: 'user-42' });
-    expect(capturedRoles).toEqual(['user', 'admin']);
-    await shutdown();
-  });
-});
+  },
+);
 
 describe('JwtMiddleware — cookie driver', () => {
   class CookieDriverConfig extends JwtConfig {

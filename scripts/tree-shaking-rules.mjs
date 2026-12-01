@@ -24,7 +24,7 @@ export const findForbiddenSpecifiers = (code) =>
 // sideEffects: false の宣言でデコレータのメタデータ登録が落ちていないことを実行で確かめる。
 export const DI_ONLY_CONSUMER_SOURCE = `
 import { createApp, LoggerService, PrettyFormatter, Env, CliConfig, WaitUntilAdaptor } from '@zeltjs/core';
-const runtime = await createApp([]).createRuntime();
+const runtime = await createApp([], { contextMode: 'sync' }).createRuntime();
 for (const cls of [LoggerService, PrettyFormatter, Env, CliConfig, WaitUntilAdaptor]) {
   if (!(await runtime.get(cls) instanceof cls)) throw new Error(cls.name + ' was not resolved');
 }

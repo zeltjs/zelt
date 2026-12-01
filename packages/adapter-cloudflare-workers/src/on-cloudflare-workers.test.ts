@@ -130,8 +130,7 @@ describe('onCloudflareWorkers', () => {
       }
     }
     const workers = await onCloudflareWorkers(
-      createApp([http({ controllers: [BindingsController] })]),
-      { contextMode: 'sync' },
+      createApp([http({ controllers: [BindingsController] })], { contextMode: 'sync' }),
     );
     onTestFinished(() => workers.shutdown());
     const responses = await Promise.all(
