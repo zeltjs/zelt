@@ -1,0 +1,110 @@
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { executeGraphqlRequest } from './graphql-runtime.lib';
+import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
+import { Query, Resolver } from './index';
+
+const options = { tsconfig: resolve(__dirname, '../tsconfig.json') };
+
+type Cat = { readonly meow: string };
+type Dog = { readonly bark: number };
+type Pet = Cat | Dog;
+
+// Same shape as a Result library that represents outcomes as plain objects.
+type Success<T> = { type: 'Success'; readonly value: T };
+type Failure<E> = { type: 'Failure'; readonly error: E };
+type Result<T, E> = Success<T> | Failure<E>;
+// eslint-disable-next-line @9wick/strict-type-rules/no-promise-result -- reproduces the library's own ResultAsync alias
+type ResultAsync<T, E> = Promise<Result<T, E>>;
+
+type User = { readonly id: string };
+type Post = { readonly title: string };
+type AppError = { readonly code: string };
+type UserPayload = Result<User, AppError>;
+
+@Resolver()
+class AsyncPetResolver {
+  @Query()
+  pet(): Promise<Pet> {
+    return Promise.resolve({ meow: 'nyan' });
+  }
+}
+
+@Resolver()
+class ResultResolver {
+  @Query()
+  user(): ResultAsync<User, AppError> {
+    return Promise.resolve({ type: 'Success', value: { id: 'u1' } });
+  }
+
+  @Query()
+  post(): Result<Post, AppError> {
+    return { type: 'Failure', error: { code: 'NOT_FOUND' } };
+  }
+}
+
+@Resolver()
+class AliasedResultResolver {
+  @Query()
+  me(): UserPayload {
+    return { type: 'Success', value: { id: 'me' } };
+  }
+}
+
+describe('object union return types', () => {
+  it('emits a named union when the union is returned through a Promise', async () => {
+    const runtime = await generateGraphqlRuntimeForResolvers([AsyncPetResolver], options);
+
+    expect(runtime.schemaSdl).toContain('pet: Pet!');
+    expect(runtime.schemaSdl).toContain('union Pet = Cat | Dog');
+  });
+
+  it('gives each instantiation of a generic object type its own GraphQL type', async () => {
+    const runtime = await generateGraphqlRuntimeForResolvers([ResultResolver], options);
+
+    expect(runtime.schemaSdl).toContain(`type Query {
+  user: UserAppErrorResult!
+  post: PostAppErrorResult!
+}`);
+    expect(runtime.schemaSdl).toContain('union UserAppErrorResult = UserSuccess | AppErrorFailure');
+    expect(runtime.schemaSdl).toContain('union PostAppErrorResult = PostSuccess | AppErrorFailure');
+    expect(runtime.schemaSdl).toContain(`type UserSuccessValue {
+  id: String!
+}`);
+    expect(runtime.schemaSdl).toContain(`type PostSuccessValue {
+  title: String!
+}`);
+  });
+
+  it('names a union by the alias that wraps a generic union', async () => {
+    const runtime = await generateGraphqlRuntimeForResolvers([AliasedResultResolver], options);
+
+    expect(runtime.schemaSdl).toContain('me: UserPayload!');
+    expect(runtime.schemaSdl).toContain('union UserPayload = UserSuccess | AppErrorFailure');
+  });
+
+  it('returns plain union objects as the matching member', async () => {
+    const runtime = await generateGraphqlRuntimeForResolvers([ResultResolver], options);
+
+    const result = await executeGraphqlRequest({
+      runtime,
+      resolvers: [ResultResolver],
+      resolveResolver: (resolver) => new resolver(),
+      request: {
+        query: `{
+          user { __typename ... on UserSuccess { value { id } } ... on AppErrorFailure { error { code } } }
+          post { __typename ... on PostSuccess { value { title } } ... on AppErrorFailure { error { code } } }
+        }`,
+      },
+    });
+
+    expect(result).toEqual({
+      data: {
+        user: { __typename: 'UserSuccess', value: { id: 'u1' } },
+        post: { __typename: 'AppErrorFailure', error: { code: 'NOT_FOUND' } },
+      },
+    });
+  });
+});

@@ -1047,3 +1047,26 @@ export class StatusResolver {
 ```
 
 The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@QueryData('fieldName')` for an explicit field name. An `id` property remains ordinary data. Direct data and model queries can share a resolver class.
+
+A union of object types becomes a GraphQL `union`, also when it is returned through a Promise or an alias. Each member is resolved by the fields the returned object has, so plain objects such as a Result library's `{ type: 'Success', value } | { type: 'Failure', error }` need no `__typename`.
+
+```ts
+import { QueryData, Resolver } from '@zeltjs/graphql';
+
+type Success<T> = { type: 'Success'; readonly value: T };
+type Failure<E> = { type: 'Failure'; readonly error: E };
+type Result<T, E> = Success<T> | Failure<E>;
+
+type Account = { readonly id: string };
+type AccountError = { readonly code: string };
+
+@Resolver()
+export class AccountResolver {
+  @QueryData()
+  account(): Promise<Result<Account, AccountError>> {
+    return Promise.resolve({ type: 'Success', value: { id: 'a1' } });
+  }
+}
+```
+
+Each instantiation of a generic type gets its own GraphQL type, named by its type arguments followed by the type name: the field above returns `union AccountAccountErrorResult = AccountSuccess | AccountErrorFailure`. Name the type with an alias (`type AccountPayload = Result<Account, AccountError>`) to publish that name instead.

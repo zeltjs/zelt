@@ -1057,3 +1057,26 @@ export class StatusResolver {
 ```
 
 戻り値の型から出力型を生成します。ネストしたオブジェクト・配列・nullable・Promise に対応し、`args(schema)` や `@QueryData('公開名')` も使えます。戻り値に `id` があっても model 参照には変換しません。同じ Resolver に model を解決する `@Query()` と併記できます。
+
+オブジェクト型のユニオンは GraphQL の `union` になります。Promise や alias を通して返しても同じです。どのメンバーかは返したオブジェクトが持つフィールドで判別するので、Result ライブラリの `{ type: 'Success', value } | { type: 'Failure', error }` のようなただのオブジェクトに `__typename` は要りません。
+
+```ts
+import { QueryData, Resolver } from '@zeltjs/graphql';
+
+type Success<T> = { type: 'Success'; readonly value: T };
+type Failure<E> = { type: 'Failure'; readonly error: E };
+type Result<T, E> = Success<T> | Failure<E>;
+
+type Account = { readonly id: string };
+type AccountError = { readonly code: string };
+
+@Resolver()
+export class AccountResolver {
+  @QueryData()
+  account(): Promise<Result<Account, AccountError>> {
+    return Promise.resolve({ type: 'Success', value: { id: 'a1' } });
+  }
+}
+```
+
+ジェネリック型は型引数ごとに別の GraphQL 型になり、型引数の名前のあとに型名を続けた名前が付きます。上のフィールドは `union AccountAccountErrorResult = AccountSuccess | AccountErrorFailure` を返します。別の名前で公開したいときは alias で名前を付けてください(`type AccountPayload = Result<Account, AccountError>`)。
