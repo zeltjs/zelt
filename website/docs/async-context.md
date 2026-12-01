@@ -41,7 +41,7 @@ const runtime = await app.createRuntime();
 
 `enableAsyncContext()` is idempotent and process-wide. It only makes `async` apps runnable; it does not change any app's mode.
 
-Node, Bun, Lambda, and Electron adapters call `enableAsyncContext()` for you. The Cloudflare Workers, txiki.js, and tinyjs adapters do not import ALS, so apps on those runtimes declare `{ contextMode: 'sync' }`. On Cloudflare Workers you can instead enable `nodejs_als` (or `nodejs_compat`) and call `enableAsyncContext()` yourself before creating the runtime. Other application dependencies may still require those flags.
+Node, Bun, Lambda, and Electron adapters call `enableAsyncContext()` for you. On Cloudflare Workers, enable `nodejs_compat` (or `nodejs_als`) and call `enableAsyncContext()` in the worker entry before creating the runtime; the adapter itself does not import ALS, so an app declared `{ contextMode: 'sync' }` runs without those flags. txiki.js and tinyjs provide no ALS, so apps on those runtimes declare `{ contextMode: 'sync' }`.
 
 Creating a runtime for an `async` app without ALS enabled throws a `TypeError`. There is no automatic fallback to synchronous mode.
 

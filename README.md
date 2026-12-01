@@ -120,15 +120,13 @@ console.log(`Server running at http://localhost:${server.address.port}`);
 
 ## Deploy Anywhere
 
-Same application code, different adapters. An app that also targets runtimes without `AsyncLocalStorage`, such as Cloudflare Workers, declares `contextMode: 'sync'`:
+Same application code, different adapters:
 
 ```typescript
 import { createApp, http } from '@zeltjs/core';
 import { lambdaHandler } from '@zeltjs/adapter-lambda';
 
-const app = createApp([http({ controllers: [UserController] }), lambdaHandler()], {
-  contextMode: 'sync',
-});
+const app = createApp([http({ controllers: [UserController] }), lambdaHandler()]);
 
 // Node.js
 import { onNode, serve } from '@zeltjs/adapter-node';
@@ -140,8 +138,10 @@ import { onBun } from '@zeltjs/adapter-bun';
 const bunApp = await onBun(app);
 Bun.serve({ fetch: bunApp.http.fetch, port: 3000 });
 
-// Cloudflare Workers
+// Cloudflare Workers (compatibility_flags = ["nodejs_compat"])
 import { onCloudflareWorkers } from '@zeltjs/adapter-cloudflare-workers';
+import { enableAsyncContext } from '@zeltjs/core/async-context';
+enableAsyncContext();
 const workers = await onCloudflareWorkers(app);
 export default { fetch: workers.http.fetch };
 

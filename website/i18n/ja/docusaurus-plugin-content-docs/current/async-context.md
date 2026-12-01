@@ -41,7 +41,7 @@ const runtime = await app.createRuntime();
 
 `enableAsyncContext()`はプロセス全体に効き、複数回呼んでも同じ状態です。`async`のアプリを実行可能にするだけで、アプリの方式は変えません。
 
-Node・Bun・Lambda・Electronアダプタは`enableAsyncContext()`を呼びます。Cloudflare Workers・txiki.js・tinyjsのアダプタはALSをimportしないため、これらのランタイムで動かすアプリは`{ contextMode: 'sync' }`を宣言します。Cloudflare Workersでは代わりに`nodejs_als`（または`nodejs_compat`）を有効にし、runtime作成前に自分で`enableAsyncContext()`を呼ぶこともできます。アプリケーションの別の依存がこれらのフラグを必要とする場合はあります。
+Node・Bun・Lambda・Electronアダプタは`enableAsyncContext()`を呼びます。Cloudflare Workersでは`nodejs_compat`（または`nodejs_als`）を有効にし、Workerのentryでruntime作成前に`enableAsyncContext()`を呼びます。アダプタ自体はALSをimportしないため、`{ contextMode: 'sync' }`を宣言したアプリはこれらのフラグなしで動きます。txiki.js・tinyjsはALSを提供しないため、これらのランタイムで動かすアプリは`{ contextMode: 'sync' }`を宣言します。
 
 ALSを有効にせず`async`のアプリのruntimeを作成すると、`TypeError`になります。自動で同期方式に切り替えはしません。
 

@@ -24,23 +24,15 @@ pnpm dev
 
 ## Key Code
 
-**App definition** (`src/app.ts`) — the Worker does not enable `AsyncLocalStorage`, so the app declares synchronous [execution context](/docs/async-context):
-
-```typescript source=examples/workers-url-shortener/src/app.ts
-import { createApp, http } from '@zeltjs/core';
-
-import { controllers } from './controllers';
-
-export const app = createApp([http({ controllers })], { contextMode: 'sync' });
-```
-
-**Worker entry point** (`src/worker.ts`):
+**Worker entry point** (`src/worker.ts`) — `wrangler.toml` enables `nodejs_compat`, so the entry provides `AsyncLocalStorage` for the default `async` [execution context](/docs/async-context):
 
 ```typescript source=examples/workers-url-shortener/src/worker.ts
 import { onCloudflareWorkers } from '@zeltjs/adapter-cloudflare-workers';
+import { enableAsyncContext } from '@zeltjs/core/async-context';
 
 import { app } from './app';
 
+enableAsyncContext();
 const cfApp = await onCloudflareWorkers(app);
 
 export default {
@@ -154,6 +146,7 @@ export class KVService {
 name = "url-shortener"
 main = "src/worker.ts"
 compatibility_date = "2024-01-01"
+compatibility_flags = ["nodejs_compat"]
 
 [[kv_namespaces]]
 binding = "URLS"

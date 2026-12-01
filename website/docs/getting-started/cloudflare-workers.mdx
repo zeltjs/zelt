@@ -65,10 +65,10 @@ class HelloController {
 // ---cut---
 export const app = createApp([http({
     controllers: [HelloController],
-  })], { contextMode: 'sync' });
+  })]);
 ```
 
-Workers do not provide `AsyncLocalStorage` unless you enable it, so the app declares `{ contextMode: 'sync' }`. Capture `request()` and other context helpers in method default parameters or before the first `await`. To use the default `async` mode instead, enable `nodejs_als` (or `nodejs_compat`) and call `enableAsyncContext()` from `@zeltjs/core/async-context` before creating the runtime. See [Execution Context](../async-context).
+The app uses the default `async` [execution context](../async-context). Workers provide `AsyncLocalStorage` through the `nodejs_compat` (or `nodejs_als`) compatibility flag, which the entry point enables in the next step.
 
 ### Step 3: Create the Worker Entry Point
 
@@ -76,7 +76,6 @@ Create `src/index.ts` as the Cloudflare Workers entry point:
 
 ```typescript
 import { createApp, Controller, Get, request, http } from '@zeltjs/core';
-import { onCloudflareWorkers } from '@zeltjs/adapter-cloudflare-workers';
 
 @Controller('/hello')
 class HelloController {
@@ -84,12 +83,18 @@ class HelloController {
   greet(req = request()) { const name = req.pathParam('name'); return { message: `Hello, ${name}!` }; }
 }
 
-const app = createApp([http({ controllers: [HelloController] })], { contextMode: 'sync' });
+const app = createApp([http({ controllers: [HelloController] })]);
 // ---cut---
+import { enableAsyncContext } from '@zeltjs/core/async-context';
+import { onCloudflareWorkers } from '@zeltjs/adapter-cloudflare-workers';
+
+enableAsyncContext();
 const workers = await onCloudflareWorkers(app);
 
 export default { fetch: workers.http.fetch };
 ```
+
+`enableAsyncContext()` provides `AsyncLocalStorage` before the runtime is created; it requires the `nodejs_compat` (or `nodejs_als`) flag configured in Step 4. An app that never reads context helpers after `await` can declare `createApp(features, { contextMode: 'sync' })` instead and run without the flag.
 
 The `onCloudflareWorkers()` function is async and prepares your app for the Workers runtime. It returns the declared feature namespaces and common runtime APIs such as `shutdown` and `get`. Publish an HTTP feature through `workers.http.fetch`; no root `fetch` is added and HTTP is not required for initialization. By default, it uses **lazy initialization** (`warmup: false`) — controllers are resolved on the first request rather than at startup. This optimizes cold start times in serverless environments.
 
@@ -169,7 +174,7 @@ class ConfigController {
 // ---cut---
 export const app = createApp([http({
     controllers: [ConfigController],
-  })], { contextMode: 'sync' });
+  })]);
 ```
 
 **Important:** `onCloudflareWorkers()` automatically registers the env adaptor, so `inject(Env)` reads environment variables from the Workers runtime (`cloudflare:workers` module) without any extra configuration.
@@ -293,7 +298,7 @@ class HelloController {
   greet(req = request()) { const name = req.pathParam('name'); return { message: `Hello, ${name}!` }; }
 }
 
-const app = createApp([http({ controllers: [HelloController] })], { contextMode: 'sync' });
+const app = createApp([http({ controllers: [HelloController] })]);
 // ---cut---
 const workers = await onCloudflareWorkers(app, { warmup: true });
 

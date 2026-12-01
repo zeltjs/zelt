@@ -7,7 +7,7 @@ slug: /getting-started
 
 Zelt runs on Node.js, Bun, Cloudflare Workers, and more. Switching between environments is as simple as changing `onNode()` to `onBun()`.
 
-Apps use `async` [execution context](./async-context) by default, which needs `AsyncLocalStorage`. On runtimes without it, such as Cloudflare Workers by default, declare `createApp(features, { contextMode: 'sync' })`.
+Apps use `async` [execution context](./async-context) by default, which needs `AsyncLocalStorage`. On Cloudflare Workers, enable it with the `nodejs_compat` flag. On runtimes without it, such as txiki.js, declare `createApp(features, { contextMode: 'sync' })`.
 
 ## Packages
 
