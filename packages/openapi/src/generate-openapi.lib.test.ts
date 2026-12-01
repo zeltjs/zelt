@@ -150,6 +150,46 @@ describe('OpenAPI response contracts', () => {
     ]);
   });
 
+  it('keeps every member of a plain object union returned under one status', () => {
+    const outcome = (type: string, field: string): TypeInfo => ({
+      kind: 'object',
+      properties: [
+        { name: 'type', type: { kind: 'literal', value: type }, optional: false },
+        { name: field, type: { kind: 'primitive', type: 'string' }, optional: false },
+      ],
+    });
+    const schemas = {};
+    const responses = buildResponseSchemaFromTypeInfo(
+      controller,
+      route,
+      method({
+        kind: 'promise',
+        inner: { kind: 'union', types: [outcome('Success', 'value'), outcome('Failure', 'error')] },
+      }),
+      schemas,
+    );
+
+    expect(responses).toEqual({
+      '200': {
+        description: 'OK',
+        content: {
+          'application/json': {
+            schema: {
+              anyOf: [
+                { $ref: '#/components/schemas/Items_find_Response_200_0' },
+                { $ref: '#/components/schemas/Items_find_Response_200_1' },
+              ],
+            },
+          },
+        },
+      },
+    });
+    expect(Object.keys(schemas)).toEqual([
+      'Items_find_Response_200_0',
+      'Items_find_Response_200_1',
+    ]);
+  });
+
   it('treats a plain object return as a 200 JSON response', () => {
     const schemas = {};
     const responses = buildResponseSchemaFromTypeInfo(
