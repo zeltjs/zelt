@@ -19,7 +19,7 @@ import type { Position } from './position.lib';
 import { resolvePosition } from './position.lib';
 import type { ProgramCacheError } from './program-cache.lib';
 import { getOrCreateProgram } from './program-cache.lib';
-import { createTypeExtractor } from './type-extractor.lib';
+import { createTypeExtractor, isPromiseType } from './type-extractor.lib';
 
 const DEFAULT_TSCONFIG = './tsconfig.json';
 const DEFAULT_EXPAND_STRATEGY = 'exported-only' as const;
@@ -132,8 +132,7 @@ const extractMethodInfo = (
         }
 
         let retType = sig.getReturnType();
-        const retTypeStr = checker.typeToString(retType);
-        if (retTypeStr.startsWith('Promise<')) {
+        if (isPromiseType(retType)) {
           const typeRef = retType as import('typescript').TypeReference;
           retType = typeRef.typeArguments?.[0] ?? retType;
         }

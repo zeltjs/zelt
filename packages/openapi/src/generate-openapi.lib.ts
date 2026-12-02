@@ -240,29 +240,53 @@ const normalizeResponseType = (type: TypeInfo): TypedResponseInfo => {
   return { body: type, status: 200, format: 'json' };
 };
 
+type ResponseBody = {
+  readonly contentType: string;
+  readonly schema: JsonSchema;
+};
+
+type ResponseEntry = {
+  readonly status: string;
+  readonly body: ResponseBody | undefined;
+};
+
 const buildResponseEntry = (
   controller: ControllerRouteInfo,
   route: RouteInfo,
   responseType: TypeInfo,
   suffix: string,
   schemas: SchemaMap,
-): readonly [string, unknown] => {
+): ResponseEntry => {
   const normalized = normalizeResponseType(responseType);
   const status = String(normalized.status);
   const { schema } = typeInfoToJsonSchema(normalized.body);
   const contentType = responseContentType(normalized.format);
   if (Object.keys(schema).length === 0 || !contentType) {
-    return [status, { description: 'OK' }];
+    return { status, body: undefined };
   }
   const refName = `${controller.name}_${route.methodName}_Response${suffix}`;
   schemas[refName] = schema;
-  return [
-    status,
-    {
-      description: 'OK',
-      content: { [contentType]: { schema: { $ref: `#/components/schemas/${refName}` } } },
-    },
-  ];
+  return { status, body: { contentType, schema: { $ref: `#/components/schemas/${refName}` } } };
+};
+
+// A union of plain objects returns every member under the same status, so one
+// status can carry several bodies; each of them stays in the contract.
+const toResponseObject = (bodies: readonly ResponseBody[]): Record<string, unknown> => {
+  if (bodies.length === 0) return { description: 'OK' };
+  const contentTypes = [...new Set(bodies.map((body) => body.contentType))];
+  const content = Object.fromEntries(
+    contentTypes.map((contentType) => {
+      const variants = bodies
+        .filter((body) => body.contentType === contentType)
+        .map((body) => body.schema);
+      const [single] = variants;
+      return [
+        contentType,
+        { schema: variants.length === 1 && single ? single : { anyOf: variants } },
+      ];
+    }),
+  );
+  return { description: 'OK', content };
 };
 
 export const buildResponseSchemaFromTypeInfo = (
@@ -276,21 +300,26 @@ export const buildResponseSchemaFromTypeInfo = (
   }
 
   const responseTypes = flattenResponseTypes(methodInfo.returnType);
-  const responses: Record<string, unknown> = {};
-  for (const [index, responseType] of responseTypes.entries()) {
-    const typed = typedResponseInfo(responseType);
-    const status = String(typed?.status ?? 200);
+  const entries = responseTypes.map((responseType, index) => {
+    const status = String(typedResponseInfo(responseType)?.status ?? 200);
     const suffix = responseTypes.length > 1 ? `_${status}_${index}` : '';
-    const [responseStatus, response] = buildResponseEntry(
-      controller,
-      route,
-      responseType,
-      suffix,
-      schemas,
-    );
-    responses[responseStatus] = response;
+    return buildResponseEntry(controller, route, responseType, suffix, schemas);
+  });
+  return groupResponseEntries(entries);
+};
+
+const groupResponseEntries = (
+  entries: readonly ResponseEntry[],
+): Record<string, Record<string, unknown>> => {
+  const bodiesByStatus = new Map<string, ResponseBody[]>();
+  for (const entry of entries) {
+    const bodies = bodiesByStatus.get(entry.status) ?? [];
+    if (entry.body) bodies.push(entry.body);
+    bodiesByStatus.set(entry.status, bodies);
   }
-  return responses;
+  return Object.fromEntries(
+    [...bodiesByStatus].map(([status, bodies]) => [status, toResponseObject(bodies)]),
+  );
 };
 
 type SchemaContext = {

@@ -85,6 +85,8 @@ export type GraphqlOutputTypeInfo =
   | GraphqlScalarTypeInfo
   | GraphqlNamedUnionTypeInfo;
 
+export type UnionMemberLiterals = Readonly<Record<string, string | number | boolean>>;
+
 type GraphqlUnionDefinition = {
   readonly name: string;
   readonly members: readonly string[];
@@ -100,6 +102,7 @@ export type GraphqlTypeContext = {
   readonly scalars: Map<string, GraphqlScalarDefinition>;
   readonly unions: Map<string, GraphqlUnionDefinition>;
   readonly unionFields: Map<string, Map<string, readonly string[]>>;
+  readonly unionLiterals: Map<string, Map<string, UnionMemberLiterals>>;
   readonly enumFields: Map<string, Map<string, Readonly<Record<string, string>>>>;
   readonly referencedTypes: Set<string>;
 };
@@ -133,6 +136,7 @@ export const createGraphqlTypeContext = (
   scalars: new Map(),
   unions: new Map(),
   unionFields: new Map(),
+  unionLiterals: new Map(),
   enumFields: new Map(),
   referencedTypes: new Set(),
 });
@@ -354,6 +358,51 @@ const convertUnion = (
   throw new Error('GraphQL output union support is limited to nullable values and string enums');
 };
 
+const getMemberLiterals = (type: GraphqlOutputTypeInfo): UnionMemberLiterals =>
+  type.kind === 'object'
+    ? Object.fromEntries(
+        type.properties.flatMap((prop) =>
+          !prop.optional && prop.type.kind === 'literal' ? [[prop.name, prop.type.value]] : [],
+        ),
+      )
+    : {};
+
+type UnionMemberShape = {
+  readonly name: string;
+  readonly fields: readonly string[];
+  readonly literals: UnionMemberLiterals;
+};
+
+const haveSameFields = (left: UnionMemberShape, right: UnionMemberShape): boolean =>
+  left.fields.length === right.fields.length &&
+  left.fields.every((field) => right.fields.includes(field));
+
+const haveDifferentLiteral = (left: UnionMemberShape, right: UnionMemberShape): boolean => {
+  const rightLiterals = new Map(Object.entries(right.literals));
+  return Object.entries(left.literals).some(
+    ([field, value]) => rightLiterals.has(field) && rightLiterals.get(field) !== value,
+  );
+};
+
+// The runtime resolves a plain object by its keys and literal values; members it
+// cannot tell apart would only fail once a query returns one of them.
+/** @throws {Error} */
+const assertDistinguishableMembers = (
+  unionName: string,
+  members: readonly UnionMemberShape[],
+): void => {
+  members.forEach((member, index) => {
+    const twin = members
+      .slice(index + 1)
+      .find((other) => haveSameFields(member, other) && !haveDifferentLiteral(member, other));
+    if (twin) {
+      throw new Error(
+        `GraphQL union ${unionName} cannot tell ${member.name} and ${twin.name} apart at runtime: give them a literal field with different values, such as kind: '${member.name}'`,
+      );
+    }
+  });
+};
+
 /** @throws {Error} */
 const ensureNamedUnion = (
   type: GraphqlNamedUnionTypeInfo,
@@ -372,8 +421,13 @@ const ensureNamedUnion = (
     if (!object) {
       throw new Error(`GraphQL union member object was not registered: ${objectName}`);
     }
-    return { name: objectName, fields: [...object.fields.keys()] };
+    return {
+      name: objectName,
+      fields: [...object.fields.keys()],
+      literals: getMemberLiterals(member.type),
+    };
   });
+  assertDistinguishableMembers(unionName, members);
 
   const memberNames = members.map((member) => member.name);
   const existing = ctx.unions.get(unionName);
@@ -387,6 +441,10 @@ const ensureNamedUnion = (
   }
   ctx.unions.set(unionName, { name: unionName, members: memberNames });
   ctx.unionFields.set(unionName, new Map(members.map((member) => [member.name, member.fields])));
+  ctx.unionLiterals.set(
+    unionName,
+    new Map(members.map((member) => [member.name, member.literals])),
+  );
   return { type: unionName, nullable: type.nullable };
 };
 
