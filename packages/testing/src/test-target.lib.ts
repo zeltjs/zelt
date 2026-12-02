@@ -1,10 +1,9 @@
 import type { ConfigClass } from '@zeltjs/core';
 import { createApp } from '@zeltjs/core';
 import { override } from '@zeltjs/core/internal-bridge/testing';
-
-import { provideContextMode } from './context-mode.lib';
 import { getTestDefaults } from './global-config.lib';
 import { registerShutdown } from './shutdown-registry.lib';
+import { provideContextMode } from './test-context-mode.lib';
 
 type AnyConfigClass = ConfigClass<object>;
 type AnyClass = new (...args: never[]) => unknown;

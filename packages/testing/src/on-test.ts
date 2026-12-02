@@ -5,10 +5,9 @@ import type {
   RuntimeApp,
   ZeltPrebuilt,
 } from '@zeltjs/core';
-
-import { provideContextMode } from './context-mode.lib';
 import { getTestDefaults } from './global-config.lib';
 import { registerShutdown } from './shutdown-registry.lib';
+import { provideContextMode } from './test-context-mode.lib';
 
 type AnyConfigClass = ConfigClass<object>;
 
