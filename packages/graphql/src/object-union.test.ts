@@ -24,6 +24,10 @@ type Post = { readonly title: string };
 type AppError = { readonly code: string };
 type UserPayload = Result<User, AppError>;
 
+type TextField = { kind: 'text'; readonly value: string };
+type NumberField = { kind: 'number'; readonly value: number };
+type Field = TextField | NumberField;
+
 @Resolver()
 class AsyncPetResolver {
   @Query()
@@ -50,6 +54,14 @@ class AliasedResultResolver {
   @Query()
   me(): UserPayload {
     return { type: 'Success', value: { id: 'me' } };
+  }
+}
+
+@Resolver()
+class FieldResolver {
+  @Query()
+  field(): Field {
+    return { kind: 'number', value: 1 };
   }
 }
 
@@ -83,6 +95,14 @@ describe('object union return types', () => {
 
     expect(runtime.schemaSdl).toContain('me: UserPayload!');
     expect(runtime.schemaSdl).toContain('union UserPayload = UserSuccess | AppErrorFailure');
+  });
+
+  it('keeps each member field type when members share field names', async () => {
+    const runtime = await generateGraphqlRuntimeForResolvers([FieldResolver], options);
+
+    expect(runtime.schemaSdl).toContain('union Field = TextField | NumberField');
+    expect(runtime.schemaSdl).toMatch(/type TextField \{[^}]*value: String!/);
+    expect(runtime.schemaSdl).toMatch(/type NumberField \{[^}]*value: Float!/);
   });
 
   it('returns plain union objects as the matching member', async () => {

@@ -8,6 +8,7 @@ import type {
 } from '@zeltjs/decorator-metadata/inspect';
 import { getOrCreateProgram, getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import { assertName, specifiedScalarTypes } from 'graphql';
+import { match } from 'ts-pattern';
 import type { GqlSchemaResolver, GraphqlArgsSchemaRef } from './analyze-gql-args.lib';
 import { extractGraphqlArgsRef, resolveGraphqlArgs } from './analyze-gql-args.lib';
 import { parseGqlScalar } from './gql-scalar.lib';
@@ -474,21 +475,88 @@ const hasSameObjectProperties = (
   return [...propertyTypeNodes.keys()].every((name) => typeInfoNames.has(name));
 };
 
-const findUnionMemberBaseType = (
-  candidates: readonly TypeInfo[],
-  memberType: TSType,
-  fallbackIndex: number,
+type PrimitiveType = Extract<TypeInfo, { kind: 'primitive' }>['type'];
+
+const primitiveTypeFlags = (primitive: PrimitiveType, ts: TS): number =>
+  ({
+    string: ts.TypeFlags.StringLike,
+    number: ts.TypeFlags.NumberLike,
+    boolean: ts.TypeFlags.BooleanLike,
+    null: ts.TypeFlags.Null,
+    undefined: ts.TypeFlags.Undefined,
+  })[primitive];
+
+const matchesLiteral = (value: string | number | boolean, type: TSType, checker: TSTypeChecker) =>
+  type.isStringLiteral() || type.isNumberLiteral()
+    ? type.value === value
+    : checker.typeToString(type) === String(value);
+
+const matchesObjectProperties = (
+  properties: readonly TypedPropertyInfo[],
+  type: TSType,
   checker: TSTypeChecker,
-): TypeInfo => {
-  const memberNames = new Set(checker.getPropertiesOfType(memberType).map((prop) => prop.name));
-  const matched = candidates.find(
-    (candidate) =>
-      candidate.kind === 'object' &&
-      candidate.properties.length === memberNames.size &&
-      candidate.properties.every((prop) => memberNames.has(prop.name)),
-  );
-  return matched ?? candidates[fallbackIndex] ?? { kind: 'unknown' };
+  ts: TS,
+): boolean => {
+  if (checker.getPropertiesOfType(type).length !== properties.length) return false;
+  return properties.every((prop) => {
+    const symbol = checker.getPropertyOfType(type, prop.name);
+    return (
+      symbol !== undefined &&
+      matchesTypeInfo(prop.type, checker.getTypeOfSymbol(symbol), checker, ts)
+    );
+  });
 };
+
+// Members can share field names and differ only in literal or field types, so a
+// candidate is matched by its structure, not by the set of its field names.
+const matchesTypeInfo = (info: TypeInfo, type: TSType, checker: TSTypeChecker, ts: TS): boolean => {
+  if (info.kind === 'primitive' && (type.getFlags() & primitiveTypeFlags(info.type, ts)) !== 0) {
+    return true;
+  }
+  if (type.isUnion() && info.kind !== 'union') {
+    return type.types.some((member) => matchesTypeInfo(info, member, checker, ts));
+  }
+  return match(info)
+    .with({ kind: 'primitive' }, () => false)
+    .with({ kind: 'literal' }, (literal) => matchesLiteral(literal.value, type, checker))
+    .with({ kind: 'object' }, (object) =>
+      matchesObjectProperties(object.properties, type, checker, ts),
+    )
+    .with(
+      { kind: 'array' },
+      (array) =>
+        checker.isArrayType(type) &&
+        matchesTypeInfo(array.items, getTypeArguments(type)[0] ?? type, checker, ts),
+    )
+    .with({ kind: 'union' }, (union) =>
+      union.types.every((member) => matchesTypeInfo(member, type, checker, ts)),
+    )
+    .with({ kind: 'named' }, { kind: 'promise' }, { kind: 'unknown' }, { kind: 'ref' }, () => true)
+    .exhaustive();
+};
+
+// Each member claims its own candidate so two members never publish one shape.
+const assignUnionMemberBaseTypes = (
+  candidates: readonly TypeInfo[],
+  memberTypes: readonly TSType[],
+  checker: TSTypeChecker,
+  ts: TS,
+): readonly TypeInfo[] =>
+  memberTypes.reduce<{ readonly claimed: readonly number[]; readonly bases: readonly TypeInfo[] }>(
+    (acc, memberType, index) => {
+      const matchedIndex = candidates.findIndex(
+        (candidate, candidateIndex) =>
+          !acc.claimed.includes(candidateIndex) &&
+          matchesTypeInfo(candidate, memberType, checker, ts),
+      );
+      const chosenIndex = matchedIndex === -1 ? index : matchedIndex;
+      return {
+        claimed: [...acc.claimed, chosenIndex],
+        bases: [...acc.bases, candidates[chosenIndex] ?? { kind: 'unknown' }],
+      };
+    },
+    { claimed: [], bases: [] },
+  ).bases;
 
 const findUnionMemberTypeNode = (
   nodes: readonly TSTypeNode[],
@@ -691,8 +759,7 @@ const enrichObjectTypeInfo = async (
 /** @throws {Error} */
 const enrichNamedUnionMember = async (
   memberType: TSType,
-  index: number,
-  nonNullishBaseTypes: readonly TypeInfo[],
+  memberBase: TypeInfo,
   unionTypeNode: import('typescript').UnionTypeNode | undefined,
   ctx: EnrichTypeContext,
 ): Promise<{ readonly name: string; readonly type: GraphqlOutputTypeInfo }> => {
@@ -704,7 +771,6 @@ const enrichNamedUnionMember = async (
     getDeclaredTypeNodeName(memberNode, ctx.checker, ctx.ts) ??
     getOwnTypeName(memberType, ctx.checker, ctx.ts) ??
     ctx.checker.typeToString(memberType);
-  const memberBase = findUnionMemberBaseType(nonNullishBaseTypes, memberType, index, ctx.checker);
   return {
     name: memberName,
     type: await enrichGraphqlTypeInfo(memberBase, memberType, memberNode, ctx),
@@ -731,9 +797,20 @@ const tryEnrichNamedUnionTypeInfo = async (
   );
   if (memberTypes.length !== nonNullishBaseTypes.length) return undefined;
   const unionName = getUnionName(typeNode, tsType, ctx.checker, ctx.ts);
+  const memberBases = assignUnionMemberBaseTypes(
+    nonNullishBaseTypes,
+    memberTypes,
+    ctx.checker,
+    ctx.ts,
+  );
   const members = await Promise.all(
     memberTypes.map((memberType, index) =>
-      enrichNamedUnionMember(memberType, index, nonNullishBaseTypes, unionTypeNode, ctx),
+      enrichNamedUnionMember(
+        memberType,
+        memberBases[index] ?? { kind: 'unknown' },
+        unionTypeNode,
+        ctx,
+      ),
     ),
   );
   return { kind: 'graphqlNamedUnion', name: unionName, nullable, members };
