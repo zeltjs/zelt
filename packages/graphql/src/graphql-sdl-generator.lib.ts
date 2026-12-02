@@ -531,7 +531,14 @@ const matchesTypeInfo = (info: TypeInfo, type: TSType, checker: TSTypeChecker, t
     .with({ kind: 'union' }, (union) =>
       union.types.every((member) => matchesTypeInfo(member, type, checker, ts)),
     )
-    .with({ kind: 'named' }, { kind: 'promise' }, { kind: 'unknown' }, { kind: 'ref' }, () => true)
+    .with(
+      { kind: 'promise' },
+      (promise) =>
+        isPromiseTsType(type) &&
+        matchesTypeInfo(promise.inner, unwrapPromiseType(type, checker), checker, ts),
+    )
+    .with({ kind: 'named' }, (named) => type.aliasSymbol?.getName() === named.name)
+    .with({ kind: 'unknown' }, { kind: 'ref' }, () => true)
     .exhaustive();
 };
 
@@ -580,8 +587,10 @@ const findUnionMemberTypeNode = (
 
 // Checks the target symbol instead of the rendered type text so aliased
 // promises (type AliasedPromise = Promise<T>) unwrap too.
+const isPromiseTsType = (type: TSType): boolean => type.getSymbol()?.getName() === 'Promise';
+
 const unwrapPromiseType = (type: TSType, _checker: TSTypeChecker): TSType => {
-  if (type.getSymbol()?.getName() !== 'Promise') return type;
+  if (!isPromiseTsType(type)) return type;
   return getTypeArguments(type)[0] ?? type;
 };
 

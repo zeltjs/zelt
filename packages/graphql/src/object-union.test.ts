@@ -28,6 +28,11 @@ type TextField = { kind: 'text'; readonly value: string };
 type NumberField = { kind: 'number'; readonly value: number };
 type Field = TextField | NumberField;
 
+// TextLater is resolved before the union, so TypeScript's internal union order differs from the declared one.
+type TextLater = { readonly later: Promise<string> };
+type NumberLater = { readonly later: Promise<number> };
+type Later = NumberLater | TextLater;
+
 @Resolver()
 class AsyncPetResolver {
   @Query()
@@ -62,6 +67,19 @@ class FieldResolver {
   @Query()
   field(): Field {
     return { kind: 'number', value: 1 };
+  }
+}
+
+@Resolver()
+class LaterResolver {
+  @Query()
+  text(): TextLater {
+    return { later: Promise.resolve('now') };
+  }
+
+  @Query()
+  later(): Later {
+    return { later: Promise.resolve('soon') };
   }
 }
 
@@ -103,6 +121,14 @@ describe('object union return types', () => {
     expect(runtime.schemaSdl).toContain('union Field = TextField | NumberField');
     expect(runtime.schemaSdl).toMatch(/type TextField \{[^}]*value: String!/);
     expect(runtime.schemaSdl).toMatch(/type NumberField \{[^}]*value: Float!/);
+  });
+
+  it('compares the awaited field types of members that share field names', async () => {
+    const runtime = await generateGraphqlRuntimeForResolvers([LaterResolver], options);
+
+    expect(runtime.schemaSdl).toContain('union Later = NumberLater | TextLater');
+    expect(runtime.schemaSdl).toMatch(/type TextLater \{[^}]*later: String!/);
+    expect(runtime.schemaSdl).toMatch(/type NumberLater \{[^}]*later: Float!/);
   });
 
   it('returns plain union objects as the matching member', async () => {
