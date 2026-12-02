@@ -28,7 +28,7 @@ type TextField = { kind: 'text'; readonly value: string };
 type NumberField = { kind: 'number'; readonly value: number };
 type Field = TextField | NumberField;
 
-// TextLater is resolved before the union, so TypeScript's internal union order differs from the declared one.
+// Both members carry the same keys and no literal that tells them apart.
 type TextLater = { readonly later: Promise<string> };
 type NumberLater = { readonly later: Promise<number> };
 type Later = NumberLater | TextLater;
@@ -72,11 +72,6 @@ class FieldResolver {
 
 @Resolver()
 class LaterResolver {
-  @Query()
-  text(): TextLater {
-    return { later: Promise.resolve('now') };
-  }
-
   @Query()
   later(): Later {
     return { later: Promise.resolve('soon') };
@@ -123,12 +118,25 @@ describe('object union return types', () => {
     expect(runtime.schemaSdl).toMatch(/type NumberField \{[^}]*value: Float!/);
   });
 
-  it('compares the awaited field types of members that share field names', async () => {
-    const runtime = await generateGraphqlRuntimeForResolvers([LaterResolver], options);
+  it('rejects members the runtime cannot tell apart', async () => {
+    await expect(generateGraphqlRuntimeForResolvers([LaterResolver], options)).rejects.toThrow(
+      'GraphQL union Later cannot tell NumberLater and TextLater apart at runtime',
+    );
+  });
 
-    expect(runtime.schemaSdl).toContain('union Later = NumberLater | TextLater');
-    expect(runtime.schemaSdl).toMatch(/type TextLater \{[^}]*later: String!/);
-    expect(runtime.schemaSdl).toMatch(/type NumberLater \{[^}]*later: Float!/);
+  it('resolves members that share keys by their literal fields', async () => {
+    const runtime = await generateGraphqlRuntimeForResolvers([FieldResolver], options);
+
+    const result = await executeGraphqlRequest({
+      runtime,
+      resolvers: [FieldResolver],
+      resolveResolver: (resolver) => new resolver(),
+      request: {
+        query: '{ field { __typename ... on NumberField { number: value } } }',
+      },
+    });
+
+    expect(result).toEqual({ data: { field: { __typename: 'NumberField', number: 1 } } });
   });
 
   it('returns plain union objects as the matching member', async () => {

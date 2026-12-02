@@ -1058,7 +1058,7 @@ export class StatusResolver {
 
 戻り値の型から出力型を生成します。ネストしたオブジェクト・配列・nullable・Promise に対応し、`args(schema)` や `@QueryData('公開名')` も使えます。戻り値に `id` があっても model 参照には変換しません。同じ Resolver に model を解決する `@Query()` と併記できます。
 
-オブジェクト型のユニオンは GraphQL の `union` になります。Promise や alias を通して返しても同じです。どのメンバーかは返したオブジェクトが持つフィールドで判別するので、Result ライブラリの `{ type: 'Success', value } | { type: 'Failure', error }` のようなただのオブジェクトに `__typename` は要りません。
+オブジェクト型のユニオンは GraphQL の `union` になります。Promise や alias を通して返しても同じです。どのメンバーかは返したオブジェクトが持つフィールドとリテラル型のフィールドの値で判別するので、Result ライブラリの `{ type: 'Success', value } | { type: 'Failure', error }` のようなただのオブジェクトに `__typename` は要りません。同じフィールドを持つメンバーには、`kind: 'text'` と `kind: 'number'` のように値の違うリテラル型のフィールドが必要です。ないとスキーマの生成が失敗します。
 
 ```ts
 import { QueryData, Resolver } from '@zeltjs/graphql';

@@ -1048,7 +1048,7 @@ export class StatusResolver {
 
 The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@QueryData('fieldName')` for an explicit field name. An `id` property remains ordinary data. Direct data and model queries can share a resolver class.
 
-A union of object types becomes a GraphQL `union`, also when it is returned through a Promise or an alias. Each member is resolved by the fields the returned object has, so plain objects such as a Result library's `{ type: 'Success', value } | { type: 'Failure', error }` need no `__typename`.
+A union of object types becomes a GraphQL `union`, also when it is returned through a Promise or an alias. Each member is resolved by the fields the returned object has and the values of its literal fields, so plain objects such as a Result library's `{ type: 'Success', value } | { type: 'Failure', error }` need no `__typename`. Members with the same fields need a literal field with different values, such as `kind: 'text'` and `kind: 'number'`; otherwise schema generation fails.
 
 ```ts
 import { QueryData, Resolver } from '@zeltjs/graphql';

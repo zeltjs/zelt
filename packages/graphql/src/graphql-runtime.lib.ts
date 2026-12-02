@@ -52,6 +52,11 @@ export type GeneratedGraphqlRuntime = {
   >;
   readonly scalars?: Record<string, AnyGqlScalar>;
   readonly unions?: Record<string, Record<string, readonly string[]>>;
+  /** Literal fields of each union member, compared when members share their keys. */
+  readonly unionLiterals?: Record<
+    string,
+    Record<string, Readonly<Record<string, string | number | boolean>>>
+  >;
 };
 
 export type GraphqlRuntimeManifest = GeneratedGraphqlRuntime;
@@ -229,6 +234,43 @@ const parseRuntimeUnions = (
   return output;
 };
 
+const toUnionLiteral = (value: unknown): readonly [string | number | boolean] | undefined =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? [value]
+    : undefined;
+
+const parseUnionMemberLiterals = (
+  value: unknown,
+): Readonly<Record<string, string | number | boolean>> | undefined => {
+  const record = toObject(value);
+  if (!record) return undefined;
+  const entries = Object.entries(record);
+  const literals = entries.flatMap(([field, literal]) => {
+    const parsed = toUnionLiteral(literal);
+    return parsed ? [[field, parsed[0]] as const] : [];
+  });
+  return literals.length === entries.length ? Object.fromEntries(literals) : undefined;
+};
+
+const parseRuntimeUnionLiterals = (
+  value: unknown,
+): NonNullable<GeneratedGraphqlRuntime['unionLiterals']> | undefined => {
+  const record = toObject(value);
+  if (!record) return undefined;
+  const output: NonNullable<GeneratedGraphqlRuntime['unionLiterals']> = {};
+  for (const [typeName, membersValue] of Object.entries(record)) {
+    const members = toObject(membersValue);
+    if (!members) return undefined;
+    output[typeName] = {};
+    for (const [memberName, literalsValue] of Object.entries(members)) {
+      const literals = parseUnionMemberLiterals(literalsValue);
+      if (!literals) return undefined;
+      output[typeName][memberName] = literals;
+    }
+  }
+  return output;
+};
+
 const parseGeneratedGraphqlRuntimeBase = (
   record: object,
 ): Pick<GeneratedGraphqlRuntime, 'bindings' | 'schemaSdl'> | undefined => {
@@ -276,7 +318,11 @@ const addOptionalRuntimeUnions = (
   const unionsValue = readProperty(record, 'unions');
   if (unionsValue === undefined) return runtime;
   const unions = parseRuntimeUnions(unionsValue);
-  return unions ? { ...runtime, unions } : undefined;
+  if (!unions) return undefined;
+  const literalsValue = readProperty(record, 'unionLiterals');
+  if (literalsValue === undefined) return { ...runtime, unions };
+  const unionLiterals = parseRuntimeUnionLiterals(literalsValue);
+  return unionLiterals ? { ...runtime, unions, unionLiterals } : undefined;
 };
 
 const addOptionalRuntimeModels = (
@@ -519,16 +565,28 @@ const hasAllFields = (value: object, fields: readonly string[]): boolean => {
   return fields.every((field) => keys.has(field));
 };
 
+const hasLiterals = (
+  value: object,
+  literals: Readonly<Record<string, string | number | boolean>> | undefined,
+): boolean =>
+  Object.entries(literals ?? {}).every(
+    ([field, literal]) => readProperty(value, field) === literal,
+  );
+
 const attachUnionResolvers = (schema: GraphQLSchema, runtime: GeneratedGraphqlRuntime): void => {
   for (const [typeName, members] of Object.entries(runtime.unions ?? {})) {
     const type = schema.getType(typeName);
     if (!(type instanceof GraphQLUnionType)) continue;
+    const memberLiterals = runtime.unionLiterals?.[typeName] ?? {};
     type.resolveType = (value) => {
       const record = toObject(value);
       if (!record) {
         throw new Error(`GraphQL union ${typeName} value must be an object`);
       }
-      const matches = Object.entries(members).filter(([, fields]) => hasAllFields(record, fields));
+      const matches = Object.entries(members).filter(
+        ([memberName, fields]) =>
+          hasAllFields(record, fields) && hasLiterals(record, memberLiterals[memberName]),
+      );
       if (matches.length !== 1) {
         throw new Error(
           `GraphQL union ${typeName} could not resolve exactly one member for value fields: ${Object.keys(
