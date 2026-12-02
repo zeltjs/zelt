@@ -16,7 +16,9 @@ class ApiController {
   status() { return { status: 'ok' }; }
 }
 
-const app = await onTxiki(createApp([httpServer(), http({ controllers: [ApiController] })]));
+const app = await onTxiki(
+  createApp([httpServer(), http({ controllers: [ApiController] })], { contextMode: 'sync' }),
+);
 const server = await app.httpServer.listen(app.http, { port: 3000, hostname: '127.0.0.1' });
 console.log(server.address);
 ```
@@ -25,7 +27,7 @@ Bundle the application and its npm dependencies into ESM, transform decorators, 
 
 Declare `httpServer()` and pass each named HTTP capability to `app.httpServer.listen(http, options)`. Each call returns an independent server handle while services remain shared. Port `0` selects a free port; `server.address.port` reports the actual port. The default address is `127.0.0.1:3000`.
 
-`onTxiki` uses `contextMode: 'sync'`. Capture request helpers in method default parameters or before the first `await`:
+txiki.js has no AsyncLocalStorage, so declare the app with `createApp(features, { contextMode: 'sync' })`; a runtime for an app left at the default `async` mode fails to start. Capture request helpers in method default parameters or before the first `await`:
 
 ```ts
 async handle(req = request(), res = response()) {

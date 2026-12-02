@@ -16,6 +16,7 @@ export default mergeConfig(
           __dirname,
           '../core/src/internal-bridge/errors.ts',
         ),
+        '@zeltjs/core/async-context': resolve(__dirname, '../core/src/async-context/index.ts'),
         '@zeltjs/core': resolve(__dirname, '../core/src/index.ts'),
       },
     },

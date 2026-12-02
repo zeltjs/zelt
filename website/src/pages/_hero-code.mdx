@@ -3,6 +3,7 @@ import { Controller, Get, Post, createApp, http } from '@zeltjs/core';
 import { request } from '@zeltjs/core';
 import { onNode, serve } from '@zeltjs/adapter-node';
 import { onCloudflareWorkers } from '@zeltjs/adapter-cloudflare-workers';
+import { enableAsyncContext } from '@zeltjs/core/async-context';
 import { lambdaHandler, onLambda } from '@zeltjs/adapter-lambda';
 import * as v from 'valibot';
 
@@ -39,7 +40,8 @@ const app = createApp([http({ controllers: [UserController] }), lambdaHandler()]
 const node = await onNode(app);
 serve(node.http, { port: 3000 });
 
-// Cloudflare Workers
+// Cloudflare Workers (nodejs_compat)
+enableAsyncContext();
 const workers = await onCloudflareWorkers(app);
 export default { fetch: workers.http.fetch };
 

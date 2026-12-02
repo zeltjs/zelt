@@ -42,7 +42,6 @@ const attachSignals = (
 };
 
 const runtimeOptions = (options: TxikiAppOptions): CreateRuntimeOptions => ({
-  contextMode: 'sync',
   ...(options.configs === undefined ? {} : { configs: options.configs }),
   ...(options.prebuilt === undefined ? {} : { prebuilt: options.prebuilt }),
   fallbackConfigs: [TxikiEnvAdaptor, TxikiHttpRequestConfig, TxikiHttpServerAdaptor],

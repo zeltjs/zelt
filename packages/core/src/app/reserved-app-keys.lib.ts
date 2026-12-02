@@ -3,6 +3,7 @@ export const RESERVED_APP_KEYS = [
   'args',
   'configs',
   'constructor',
+  'contextMode',
   'createRuntime',
   'features',
   'get',

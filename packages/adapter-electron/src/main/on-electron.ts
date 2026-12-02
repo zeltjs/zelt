@@ -2,7 +2,6 @@ import { NodeHttpServerAdaptor } from '@zeltjs/adapter-node';
 import type {
   ConfigClass,
   ConfiguredFeature,
-  ContextMode,
   FeatureApp,
   RuntimeApp,
   ZeltPrebuilt,
@@ -14,7 +13,6 @@ import { ElectronEnvAdaptor } from './electron-env.adaptor';
 export type { ServerHandle } from '@zeltjs/adapter-node';
 
 export type ElectronAppOptions = {
-  readonly contextMode?: ContextMode;
   readonly configs?: readonly ConfigClass<object>[];
   readonly warmup?: boolean;
   readonly prebuilt?: ZeltPrebuilt;
@@ -29,7 +27,6 @@ export async function onElectron<const F extends readonly ConfiguredFeature[]>(
 ): Promise<RuntimeApp<F>> {
   enableAsyncContext();
   return app.createRuntime({
-    ...(options.contextMode === undefined ? {} : { contextMode: options.contextMode }),
     ...(options.configs === undefined ? {} : { configs: options.configs }),
     ...(options.prebuilt === undefined ? {} : { prebuilt: options.prebuilt }),
     fallbackConfigs: [ElectronEnvAdaptor, NodeHttpServerAdaptor],

@@ -73,8 +73,9 @@ describe('SessionMiddleware', () => {
   const buildApp = async (contextMode?: ContextMode) => {
     const app = createApp([http({ controllers: [SessionTestController] })], {
       configs: [TestSessionConfig],
+      ...(contextMode === undefined ? {} : { contextMode }),
     });
-    const readyApp = await app.createRuntime(contextMode === undefined ? {} : { contextMode });
+    const readyApp = await app.createRuntime();
     return readyApp;
   };
 

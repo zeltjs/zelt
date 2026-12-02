@@ -28,7 +28,7 @@ flowchart TD
 
 ## あなたが書くもの
 
-- **app定義**は `createApp([...])` と、その中に置くfeature群です。HTTPコントローラ、GraphQLリゾルバ、コマンド、スケジューラ、それらを支えるserviceでアプリの機能を記述します。`.zelt/` からは何もimportせず、起動ロジックも持ちません。
+- **app定義**は `createApp([...])` と、その中に置くfeature群です。HTTPコントローラ、GraphQLリゾルバ、コマンド、スケジューラ、それらを支えるserviceでアプリの機能を記述します。`.zelt/` からは何もimportせず、起動ロジックも持ちません。[実行コンテキストの方式](./async-context)(`contextMode`)もapp定義で宣言します。方式はプラットフォームではなくアプリの性質だからです。
 - **entry**は `node.ts`、`worker.ts` など、プラットフォームごとに書く数行のコードです。appとprebuiltをimportしてadapterに渡します。アプリを起動するコードで `.zelt/` を参照するのは、このファイルだけです。
 - **テスト**もentryと同じように、appとprebuiltをadapterのひとつである `onTest` に渡します。テスト用の別経路ではなく、本番と同じ経路をin-processで実行します。
 - **zelt.config.ts**にはどのpluginを使うかと、build・devの設定を書きます。CLIはこの設定に従います。
@@ -55,7 +55,7 @@ pluginが必須になるのは、そのpluginに依存するfeatureを使う場�
 
 adapterは同じ役割を持つ交換可能な実装です。appのコード、blueprintの設計データ、そして用意されていれば `.zelt/prebuilt` を受け取って、アプリを **realize** します。具体的にはDIを実行し、環境変数から設定を読み、DB・KV・外部サービスへの接続を開き、サーバーを起動します。
 
-`onNode`、`onBun`、`onCloudflareWorkers`、`onLambda`、`onElectron`、`onTest` はこの役割を担います。プラットフォームを変更するときは、この呼び出しだけを差し替えます。ほかの構成を変える必要はありません。
+`onNode`、`onBun`、`onCloudflareWorkers`、`onLambda`、`onElectron`、`onTest` はこの役割を担います。プラットフォームを変更するときは、この呼び出しだけを差し替えます。アプリが宣言したコンテキスト方式をそのプラットフォームで使える限り、ほかの構成を変える必要はありません(`async`のアプリには`AsyncLocalStorage`が必要です)。
 
 デプロイと運用に関わる構成は、次のように接続されます。
 

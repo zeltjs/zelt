@@ -1,9 +1,9 @@
 import type { ConfigClass } from '@zeltjs/core';
 import { createApp } from '@zeltjs/core';
 import { override } from '@zeltjs/core/internal-bridge/testing';
-
 import { getTestDefaults } from './global-config.lib';
 import { registerShutdown } from './shutdown-registry.lib';
+import { provideContextMode } from './test-context-mode.lib';
 
 type AnyConfigClass = ConfigClass<object>;
 type AnyClass = new (...args: never[]) => unknown;
@@ -45,6 +45,7 @@ export const createTestTarget = async <T extends object>(
   const mergedConfigs = mergeGlobalDefaults(options.configs ?? []);
 
   const app = createApp([], { configs: mergedConfigs });
+  await provideContextMode(app.contextMode);
   const readyApp = await app.createRuntime();
 
   if (options.overrides?.length) {

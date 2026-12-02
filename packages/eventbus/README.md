@@ -9,7 +9,7 @@ Event bus abstraction for Zelt applications.
 ## Installation
 
 ```bash
-npm install @zeltjs/eventbus @zeltjs/core
+npm install @zeltjs/eventbus @zeltjs/core @zeltjs/adapter-node
 ```
 
 ## Usage
@@ -30,10 +30,11 @@ Register the `eventbus` feature with an adaptor in `createApp`:
 
 ```typescript
 import { createApp } from '@zeltjs/core';
+import { onNode } from '@zeltjs/adapter-node';
 import { eventbus, MemoryEventBusAdaptor } from '@zeltjs/eventbus';
 
 const app = createApp([eventbus({ adaptor: MemoryEventBusAdaptor })]);
-const runtime = await app.createRuntime();
+const runtime = await onNode(app);
 
 runtime.eventbus.on('order:created', (data) => {
   console.log('Order created:', data.orderId);

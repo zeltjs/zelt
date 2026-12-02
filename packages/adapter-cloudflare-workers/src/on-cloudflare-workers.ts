@@ -1,7 +1,6 @@
 import type {
   ConfigClass,
   ConfiguredFeature,
-  ContextMode,
   FeatureApp,
   RuntimeApp,
   ZeltPrebuilt,
@@ -10,7 +9,6 @@ import { CloudflareWorkersEnvAdaptor } from './cloudflare-workers-env.adaptor';
 import { CloudflareWorkersWaitUntilAdaptor } from './cloudflare-workers-wait-until.adaptor';
 
 export type CloudflareWorkersOptions = {
-  readonly contextMode?: ContextMode;
   readonly configs?: readonly ConfigClass<object>[];
   readonly warmup?: boolean;
   readonly prebuilt?: ZeltPrebuilt;
@@ -25,7 +23,6 @@ export const onCloudflareWorkers = async <const F extends readonly ConfiguredFea
   options: CloudflareWorkersOptions = {},
 ): Promise<CloudflareWorkersApp<F>> => {
   return app.createRuntime({
-    ...(options.contextMode === undefined ? {} : { contextMode: options.contextMode }),
     ...(options.configs === undefined ? {} : { configs: options.configs }),
     ...(options.prebuilt === undefined ? {} : { prebuilt: options.prebuilt }),
     fallbackConfigs: [CloudflareWorkersEnvAdaptor, CloudflareWorkersWaitUntilAdaptor],

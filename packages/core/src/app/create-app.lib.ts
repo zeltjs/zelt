@@ -30,10 +30,10 @@ import { RuntimeShutdownService } from './runtime-shutdown.service';
 
 export type CreateAppOptions = {
   readonly configs?: readonly ConfigClass<object>[];
+  readonly contextMode?: ContextMode;
 };
 
 export type CreateRuntimeOptions = {
-  readonly contextMode?: ContextMode;
   readonly configs?: readonly ConfigClass<object>[];
   readonly fallbackConfigs?: readonly ConfigClass<object>[];
   readonly warmup?: boolean;
@@ -43,6 +43,7 @@ export type CreateRuntimeOptions = {
 export type App<F extends readonly ConfiguredFeature[]> = ReservedAppProperties<{
   readonly features: Readonly<F>;
   readonly configs: readonly ConfigClass<object>[];
+  readonly contextMode: ContextMode;
   readonly hasFeature: (featureClass: FeatureClass) => boolean;
   readonly createRuntime: (options?: CreateRuntimeOptions) => Promise<RuntimeApp<F>>;
 }> &
@@ -61,6 +62,11 @@ export type RuntimeApp<F extends readonly ConfiguredFeature[]> = ReservedAppProp
   NamespacedCaps<F>;
 
 // ─── Helpers ───
+
+type AppDeclaration = {
+  readonly configs: readonly ConfigClass<object>[] | undefined;
+  readonly contextMode: ContextMode;
+};
 
 const reservedFeatureKeys = /* @__PURE__ */ new Set<string>(RESERVED_APP_KEYS);
 
@@ -176,13 +182,13 @@ const initializeRuntimeFeatures = async <const F extends readonly ConfiguredFeat
 /** @throws {AggregateError | ZeltLifecycleStateError | ZeltReadyFailedError | ZeltAppConfigurationError | FeatureInjectionError | TypeError} */
 const createRuntimeApp = async <const F extends readonly ConfiguredFeature[]>(
   features: F,
-  baseConfigs: readonly ConfigClass<object>[] | undefined,
+  appOptions: AppDeclaration,
   runtimeOptions: CreateRuntimeOptions | undefined,
 ): Promise<RuntimeApp<F>> => {
   const container = new Container();
   container.bind({
     provide: ContextRuntimeService,
-    useValue: new ContextRuntimeService(runtimeOptions?.contextMode),
+    useValue: new ContextRuntimeService(appOptions.contextMode),
   });
   const runtime = container.get(AppBootstrap);
   const configRegistry = container.get(ConfigRegistry);
@@ -191,7 +197,7 @@ const createRuntimeApp = async <const F extends readonly ConfiguredFeature[]>(
 
   featureRegistry.prepare(features);
 
-  registerConfigs(configRegistry, baseConfigs, undefined);
+  registerConfigs(configRegistry, appOptions.configs, undefined);
   registerConfigs(configRegistry, runtimeOptions?.configs, runtimeOptions?.fallbackConfigs);
   const resolver: ServiceResolver = {
     // Realization may construct consumers, but their startup hooks must wait
@@ -237,18 +243,21 @@ export const createApp = <const F extends readonly ConfiguredFeature[]>(
   assertUniqueFeatureKeys(features);
 
   const baseConfigs = options?.configs;
+  // The app declares what its code relies on; runtimes only decide whether they can provide it.
+  const contextMode = options?.contextMode ?? 'async';
   const staticCaps = collectBlueprints<F>(features);
 
   const app = {
     ...staticCaps,
     createRuntime: (runtimeOptions?: CreateRuntimeOptions): Promise<RuntimeApp<F>> =>
-      createRuntimeApp<F>(features, baseConfigs, runtimeOptions),
+      createRuntimeApp<F>(features, { configs: baseConfigs, contextMode }, runtimeOptions),
   };
 
   return {
     ...app,
     features,
     configs: baseConfigs ?? [],
+    contextMode,
     hasFeature: (featureClass) => hasFeature(features, featureClass),
   };
 };

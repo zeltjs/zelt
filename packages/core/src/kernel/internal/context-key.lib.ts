@@ -96,7 +96,7 @@ export const createContextScope = (
   const mode = resolveContextMode(options.mode, parent);
   if (mode === 'async' && !asyncCarrier) {
     throw new TypeError(
-      'Async context requires enableAsyncContext() from @zeltjs/core/async-context',
+      "Async context requires enableAsyncContext() from @zeltjs/core/async-context. Apps that do not rely on implicit context after await can declare createApp(features, { contextMode: 'sync' })",
     );
   }
   return captureFrame({

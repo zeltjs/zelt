@@ -76,6 +76,8 @@ const app = createApp([http({
   })], { configs: [DatabaseConfig] });
 ```
 
+The same options object also accepts `contextMode` (`'async'` by default) to declare the app's [execution context mode](./async-context).
+
 ## Overriding Configuration
 
 Override configuration values for testing by extending the config class:
@@ -167,7 +169,7 @@ class DevPaymentGatewayConfig extends PaymentGatewayConfig {
   }
 }
 // ---cut---
-const app = createApp([]);
+const app = createApp([], { contextMode: 'sync' });
 const readyApp = await app.createRuntime({
   fallbackConfigs: [DevPaymentGatewayConfig],
 });

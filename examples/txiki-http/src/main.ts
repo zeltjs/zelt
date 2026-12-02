@@ -54,7 +54,9 @@ class ApiController {
   }
 }
 
-const app = await onTxiki(createApp([http({ controllers: [ApiController] }), httpServer()]));
+const app = await onTxiki(
+  createApp([http({ controllers: [ApiController] }), httpServer()], { contextMode: 'sync' }),
+);
 const port = Number(tjs.env['PORT'] || '3000');
 const server = await app.httpServer.listen(app.http, { port });
 console.log(JSON.stringify({ event: 'listening', ...server.address }));

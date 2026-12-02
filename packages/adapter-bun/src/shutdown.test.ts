@@ -70,7 +70,7 @@ describe('onBun shutdown', () => {
 
   it('keeps signal handlers after a refused shutdown and cleans up on retry', async () => {
     const existing = new Set(process.listeners('SIGINT'));
-    const app = await onBun(createApp([]), { contextMode: 'sync' });
+    const app = await onBun(createApp([], { contextMode: 'sync' }));
     const handlers = process.listeners('SIGINT');
     const handler = handlers.find((candidate) => !existing.has(candidate));
     if (!handler) throw new Error('adapter did not attach a signal handler');

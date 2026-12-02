@@ -190,10 +190,9 @@ const start = (contextMode: 'sync' | 'async') => {
     version: 1,
     features: { graphql: { graphql: { runtime: generated, resolversHash } } },
   };
-  return createApp([http({ children: [graphql({ path: '/graphql', resolvers })] })]).createRuntime({
-    prebuilt,
+  return createApp([http({ children: [graphql({ path: '/graphql', resolvers })] })], {
     contextMode,
-  });
+  }).createRuntime({ prebuilt });
 };
 
 describe('direct data typed as a model', () => {

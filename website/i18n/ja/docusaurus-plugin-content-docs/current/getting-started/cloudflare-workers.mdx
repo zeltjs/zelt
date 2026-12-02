@@ -68,13 +68,14 @@ export const app = createApp([http({
   })]);
 ```
 
+アプリは既定の`async`の[実行コンテキスト](../async-context)を使います。Workersでは`nodejs_compat`(または`nodejs_als`)の互換フラグで`AsyncLocalStorage`を使えます。次のステップのentryで有効にします。
+
 ### Step 3: Workerのentryを作成する {#step-3-create-the-worker-entry-point}
 
 Cloudflare Workersのentryとして `src/index.ts` を作成します:
 
 ```typescript
 import { createApp, Controller, Get, request, http } from '@zeltjs/core';
-import { onCloudflareWorkers } from '@zeltjs/adapter-cloudflare-workers';
 
 @Controller('/hello')
 class HelloController {
@@ -84,10 +85,16 @@ class HelloController {
 
 const app = createApp([http({ controllers: [HelloController] })]);
 // ---cut---
+import { enableAsyncContext } from '@zeltjs/core/async-context';
+import { onCloudflareWorkers } from '@zeltjs/adapter-cloudflare-workers';
+
+enableAsyncContext();
 const workers = await onCloudflareWorkers(app);
 
 export default { fetch: workers.http.fetch };
 ```
+
+`enableAsyncContext()`は、runtimeの作成前に`AsyncLocalStorage`を使える状態にします。Step 4で設定する`nodejs_compat`(または`nodejs_als`)フラグが必要です。`await`の後でコンテキスト取得関数を呼ばないアプリは、代わりに`createApp(features, { contextMode: 'sync' })`を宣言すれば、フラグなしで動きます。
 
 `onCloudflareWorkers()` 関数は非同期で、アプリをWorkersランタイム用に準備します。宣言したfeatureの名前空間と、`shutdown` やserviceを取得する `get` などの共通runtime APIを返します。HTTPの公開には `workers.http.fetch` を使います。ルートの `fetch` は追加せず、HTTPなしでも初期化できます。デフォルトでは**遅延初期化**(`warmup: false`)が使われます — controllerは起動時ではなく最初のリクエストで解決されます。これによりサーバーレス環境でのコールドスタート時間が最適化されます。
 

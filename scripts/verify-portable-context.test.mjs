@@ -46,7 +46,7 @@ describe('portable context distribution', () => {
         } } } };
         const runtime = await core.createApp([
           core.http({ children: [gql.graphql({ path: '/graphql', resolvers })] })
-        ]).createRuntime({ prebuilt });
+        ], { contextMode: 'sync' }).createRuntime({ prebuilt });
         try {
           const response = await runtime.http.request('/graphql', {
             method: 'POST', headers: { 'content-type': 'application/json' },
@@ -92,7 +92,7 @@ describe('portable context distribution', () => {
         core.Injectable()(Consumer);
         const hooks = { key: 'hooks', blueprint: () => ({}), featureClasses: () => [],
           realize: async resolver => ({ consumer: await resolver.get(Consumer) }) };
-        const runtime = await core.createApp([web, hooks]).createRuntime();
+        const runtime = await core.createApp([web, hooks], { contextMode: 'sync' }).createRuntime();
         assert.equal(starts, 1);
         await runtime.shutdown();
       `;
@@ -128,7 +128,7 @@ describe('portable context distribution', () => {
         core.Controller('/')(Endpoint);
         class Diagnostics { onError(error) { return Response.json({ message: error.message, stack: error.stack }, { status: 500 }); } }
         core.ErrorHandler(Diagnostics);
-        const runtime = await core.createApp([core.http({ controllers: [Endpoint], errorHandlers: [Diagnostics] })]).createRuntime();
+        const runtime = await core.createApp([core.http({ controllers: [Endpoint], errorHandlers: [Diagnostics] })], { contextMode: 'sync' }).createRuntime();
         const responses = await Promise.all(Array.from({ length: 20 }, (_, id) =>
           runtime.http.request('/?id=' + id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
         ));
@@ -138,8 +138,8 @@ describe('portable context distribution', () => {
           assert.deepEqual(payload, { value: String(id), body: { id } });
         }
         await runtime.shutdown();
-        await assert.rejects(core.createApp([]).createRuntime({ contextMode: 'async' }), /enableAsyncContext/);
-        await assert.rejects(core.createApp([]).createRuntime({ contextMode: 'invalid' }), /Context mode must be/);
+        await assert.rejects(core.createApp([]).createRuntime(), /enableAsyncContext/);
+        await assert.rejects(core.createApp([], { contextMode: 'invalid' }).createRuntime(), /Context mode must be/);
       `;
       const result = spawnSync(process.execPath, ['--import', blocker, '--input-type=module', '--eval', source], {
         cwd: rootDir, encoding: 'utf8', timeout: 15000,
@@ -147,7 +147,7 @@ describe('portable context distribution', () => {
       assert.equal(result.status, 0, result.stderr || result.stdout);
     });
 
-    it(`opts the ${format} core into ALS without changing an existing sync runtime`, () => {
+    it(`runs each ${format} app in its declared mode once ALS is provided`, () => {
       const coreLoad = format === 'esm'
         ? "await import('./packages/core/dist/index.js')"
         : "createRequire(import.meta.url)('./packages/core/dist/index.cjs')";
@@ -169,12 +169,14 @@ describe('portable context distribution', () => {
         }
         core.Get('/')(Endpoint.prototype, 'handle', Object.getOwnPropertyDescriptor(Endpoint.prototype, 'handle'));
         core.Controller('/')(Endpoint);
-        const app = core.createApp([core.http({ controllers: [Endpoint] })]);
-        const portable = await app.createRuntime();
+        const syncApp = core.createApp([core.http({ controllers: [Endpoint] })], { contextMode: 'sync' });
+        const asyncApp = core.createApp([core.http({ controllers: [Endpoint] })]);
+        await assert.rejects(asyncApp.createRuntime(), /enableAsyncContext/);
         const asyncContext = ${asyncLoad};
         asyncContext.enableAsyncContext();
         asyncContext.enableAsyncContext();
-        const asynchronous = await app.createRuntime();
+        const portable = await syncApp.createRuntime();
+        const asynchronous = await asyncApp.createRuntime();
         const [syncResult, asyncResult] = await Promise.all([portable.http.request('/'), asynchronous.http.request('/')]);
         assert.equal(syncResult.status, 200);
         assert.equal(asyncResult.status, 200);

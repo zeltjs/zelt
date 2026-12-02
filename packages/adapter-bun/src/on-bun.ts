@@ -2,7 +2,6 @@ import type {
   CommandFeature,
   ConfigClass,
   ConfiguredFeature,
-  ContextMode,
   FeatureApp,
   HttpFeature,
   ReservedAppProperties,
@@ -19,7 +18,6 @@ import { BunHttpServerAdaptor } from './bun-http-server.adaptor';
 export type { HttpServerHandle as ServerHandle } from '@zeltjs/core';
 
 export type BunAppOptions = {
-  readonly contextMode?: ContextMode;
   readonly configs?: readonly ConfigClass<object>[];
   readonly warmup?: boolean;
   readonly prebuilt?: ZeltPrebuilt;
@@ -50,7 +48,6 @@ export async function onBun<const F extends readonly ConfiguredFeature[]>(
 ): Promise<BunAppForFeatures<F>> {
   enableAsyncContext();
   const readyApp = await app.createRuntime({
-    ...(options.contextMode === undefined ? {} : { contextMode: options.contextMode }),
     ...(options.configs === undefined ? {} : { configs: options.configs }),
     ...(options.prebuilt === undefined ? {} : { prebuilt: options.prebuilt }),
     fallbackConfigs: [BunCliConfig, BunEnvAdaptor, BunHttpServerAdaptor],

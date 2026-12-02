@@ -18,7 +18,9 @@ class ApiController {
   status() { return { status: 'ok' }; }
 }
 
-const app = await onTxiki(createApp([httpServer(), http({ controllers: [ApiController] })]));
+const app = await onTxiki(
+  createApp([httpServer(), http({ controllers: [ApiController] })], { contextMode: 'sync' }),
+);
 await app.httpServer.listen(app.http, { port: 3000 });
 ```
 
@@ -28,7 +30,7 @@ Declare `httpServer()` and pass each named HTTP capability to `app.httpServer.li
 
 ## Context mode
 
-The adapter explicitly uses synchronous context. Capture `request()`, `response()` and middleware values in method default parameters or before the first `await`. Their captured references remain usable afterward. Use `captureContext().run(...)` when a later callback needs ambient helpers. See [Async Context](../async-context).
+txiki.js has no `AsyncLocalStorage`, so declare `createApp(features, { contextMode: 'sync' })`. Creating a runtime for an app left at the default `async` mode throws. Capture `request()`, `response()` and middleware values in method default parameters or before the first `await`. Their captured references remain usable afterward. Use `captureContext().run(...)` when a later callback needs ambient helpers. See [Async Context](../async-context).
 
 ## Request bodies
 

@@ -104,7 +104,7 @@ describe('tinyjs Fetch bridge', () => {
       readonly adaptor = inject(DesktopAdaptor);
       readonly bridge = injectFeature(definition);
     }
-    const app = await onTinyjs(createApp([definition]));
+    const app = await onTinyjs(createApp([definition], { contextMode: 'sync' }));
     const consumer = await app.get(NativeConsumer);
     const native: UserNativeApp = {
       done: new Promise<void>(() => {}),
@@ -140,7 +140,7 @@ describe('tinyjs Fetch bridge', () => {
 
   it('only requires native completion for the default bridge', async () => {
     stubEnvironment();
-    const app = await onTinyjs(createApp([tinyjsBridge()]));
+    const app = await onTinyjs(createApp([tinyjsBridge()], { contextMode: 'sync' }));
     try {
       const native = { done: new Promise<void>(() => {}) };
       app.tinyjsBridge.create({ fetch: async () => new Response() }).init(native);
@@ -153,10 +153,13 @@ describe('tinyjs Fetch bridge', () => {
   it('uses an explicitly supplied HTTP target without a default HTTP feature', async () => {
     stubEnvironment();
     const app = await onTinyjs(
-      createApp([
-        http({ name: 'backend', controllers: [ApiController] }),
-        tinyjsBridge({ name: 'desktop' }),
-      ]),
+      createApp(
+        [
+          http({ name: 'backend', controllers: [ApiController] }),
+          tinyjsBridge({ name: 'desktop' }),
+        ],
+        { contextMode: 'sync' },
+      ),
     );
     try {
       const nativeBridge = app.desktop.create(app.backend);
@@ -181,7 +184,7 @@ describe('tinyjs Fetch bridge', () => {
       readonly bridge = injectFeature(definition);
       readonly defaultBridge = injectFeature(TinyjsBridgeFeature);
     }
-    const app = await onTinyjs(createApp([definition]));
+    const app = await onTinyjs(createApp([definition], { contextMode: 'sync' }));
     try {
       expect((await app.get(BridgeConsumer)).bridge).toBe(app.tinyjsBridge);
       expect((await app.get(BridgeConsumer)).defaultBridge).toBe(app.tinyjsBridge);
@@ -194,7 +197,7 @@ describe('tinyjs Fetch bridge', () => {
 
   it('accepts a Fetch-shaped target and a matching renderer origin', async () => {
     stubEnvironment();
-    const app = await onTinyjs(createApp([tinyjsBridge()]));
+    const app = await onTinyjs(createApp([tinyjsBridge()], { contextMode: 'sync' }));
     try {
       const nativeBridge = app.tinyjsBridge.create(
         {
@@ -220,7 +223,9 @@ describe('tinyjs Fetch bridge', () => {
   it('supports a named target called fetch without confusing it with the Fetch method', async () => {
     stubEnvironment();
     const app = await onTinyjs(
-      createApp([http({ name: 'fetch', controllers: [ApiController] }), tinyjsBridge()]),
+      createApp([http({ name: 'fetch', controllers: [ApiController] }), tinyjsBridge()], {
+        contextMode: 'sync',
+      }),
     );
     try {
       const nativeBridge = app.tinyjsBridge.create(new Map([['fetch', app.fetch]]));
@@ -236,7 +241,9 @@ describe('tinyjs Fetch bridge', () => {
 
   it('rejects generated bridge operations while common shutdown is pending', async () => {
     stubEnvironment();
-    const app = await onTinyjs(createApp([http({ controllers: [ApiController] }), tinyjsBridge()]));
+    const app = await onTinyjs(
+      createApp([http({ controllers: [ApiController] }), tinyjsBridge()], { contextMode: 'sync' }),
+    );
     const nativeBridge = app.tinyjsBridge.create(app.http);
     const native = {
       done: new Promise(() => {}),
@@ -262,7 +269,9 @@ describe('tinyjs Fetch bridge', () => {
 
   it('keeps bridge state and native lifetimes isolated between runtimes', async () => {
     stubEnvironment();
-    const definition = createApp([http({ controllers: [ApiController] }), tinyjsBridge()]);
+    const definition = createApp([http({ controllers: [ApiController] }), tinyjsBridge()], {
+      contextMode: 'sync',
+    });
     const first = await onTinyjs(definition);
     const second = await onTinyjs(definition);
     const firstBridge = first.tinyjsBridge.create(first.http);
@@ -281,7 +290,7 @@ describe('tinyjs Fetch bridge', () => {
 
   it('propagates native completion errors after running runtime cleanup', async () => {
     stubEnvironment();
-    const app = await onTinyjs(createApp([tinyjsBridge()]));
+    const app = await onTinyjs(createApp([tinyjsBridge()], { contextMode: 'sync' }));
     const nativeBridge = app.tinyjsBridge.create({ fetch: async () => new Response() });
     const failure = new Error('native completion failed');
     const native = {
@@ -300,7 +309,9 @@ describe('tinyjs Fetch bridge', () => {
 
   it('keeps IPC and native app available after a refused shutdown and permits retry', async () => {
     stubEnvironment();
-    const app = await onTinyjs(createApp([http({ controllers: [ApiController] }), tinyjsBridge()]));
+    const app = await onTinyjs(
+      createApp([http({ controllers: [ApiController] }), tinyjsBridge()], { contextMode: 'sync' }),
+    );
     expect(app.shutdown).toBe((await app.get(RuntimeShutdownService)).shutdown);
     const nativeBridge = app.tinyjsBridge.create(app.http);
     const native = {
@@ -335,7 +346,9 @@ describe('tinyjs Fetch bridge', () => {
 
   it('retains native state when a task starts during a shutdown callback', async () => {
     stubEnvironment();
-    const app = await onTinyjs(createApp([http({ controllers: [ApiController] }), tinyjsBridge()]));
+    const app = await onTinyjs(
+      createApp([http({ controllers: [ApiController] }), tinyjsBridge()], { contextMode: 'sync' }),
+    );
     const nativeBridge = app.tinyjsBridge.create(app.http);
     const native = {
       done: new Promise<void>(() => {}),
@@ -368,7 +381,9 @@ describe('tinyjs Fetch bridge', () => {
 
   it('disposes native state when actual lifecycle cleanup fails', async () => {
     stubEnvironment();
-    const app = await onTinyjs(createApp([http({ controllers: [ApiController] }), tinyjsBridge()]));
+    const app = await onTinyjs(
+      createApp([http({ controllers: [ApiController] }), tinyjsBridge()], { contextMode: 'sync' }),
+    );
     const nativeBridge = app.tinyjsBridge.create(app.http);
     const native = {
       done: new Promise<void>(() => {}),
@@ -393,7 +408,9 @@ describe('tinyjs Fetch bridge', () => {
 
   it('round trips HTTP semantics and JSON-serializable binary bodies without a TCP listener', async () => {
     stubEnvironment();
-    const app = await onTinyjs(createApp([http({ controllers: [ApiController] }), tinyjsBridge()]));
+    const app = await onTinyjs(
+      createApp([http({ controllers: [ApiController] }), tinyjsBridge()], { contextMode: 'sync' }),
+    );
     const nativeBridge = app.tinyjsBridge.create(app.http);
     const fetch = createTinyFetch({
       bridge: {
@@ -437,12 +454,15 @@ describe('tinyjs Fetch bridge', () => {
   it('shares services across named features while restricting exposed routers', async () => {
     stubEnvironment();
     const app = await onTinyjs(
-      createApp([
-        http({ controllers: [ApiController] }),
-        http({ name: 'admin', controllers: [ApiController] }),
-        http({ name: 'private', controllers: [ApiController] }),
-        tinyjsBridge(),
-      ]),
+      createApp(
+        [
+          http({ controllers: [ApiController] }),
+          http({ name: 'admin', controllers: [ApiController] }),
+          http({ name: 'private', controllers: [ApiController] }),
+          tinyjsBridge(),
+        ],
+        { contextMode: 'sync' },
+      ),
     );
     const nativeBridge = app.tinyjsBridge.create(
       new Map([
@@ -465,7 +485,9 @@ describe('tinyjs Fetch bridge', () => {
 
   it('rejects malformed requests, unexpected origins, malformed responses, and pre-aborted fetches', async () => {
     stubEnvironment();
-    const app = await onTinyjs(createApp([http({ controllers: [ApiController] }), tinyjsBridge()]));
+    const app = await onTinyjs(
+      createApp([http({ controllers: [ApiController] }), tinyjsBridge()], { contextMode: 'sync' }),
+    );
     const nativeBridge = app.tinyjsBridge.create(app.http);
     const bridge = {
       call: vi.fn(async (_method: string, payload: unknown) =>
@@ -497,7 +519,9 @@ describe('tinyjs Fetch bridge', () => {
       push: vi.fn(),
       quit: vi.fn(),
     };
-    const app = await onTinyjs(createApp([http({ controllers: [ApiController] }), tinyjsBridge()]));
+    const app = await onTinyjs(
+      createApp([http({ controllers: [ApiController] }), tinyjsBridge()], { contextMode: 'sync' }),
+    );
     const nativeBridge = app.tinyjsBridge.create(app.http);
     const adaptor = await app.get(TinyjsAppAdaptor);
     expect(() => adaptor.native).toThrow(ZeltLifecycleStateError);

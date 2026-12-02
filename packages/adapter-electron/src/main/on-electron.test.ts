@@ -150,10 +150,9 @@ describe('onElectron', () => {
     };
     const app = createApp([observer]);
     const createRuntime = vi.spyOn(app, 'createRuntime');
-    await start(app, { contextMode: 'sync', configs: [], warmup: false, prebuilt });
+    await start(app, { configs: [], warmup: false, prebuilt });
     expect(createRuntime).toHaveBeenCalledWith(
       expect.objectContaining({
-        contextMode: 'sync',
         configs: [],
         warmup: false,
         prebuilt,

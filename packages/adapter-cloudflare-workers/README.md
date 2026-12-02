@@ -12,19 +12,24 @@ Cloudflare Workers adapter for Zelt.
 pnpm add @zeltjs/adapter-cloudflare-workers
 ```
 
-Zelt's core uses portable synchronous context by default and does not require
-`nodejs_compat` or `nodejs_als`. Capture request accessors and middleware values
-in method parameter defaults; the captured values remain usable after `await`.
-Other application dependencies may still require Node compatibility flags.
+Apps use the default `async` execution context. Enable `nodejs_compat` (or
+`nodejs_als`) in Wrangler and call `enableAsyncContext()` from
+`@zeltjs/core/async-context` in the worker entry before creating the runtime:
 
-To opt into ambient context reads after `await`, enable
-`@zeltjs/core/async-context` before creating the runtime and enable `nodejs_als`
-or `nodejs_compat` in Wrangler. See [Execution Context](https://zeltjs.com/docs/async-context).
+```toml
+compatibility_flags = ["nodejs_compat"]
+```
+
+The adapter itself does not import `AsyncLocalStorage`. An app that never reads
+context helpers after `await` can declare
+`createApp(features, { contextMode: 'sync' })` and run without the flag. See
+[Execution Context](https://zeltjs.com/docs/async-context).
 
 ## Usage
 
 ```typescript
 import { createApp, http, Controller, Get } from '@zeltjs/core';
+import { enableAsyncContext } from '@zeltjs/core/async-context';
 import { onCloudflareWorkers } from '@zeltjs/adapter-cloudflare-workers';
 
 @Controller('/hello')
@@ -37,6 +42,7 @@ class HelloController {
 
 const app = createApp([http({ controllers: [HelloController] })]);
 
+enableAsyncContext();
 const workers = await onCloudflareWorkers(app);
 
 export default { fetch: workers.http.fetch };

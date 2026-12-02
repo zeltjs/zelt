@@ -35,7 +35,9 @@ flowchart TD
 - **app definition** — `createApp([...])` with your features: HTTP
   controllers, GraphQL resolvers, commands, schedulers, and the services
   behind them. The description of your application's functionality; it
-  imports nothing from `.zelt/` and contains no startup logic.
+  imports nothing from `.zelt/` and contains no startup logic. The app also
+  declares its [execution context mode](./async-context) (`contextMode`),
+  because that is a property of the app, not of the platform.
 - **entry** — a few lines per platform (`node.ts`, `worker.ts`, …) that
   import the app and the prebuilt and hand both to an adapter. The only
   place your code touches `.zelt/`.
@@ -94,7 +96,8 @@ app’s code, its blueprint, and — when present — `.zelt/prebuilt`, and
 environment, open connections to databases and external services, start
 servers. `onNode`, `onBun`, `onCloudflareWorkers`, `onLambda`,
 `onElectron` — and `onTest`. Switching platforms means swapping this one
-call; the rest of the map is untouched.
+call; the rest of the map is untouched, as long as the platform supports the
+app's declared context mode (an `async` app needs `AsyncLocalStorage`).
 
 Seen from deployment and operations, the map connects like this:
 

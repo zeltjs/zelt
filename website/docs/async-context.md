@@ -16,7 +16,18 @@ In `sync` mode, ambient helpers are available only during the synchronous part o
 
 ## Choose a mode
 
-Core starts in `sync` mode, without importing any Node built-ins. To opt into asynchronous propagation, enable the separate entry before creating a runtime:
+The app declares its context mode. `createApp` defaults to `async`; declare `sync` for apps that do not rely on ambient context after `await`:
+
+```typescript
+import { createApp, http } from '@zeltjs/core';
+
+const app = createApp([http({ controllers: [] })], { contextMode: 'sync' });
+app.contextMode; // 'sync'
+```
+
+The adapter or runtime does not change the declared mode. A `sync` app stays `sync` even on Node with ALS enabled; its context does not become ambient after suspension.
+
+Running an `async` app requires ALS, which is a separate capability provided by its own entry. Core itself does not import any Node built-ins. Enable it before creating the runtime:
 
 ```typescript
 import { createApp, http } from '@zeltjs/core';
@@ -25,14 +36,14 @@ import { enableAsyncContext } from '@zeltjs/core/async-context';
 enableAsyncContext();
 
 const app = createApp([http({ controllers: [] })]);
-const runtime = await app.createRuntime({ contextMode: 'async' });
+const runtime = await app.createRuntime();
 ```
 
-`enableAsyncContext()` is idempotent and makes newly created runtimes default to `async`. Existing runtimes retain their selected mode. A runtime can explicitly select `contextMode: 'sync'` even when ALS is enabled; its context does not become ambient after suspension.
+`enableAsyncContext()` is idempotent and applies to every app created from the same `@zeltjs/core` installation. It only makes `async` apps runnable; it does not change any app's mode.
 
-Node, Bun, Lambda, and Electron adapters enable ALS and default to `async`. Their `contextMode` option can explicitly select `sync`. The Cloudflare Workers adapter does not import ALS and can run without `nodejs_compat` or `nodejs_als` for Zelt's core context handling. Other application dependencies may still require those flags.
+Node, Bun, Lambda, and Electron adapters call `enableAsyncContext()` for you. On Cloudflare Workers, enable `nodejs_compat` (or `nodejs_als`) and call `enableAsyncContext()` in the worker entry before creating the runtime; the adapter itself does not import ALS, so an app declared `{ contextMode: 'sync' }` runs without those flags. txiki.js and tinyjs provide no ALS, so apps on those runtimes declare `{ contextMode: 'sync' }`.
 
-Requesting `async` without first enabling ALS throws during runtime creation. There is no automatic retry in synchronous mode.
+Creating a runtime for an `async` app without ALS enabled throws a `TypeError`. There is no automatic fallback to synchronous mode.
 
 ## Portable handler signatures
 
@@ -74,9 +85,9 @@ In `sync` mode, `context.run(async () => ...)` restores ambient access only unti
 ## Other context-dependent features
 
 - Logging: `logger.child(bindings)` retains its bindings across awaits in both modes. `withLogContext` only propagates implicitly across awaits in `async` mode.
-- Tasks: `run()` and `runAndWait()` work in both modes. In `sync` mode, `shutdown()` rejects with `TaskRunnerSynchronousShutdownError` while tasks are active, because an external caller cannot be distinguished from a task waiting on itself. Await `runAndWait()` before shutdown, or enable asynchronous context for task draining.
+- Tasks: `run()` and `runAndWait()` work in both modes. In `sync` mode, `shutdown()` rejects with `TaskRunnerSynchronousShutdownError` while tasks are active, because an external caller cannot be distinguished from a task waiting on itself. Await `runAndWait()` before shutdown, or use `async` mode for task draining.
 - `afterResponse()` tasks run in the completed request's flush scope. Temporary storage scopes from registration, including database transactions and log bindings, are not retained. Capture any data or child logger your task needs before returning from the handler.
 - Database: automatic transaction propagation requires `async` mode. This change does not redesign database transactions.
 - CLI and GraphQL: capture `args(...)` in method parameter defaults. Resolver invocation restores its execution context after asynchronous resolver lookup.
 
-For portable tests, pass `{ contextMode: 'sync' }` to `onTest`. Tests that need ambient access after awaits can call `enableAsyncContext()` in their setup.
+`onTest` and `createTestTarget` from `@zeltjs/testing` enable ALS automatically for `async` apps, so tests run in the same mode as production. A portable test uses an app declared with `{ contextMode: 'sync' }`.

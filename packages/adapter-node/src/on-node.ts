@@ -2,7 +2,6 @@ import { inspect } from 'node:util';
 import type {
   ConfigClass,
   ConfiguredFeature,
-  ContextMode,
   FeatureApp,
   ReservedAppProperties,
   RuntimeApp,
@@ -18,7 +17,6 @@ import { ProcessEnvAdaptor } from './process-env.adaptor';
 export type { ServerHandle } from './listen.lib';
 
 export type NodeAppOptions = {
-  readonly contextMode?: ContextMode;
   readonly configs?: readonly ConfigClass<object>[];
   readonly warmup?: boolean;
   readonly prebuilt?: ZeltPrebuilt;
@@ -42,7 +40,6 @@ export async function onNode<const F extends readonly ConfiguredFeature[]>(
 ): Promise<NodeAppForFeatures<F>> {
   enableAsyncContext();
   const readyApp = await app.createRuntime({
-    ...(options.contextMode === undefined ? {} : { contextMode: options.contextMode }),
     ...(options.configs === undefined ? {} : { configs: options.configs }),
     ...(options.prebuilt === undefined ? {} : { prebuilt: options.prebuilt }),
     fallbackConfigs: [NodeCliConfig, ProcessEnvAdaptor, NodeHttpServerAdaptor],

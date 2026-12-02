@@ -8,7 +8,7 @@
 ## インストール {#installation}
 
 ```bash
-pnpm add bullmq ioredis
+pnpm add bullmq ioredis @zeltjs/adapter-node
 ```
 
 ## 基本的なセットアップ {#basic-setup}
@@ -183,6 +183,7 @@ workerを開始するには、起動時にインスタンス化されるよう�
 
 ```typescript
 import { createApp, inject, Config, Env, http } from '@zeltjs/core';
+import { onNode } from '@zeltjs/adapter-node';
 type ConnectionOptions = { host?: string; port?: number };
 declare class UserController {}
 declare class EmailWorker {}
@@ -195,7 +196,7 @@ class BullMQConfig {
 const app = createApp([http({ controllers: [UserController] })], { configs: [BullMQConfig] });
 
 // workerをインスタンス化して処理を開始する
-const readyApp = await app.createRuntime();
+const readyApp = await onNode(app);
 await readyApp.get(EmailWorker);
 ```
 

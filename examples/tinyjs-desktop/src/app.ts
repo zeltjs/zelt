@@ -98,7 +98,7 @@ export class TaskController {
   }
 }
 
-export const app = createApp([
-  http({ controllers: [TaskController] }),
-  tinyjsBridge({ adaptor: DesktopAppAdaptor }),
-]);
+export const app = createApp(
+  [http({ controllers: [TaskController] }), tinyjsBridge({ adaptor: DesktopAppAdaptor })],
+  { contextMode: 'sync' },
+);

@@ -148,6 +148,9 @@ No feature registration is needed — inject `TaskService` wherever you need it.
 
 ```typescript
 import { Controller, Post, TaskService, createApp, http, inject } from '@zeltjs/core';
+import { enableAsyncContext } from '@zeltjs/core/async-context';
+
+enableAsyncContext();
 
 @Controller('/users')
 class UserController {
@@ -208,8 +211,10 @@ import { onBun } from '@zeltjs/adapter-bun';
 const bunApp = await onBun(app);
 Bun.serve({ fetch: bunApp.http.fetch, port: 3000 });
 
-// Cloudflare Workers
+// Cloudflare Workers (compatibility_flags = ["nodejs_compat"])
 import { onCloudflareWorkers } from '@zeltjs/adapter-cloudflare-workers';
+import { enableAsyncContext } from '@zeltjs/core/async-context';
+enableAsyncContext();
 const workers = await onCloudflareWorkers(app);
 export default { fetch: workers.http.fetch };
 

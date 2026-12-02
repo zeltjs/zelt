@@ -84,7 +84,7 @@ describe('transaction middleware request scope', () => {
 
     const runtime = await createApp([
       http({ controllers: [Endpoint], middlewares: [PostProcessing], errorHandlers: [Errors] }),
-    ]).createRuntime({ contextMode: 'async' });
+    ]).createRuntime();
     try {
       const result = await runtime.http.request('/');
       expect(result.status).toBe(503);
@@ -131,7 +131,7 @@ describe('transaction middleware request scope', () => {
 
       const runtime = await createApp([
         http({ controllers: [Endpoint], errorHandlers: [Errors] }),
-      ]).createRuntime({ contextMode: 'async', warmup: true });
+      ]).createRuntime({ warmup: true });
       try {
         const ids = ['a', 'b', 'c'];
         const results = await Promise.all(ids.map((id) => runtime.http.request(`/${id}`)));
