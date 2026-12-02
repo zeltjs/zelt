@@ -9,7 +9,7 @@ Event bus abstraction for Zelt applications.
 ## Installation
 
 ```bash
-npm install @zeltjs/eventbus @zeltjs/core
+npm install @zeltjs/eventbus @zeltjs/core @zeltjs/adapter-node
 ```
 
 ## Usage

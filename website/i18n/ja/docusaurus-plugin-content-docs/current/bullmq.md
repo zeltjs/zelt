@@ -8,7 +8,7 @@
 ## インストール {#installation}
 
 ```bash
-pnpm add bullmq ioredis
+pnpm add bullmq ioredis @zeltjs/adapter-node
 ```
 
 ## 基本的なセットアップ {#basic-setup}

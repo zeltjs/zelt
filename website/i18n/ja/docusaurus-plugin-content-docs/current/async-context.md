@@ -39,7 +39,7 @@ const app = createApp([http({ controllers: [] })]);
 const runtime = await app.createRuntime();
 ```
 
-`enableAsyncContext()`はプロセス全体に効き、複数回呼んでも同じ状態です。`async`のアプリを実行可能にするだけで、アプリの方式は変えません。
+`enableAsyncContext()`は、同じ`@zeltjs/core`のインストールから作るすべてのアプリに効き、複数回呼んでも同じ状態です。`async`のアプリを実行可能にするだけで、アプリの方式は変えません。
 
 Node・Bun・Lambda・Electronアダプタは`enableAsyncContext()`を呼びます。Cloudflare Workersでは`nodejs_compat`（または`nodejs_als`）を有効にし、Workerのentryでruntime作成前に`enableAsyncContext()`を呼びます。アダプタ自体はALSをimportしないため、`{ contextMode: 'sync' }`を宣言したアプリはこれらのフラグなしで動きます。txiki.js・tinyjsはALSを提供しないため、これらのランタイムで動かすアプリは`{ contextMode: 'sync' }`を宣言します。
 

@@ -39,7 +39,7 @@ const app = createApp([http({ controllers: [] })]);
 const runtime = await app.createRuntime();
 ```
 
-`enableAsyncContext()` is idempotent and process-wide. It only makes `async` apps runnable; it does not change any app's mode.
+`enableAsyncContext()` is idempotent and applies to every app created from the same `@zeltjs/core` installation. It only makes `async` apps runnable; it does not change any app's mode.
 
 Node, Bun, Lambda, and Electron adapters call `enableAsyncContext()` for you. On Cloudflare Workers, enable `nodejs_compat` (or `nodejs_als`) and call `enableAsyncContext()` in the worker entry before creating the runtime; the adapter itself does not import ALS, so an app declared `{ contextMode: 'sync' }` runs without those flags. txiki.js and tinyjs provide no ALS, so apps on those runtimes declare `{ contextMode: 'sync' }`.
 
