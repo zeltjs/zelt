@@ -54,6 +54,14 @@ class UserResolver {
 }
 
 @Resolver()
+class FirstUserResolver {
+  @Query()
+  firstUser(): UserPublic {
+    return { id: '1', name: 'Ada', status: 'active' };
+  }
+}
+
+@Resolver()
 class ArgsUserResolver {
   @Query()
   userById(input = args(GetUserInput)): Promise<UserPublic | null> {
@@ -115,6 +123,21 @@ class ScalarResolver {
   @Query()
   price(): PricePublic {
     return { label: 'subtotal', amount: { cents: 1299 } };
+  }
+}
+
+type Pending<T> = Promise<T>;
+
+@Resolver()
+class PendingScalarResolver {
+  @Query()
+  quote(): Pending<{ readonly total: GqlOutput<typeof MoneyScalar> }> {
+    return Promise.resolve({ total: { cents: 1299 } });
+  }
+
+  @Query()
+  balance(): Pending<GqlOutput<typeof MoneyScalar>> {
+    return Promise.resolve({ cents: 1 });
   }
 }
 
@@ -222,6 +245,23 @@ describe('generateSdlForResolvers', () => {
       Money: { modulePath: __filename, exportName: 'MoneyScalar' },
     });
     expect(runtime.scalars?.['Money']?.codec.serialize).toBe(MoneyScalar.codec.serialize);
+  });
+
+  it('keeps fields added by @ResolveField when another resolver returns the same type', async () => {
+    const sdl = await generateSdlForResolvers([UserResolver, FirstUserResolver], {
+      tsconfig: resolve(__dirname, '../tsconfig.json'),
+    });
+
+    expect(sdl).toMatch(/type UserPublic \{[^}]*posts: \[String!\]!/);
+  });
+
+  it('keeps GqlOutput scalars returned through a Promise alias', async () => {
+    const runtime = await generateGraphqlRuntimeForResolvers([PendingScalarResolver], {
+      tsconfig: resolve(__dirname, '../tsconfig.json'),
+    });
+
+    expect(runtime.schemaSdl).toMatch(/type \w+ \{\n {2}total: Money!\n\}/);
+    expect(runtime.schemaSdl).toContain('balance: Money!');
   });
 
   it('emits named object union SDL and runtime member fields', async () => {

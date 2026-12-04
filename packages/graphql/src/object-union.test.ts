@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import { executeGraphqlRequest } from './graphql-runtime.lib';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
-import { Query, Resolver } from './index';
+import type { GqlOutput } from './index';
+import { gqlScalar, Query, Resolver } from './index';
 
 const options = { tsconfig: resolve(__dirname, '../tsconfig.json') };
 
@@ -27,6 +28,11 @@ type Published = { kind: 'post'; readonly body: string; readonly url: string };
 
 type Upload = { readonly file: string; readonly note?: string };
 type Link = { readonly href: string; readonly note?: number };
+
+export const ResultMoneyScalar = gqlScalar<{ readonly cents: number }>('ResultMoney', {
+  serialize: (value) => value.cents,
+});
+type Price = { readonly amount: GqlOutput<typeof ResultMoneyScalar> };
 
 type A = { readonly a: string };
 type BC = { readonly bc: string };
@@ -96,6 +102,22 @@ class CollidingNameResolver {
   }
 }
 
+@Resolver()
+class ScalarResultResolver {
+  @Query()
+  price(): Result.ResultAsync<Price, AppError> {
+    return Promise.resolve(Result.succeed({ amount: { cents: 1299 } }));
+  }
+}
+
+@Resolver()
+class AnonymousArgumentResolver {
+  @Query()
+  total(): Result.Result<{ readonly cents: number }, AppError> {
+    return Result.succeed({ cents: 1 });
+  }
+}
+
 const execute =
   (resolver: new () => object, runtime: Awaited<ReturnType<typeof generate>>) => (query: string) =>
     executeGraphqlRequest({
@@ -148,6 +170,25 @@ describe('object union return types', () => {
         me: { __typename: 'UserSuccess', value: { id: 'me' } },
       },
     });
+  });
+
+  it('keeps GqlOutput scalars of the values inside a result', async () => {
+    const runtime = await generate(ScalarResultResolver);
+
+    expect(runtime.schemaSdl).toContain(`type PriceSuccessValue {
+  amount: ResultMoney!
+}`);
+    const result = await execute(
+      ScalarResultResolver,
+      runtime,
+    )('{ price { ... on PriceSuccess { value { amount } } } }');
+    expect(result).toEqual({ data: { price: { value: { amount: 1299 } } } });
+  });
+
+  it('asks for a name instead of inventing one for an anonymous type argument', async () => {
+    await expect(generate(AnonymousArgumentResolver)).rejects.toThrow(
+      'GraphQL cannot name the anonymous type argument',
+    );
   });
 
   it('publishes a union returned through a Promise', async () => {

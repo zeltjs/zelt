@@ -106,28 +106,27 @@ export const resolveGraphqlUnionMember = (
 const toRecord = (value: unknown): object | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined;
 
+// Object.fromEntries keeps a '__proto__' key as data; assigning it would set the prototype.
 const parseStringRecord = (value: unknown): Record<string, string> | undefined => {
   const record = toRecord(value);
   if (!record) return undefined;
-  const output: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(record)) {
-    if (typeof entry !== 'string') return undefined;
-    output[key] = entry;
-  }
-  return output;
+  const entries = Object.entries(record);
+  const strings = entries.flatMap(([key, entry]) =>
+    typeof entry === 'string' ? [[key, entry] as const] : [],
+  );
+  return strings.length === entries.length ? Object.fromEntries(strings) : undefined;
 };
 
 const parseStringArrayRecord = (value: unknown): Record<string, string[]> | undefined => {
   const record = toRecord(value);
   if (!record) return undefined;
-  const output: Record<string, string[]> = {};
-  for (const [key, entry] of Object.entries(record)) {
-    if (!Array.isArray(entry)) return undefined;
+  const entries = Object.entries(record);
+  const arrays = entries.flatMap(([key, entry]) => {
+    if (!Array.isArray(entry)) return [];
     const strings = entry.filter((item) => typeof item === 'string');
-    if (strings.length !== entry.length) return undefined;
-    output[key] = strings;
-  }
-  return output;
+    return strings.length === entry.length ? [[key, strings] as const] : [];
+  });
+  return arrays.length === entries.length ? Object.fromEntries(arrays) : undefined;
 };
 
 export const parseGraphqlUnionResolution = (value: unknown): GraphqlUnionResolution | undefined => {

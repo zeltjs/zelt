@@ -380,11 +380,29 @@ const getArrayElementTypeNode = (
 
 const getPromiseInnerTypeNode = (
   typeNode: TSTypeNode | undefined,
+  checker: TSTypeChecker,
   ts: TS,
 ): TSTypeNode | undefined => {
   if (!typeNode || !ts.isTypeReferenceNode(typeNode)) return undefined;
-  if (!ts.isIdentifier(typeNode.typeName) || typeNode.typeName.text !== 'Promise') return undefined;
-  return typeNode.typeArguments?.[0];
+  if (ts.isIdentifier(typeNode.typeName) && typeNode.typeName.text === 'Promise') {
+    return typeNode.typeArguments?.[0];
+  }
+  return getAliasedPromiseInnerTypeNode(typeNode, checker, ts);
+};
+
+// Inside an alias such as Pending<T> = Promise<T> the node only names T; the
+// GqlOutput markers live in the type argument the caller wrote for it.
+const getAliasedPromiseInnerTypeNode = (
+  typeNode: import('typescript').TypeReferenceNode,
+  checker: TSTypeChecker,
+  ts: TS,
+): TSTypeNode | undefined => {
+  const alias = getTypeAliasDeclaration(typeNode, checker, ts);
+  if (!alias) return undefined;
+  const inner = getPromiseInnerTypeNode(alias.type, checker, ts);
+  const innerName = getTypeReferenceName(inner, ts);
+  const index = alias.typeParameters?.findIndex((parameter) => parameter.name.text === innerName);
+  return index === undefined || index === -1 ? undefined : typeNode.typeArguments?.[index];
 };
 
 const getUnionTypeNode = (
@@ -419,6 +437,7 @@ const getDeclaredTypeNodeName = (
   return symbol && (symbol.flags & declaredFlags) !== 0 ? unwrapped.typeName.text : undefined;
 };
 
+/** @throws {Error} */
 const getTsTypeName = (
   typeNode: TSTypeNode | undefined,
   type: TSType,
@@ -494,6 +513,7 @@ const unwrapPromiseType = (type: TSType, _checker: TSTypeChecker): TSType => {
   return getTypeArguments(type)[0] ?? type;
 };
 
+/** @throws {Error} */
 const getNamedTypeFromUnion = (
   members: readonly TSType[],
   checker: TSTypeChecker,
@@ -507,12 +527,19 @@ const getNamedTypeFromUnion = (
   return undefined;
 };
 
+/** @throws {Error} */
 const getTypeArgumentName = (type: TSType, checker: TSTypeChecker, ts: TS): string => {
   if (checker.isArrayType(type)) {
     const itemType = getTypeArguments(type)[0];
     return `${itemType ? getTypeArgumentName(itemType, checker, ts) : 'Unknown'}List`;
   }
-  const name = getOwnTypeName(type, checker, ts) ?? checker.typeToString(type);
+  const ownName = getOwnTypeName(type, checker, ts);
+  if (ownName === undefined && (type.flags & ts.TypeFlags.Object) !== 0) {
+    throw new Error(
+      `GraphQL cannot name the anonymous type argument ${checker.typeToString(type)}: declare it as a named type`,
+    );
+  }
+  const name = ownName ?? checker.typeToString(type);
   return (name.match(/[A-Za-z0-9]+/g) ?? [])
     .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
     .join('');
@@ -527,6 +554,7 @@ const getDeclaredTypeParameterCount = (symbol: import('typescript').Symbol, ts: 
 
 // Each instantiation of a generic type gets its own name (Success<User> -> UserSuccess);
 // two instantiations sharing the bare name would be two shapes under one GraphQL type.
+/** @throws {Error} */
 const withTypeArgumentNames = (
   name: string,
   typeArguments: readonly TSType[],
@@ -534,6 +562,7 @@ const withTypeArgumentNames = (
   ts: TS,
 ): string => `${typeArguments.map((arg) => getTypeArgumentName(arg, checker, ts)).join('')}${name}`;
 
+/** @throws {Error} */
 const getOwnTypeName = (type: TSType, checker: TSTypeChecker, ts: TS): string | undefined => {
   const aliasSymbol = type.aliasSymbol;
   if (aliasSymbol) {
@@ -546,6 +575,7 @@ const getOwnTypeName = (type: TSType, checker: TSTypeChecker, ts: TS): string | 
   return withTypeArgumentNames(symbolName, typeArguments, checker, ts);
 };
 
+/** @throws {Error} */
 const getNamedTypeFromTsType = (
   type: TSType,
   checker: TSTypeChecker,
@@ -586,10 +616,15 @@ const enrichGraphqlTypeInfo = async (
   const awaitedType = unwrapPromiseType(tsType, ctx.checker);
   if (awaitedType !== tsType) {
     // Method metadata is already awaited; the TS type and node must follow it.
-    return enrichGraphqlTypeInfo(base, awaitedType, getPromiseInnerTypeNode(typeNode, ctx.ts), ctx);
+    return enrichGraphqlTypeInfo(
+      base,
+      awaitedType,
+      getPromiseInnerTypeNode(typeNode, ctx.checker, ctx.ts),
+      ctx,
+    );
   }
   if (base.kind === 'array') return enrichArrayTypeInfo(base, tsType, typeNode, ctx);
-  if (base.kind === 'object') return enrichObjectTypeInfo(base, tsType, typeNode, ctx);
+  if (base.kind === 'object') return enrichObjectTypeInfo(base, tsType, ctx);
   if (base.kind === 'union') return enrichUnionTypeInfo(base, tsType, typeNode, ctx);
   return base;
 };
@@ -605,7 +640,7 @@ const enrichPromiseTypeInfo = async (
   inner: await enrichGraphqlTypeInfo(
     base.inner,
     unwrapPromiseType(tsType, ctx.checker),
-    getPromiseInnerTypeNode(typeNode, ctx.ts),
+    getPromiseInnerTypeNode(typeNode, ctx.checker, ctx.ts),
     ctx,
   ),
 });
@@ -626,22 +661,29 @@ const enrichArrayTypeInfo = async (
   ),
 });
 
+const getDeclaredTypeNode = (
+  symbol: import('typescript').Symbol | undefined,
+  ts: TS,
+): TSTypeNode | undefined => {
+  const declaration = symbol?.declarations?.[0];
+  const isProperty =
+    declaration !== undefined &&
+    (ts.isPropertySignature(declaration) || ts.isPropertyDeclaration(declaration));
+  return isProperty ? declaration.type : undefined;
+};
+
 /** @throws {Error} */
 const enrichObjectProperty = async (
   prop: TypedPropertyInfo,
-  propertyTypeNodes: ReadonlyMap<string, TSTypeNode>,
   tsType: TSType,
   ctx: EnrichTypeContext,
 ): Promise<Omit<TypedPropertyInfo, 'type'> & { readonly type: GraphqlOutputTypeInfo }> => {
-  const propTypeNode = propertyTypeNodes.get(prop.name);
-  // The property symbol carries the instantiated type; a node inside a generic
-  // declaration only says T.
+  // The property symbol carries the instantiated type, and its declaration the
+  // GqlOutput markers, wherever the object type was written (alias, interface,
+  // inline literal, or a type argument of a generic such as Result<T, E>).
   const propSymbol = ctx.checker.getPropertyOfType(tsType, prop.name);
-  const propTsType = propSymbol
-    ? ctx.checker.getTypeOfSymbol(propSymbol)
-    : propTypeNode
-      ? ctx.checker.getTypeFromTypeNode(propTypeNode)
-      : tsType;
+  const propTypeNode = getDeclaredTypeNode(propSymbol, ctx.ts);
+  const propTsType = propSymbol ? ctx.checker.getTypeOfSymbol(propSymbol) : tsType;
   return {
     ...prop,
     type: await enrichGraphqlTypeInfo(prop.type, propTsType, propTypeNode, ctx),
@@ -652,12 +694,10 @@ const enrichObjectProperty = async (
 const enrichObjectTypeInfo = async (
   base: TypeInfo & { kind: 'object' },
   tsType: TSType,
-  typeNode: TSTypeNode | undefined,
   ctx: EnrichTypeContext,
 ): Promise<GraphqlOutputTypeInfo> => {
-  const propertyTypeNodes = getPropertyTypeNodeMap(typeNode, ctx.checker, ctx.ts);
   const properties = await Promise.all(
-    base.properties.map((prop) => enrichObjectProperty(prop, propertyTypeNodes, tsType, ctx)),
+    base.properties.map((prop) => enrichObjectProperty(prop, tsType, ctx)),
   );
   return { ...base, properties };
 };
@@ -708,6 +748,7 @@ const tryEnrichNamedUnionTypeInfo = async (
 };
 
 // `Result | null` is named by its non-null part.
+/** @throws {Error} */
 const getUnionName = (
   typeNode: TSTypeNode | undefined,
   type: TSType,

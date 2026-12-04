@@ -211,4 +211,26 @@ describe('typeInfoToGraphqlType internal error paths', () => {
       convertTypeInfoToGraphqlRef({ kind: 'object', properties: [field('title')] }, ctx, 'Value'),
     ).toThrow('Duplicate GraphQL object type with different fields: Value');
   });
+
+  it('rejects one union name whose members carry different discriminator values', () => {
+    const ctx = createGraphqlTypeContext();
+    const tagged = (name: string, value: string) => ({
+      name,
+      type: {
+        kind: 'object',
+        properties: [{ name: 'type', optional: false, type: { kind: 'literal', value } }],
+      } as const,
+    });
+    const outcome = (ok: string, ng: string) => ({
+      kind: 'graphqlNamedUnion' as const,
+      name: 'Outcome',
+      nullable: false,
+      members: [tagged('Ok', ok), tagged('Ng', ng)],
+    });
+
+    convertTypeInfoToGraphqlRef(outcome('ok', 'ng'), ctx);
+    expect(() => convertTypeInfoToGraphqlRef(outcome('done', 'ng'), ctx)).toThrow(
+      'Duplicate GraphQL object type with different fields: Ok',
+    );
+  });
 });

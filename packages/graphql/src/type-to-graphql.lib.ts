@@ -105,6 +105,8 @@ export type GraphqlTypeContext = {
   readonly enums: Map<string, GraphqlEnumDefinition>;
   readonly scalars: Map<string, GraphqlScalarDefinition>;
   readonly unions: Map<string, GraphqlUnionDefinition>;
+  /** Fields declared by the TS type an object came from; resolver fields are added on top. */
+  readonly objectShapes: Map<string, GraphqlUnionMemberShape>;
   readonly enumFields: Map<string, Map<string, Readonly<Record<string, string>>>>;
   readonly referencedTypes: Set<string>;
 };
@@ -137,6 +139,7 @@ export const createGraphqlTypeContext = (
   enums: new Map(),
   scalars: new Map(),
   unions: new Map(),
+  objectShapes: new Map(),
   enumFields: new Map(),
   referencedTypes: new Set(),
 });
@@ -305,6 +308,31 @@ const addEnumFieldMapping = (
   ctx.enumFields.set(objectName, objectFields);
 };
 
+const toObjectShape = (name: string, type: GraphqlObjectTypeInfo): GraphqlUnionMemberShape => ({
+  name,
+  fields: type.properties
+    .filter((prop) => !isInternalBrandProperty(prop.name))
+    .map((prop) => ({
+      name: prop.name,
+      optional: prop.optional,
+      stringLiteral:
+        prop.type.kind === 'literal' && typeof prop.type.value === 'string'
+          ? prop.type.value
+          : undefined,
+    })),
+});
+
+const describeField = (field: GraphqlUnionMemberShape['fields'][number]): string =>
+  `${field.name}${field.optional ? '?' : ''}=${field.stringLiteral ?? ''}`;
+
+const haveSameShape = (left: GraphqlUnionMemberShape, right: GraphqlUnionMemberShape): boolean => {
+  const leftFields = new Set(left.fields.map(describeField));
+  return (
+    leftFields.size === right.fields.length &&
+    right.fields.every((field) => leftFields.has(describeField(field)))
+  );
+};
+
 /** @throws {Error} */
 const convertObject = (
   type: GraphqlObjectTypeInfo,
@@ -315,12 +343,15 @@ const convertObject = (
     throw new Error('Anonymous object GraphQL output requires a name hint');
   }
 
-  const objectName = claimTypeName(ctx, 'object', nameHint);
-  const existing = ctx.objects.get(objectName);
+  const object = ensureObject(ctx, nameHint);
+  const shape = toObjectShape(object.name, type);
+  const previous = ctx.objectShapes.get(object.name);
   // Merging would publish a type whose fields come from two different shapes,
   // e.g. Success<User> and Success<Post> both named by a colliding hint.
-  const object: GraphqlObjectDefinition = { name: objectName, fields: new Map() };
-  ctx.objects.set(objectName, object);
+  if (previous && !haveSameShape(previous, shape)) {
+    throw new Error(`Duplicate GraphQL object type with different fields: ${object.name}`);
+  }
+  ctx.objectShapes.set(object.name, shape);
   for (const prop of type.properties) {
     addGraphqlField(
       ctx,
@@ -333,16 +364,9 @@ const convertObject = (
       },
     );
   }
-  if (existing && !haveSameFields(existing, object)) {
-    throw new Error(`Duplicate GraphQL object type with different fields: ${objectName}`);
-  }
 
   return { type: object.name, nullable: false };
 };
-
-const haveSameFields = (left: GraphqlObjectDefinition, right: GraphqlObjectDefinition): boolean =>
-  left.fields.size === right.fields.size &&
-  [...left.fields].every(([name, type]) => right.fields.get(name) === type);
 
 /** @throws {Error} */
 const convertUnion = (
@@ -370,23 +394,6 @@ const convertUnion = (
   throw new Error('GraphQL output union support is limited to nullable values and string enums');
 };
 
-const toUnionMemberShape = (
-  name: string,
-  type: GraphqlObjectTypeInfo,
-): GraphqlUnionMemberShape => ({
-  name,
-  fields: type.properties
-    .filter((prop) => !isInternalBrandProperty(prop.name))
-    .map((prop) => ({
-      name: prop.name,
-      optional: prop.optional,
-      stringLiteral:
-        prop.type.kind === 'literal' && typeof prop.type.value === 'string'
-          ? prop.type.value
-          : undefined,
-    })),
-});
-
 /** @throws {Error} */
 const ensureNamedUnion = (
   type: GraphqlNamedUnionTypeInfo,
@@ -401,10 +408,11 @@ const ensureNamedUnion = (
         `GraphQL union member must be a named object type: ${unionName}.${objectName}`,
       );
     }
-    if (member.type.kind !== 'object') {
+    const shape = ctx.objectShapes.get(objectName);
+    if (!shape) {
       throw new Error(`GraphQL union member must be an object type: ${unionName}.${objectName}`);
     }
-    return toUnionMemberShape(objectName, member.type);
+    return shape;
   });
 
   const memberNames = members.map((member) => member.name);
