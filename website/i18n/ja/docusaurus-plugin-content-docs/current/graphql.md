@@ -1082,4 +1082,4 @@ export class AccountResolver {
 }
 ```
 
-ジェネリック型は型引数ごとに別の GraphQL 型になり、型引数の名前のあとに型名を続けた名前が付きます。上のフィールドは `union AccountAccountErrorResult = AccountSuccess | AccountErrorFailure` を返します。別の名前で公開したいときは alias で名前を付けてください(`type AccountPayload = Result<Account, AccountError>`)。型引数には名前の付いた型を使ってください。`Result<{ id: string }, AccountError>` のようなインラインのオブジェクトでは、スキーマの生成が失敗します。同じ GraphQL 名に形の違うオブジェクト型が2つ来ると、フィールドを混ぜずにスキーマの生成が失敗します。
+ジェネリック型は型引数ごとに別の GraphQL 型になり、型引数の名前のあとに型名を続けた名前が付きます。上のフィールドは `union AccountAccountErrorResult = AccountSuccess | AccountErrorFailure` を返します。別の名前で公開したいときは alias で名前を付けてください(`type AccountPayload = Result<Account, AccountError>`)。型引数には名前の付いた型を使ってください。`Result<{ id: string }, AccountError>` のようなインラインのオブジェクトでは、スキーマの生成が失敗します。カスタムスカラーも型引数に渡せます。`MoneyScalar = gqlScalar<MoneyValue>('Money', ...)` なら、`Result<GqlOutput<typeof MoneyScalar>, AccountError>` は `MoneyValueSuccess` という型の `value: Money!` になります。名前にはスカラーの TypeScript の値の型が使われるので、その型にも名前を付けてください。同じ GraphQL 名に形の違うオブジェクト型が2つ来ると、フィールドを混ぜずにスキーマの生成が失敗します。

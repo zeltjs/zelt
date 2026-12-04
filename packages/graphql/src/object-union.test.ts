@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { executeGraphqlRequest } from './graphql-runtime.lib';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
 import type { GqlOutput } from './index';
-import { gqlScalar, Query, Resolver } from './index';
+import { Query, Resolver } from './index';
+import type { ResultMoneyScalar as Money, Price } from './result-scalar-sample.lib';
 
 const options = { tsconfig: resolve(__dirname, '../tsconfig.json') };
 
@@ -28,11 +29,6 @@ type Published = { kind: 'post'; readonly body: string; readonly url: string };
 
 type Upload = { readonly file: string; readonly note?: string };
 type Link = { readonly href: string; readonly note?: number };
-
-export const ResultMoneyScalar = gqlScalar<{ readonly cents: number }>('ResultMoney', {
-  serialize: (value) => value.cents,
-});
-type Price = { readonly amount: GqlOutput<typeof ResultMoneyScalar> };
 
 type A = { readonly a: string };
 type BC = { readonly bc: string };
@@ -108,6 +104,11 @@ class ScalarResultResolver {
   price(): Result.ResultAsync<Price, AppError> {
     return Promise.resolve(Result.succeed({ amount: { cents: 1299 } }));
   }
+
+  @Query()
+  total(): Result.Result<GqlOutput<typeof Money>, AppError> {
+    return Result.succeed({ cents: 500 });
+  }
 }
 
 @Resolver()
@@ -172,17 +173,26 @@ describe('object union return types', () => {
     });
   });
 
-  it('keeps GqlOutput scalars of the values inside a result', async () => {
+  it('keeps GqlOutput scalars inside a result, also when declared in another module', async () => {
     const runtime = await generate(ScalarResultResolver);
 
     expect(runtime.schemaSdl).toContain(`type PriceSuccessValue {
   amount: ResultMoney!
 }`);
+    expect(runtime.schemaSdl).toContain(`type MoneyValueSuccess {
+  type: String!
+  value: ResultMoney!
+}`);
     const result = await execute(
       ScalarResultResolver,
       runtime,
-    )('{ price { ... on PriceSuccess { value { amount } } } }');
-    expect(result).toEqual({ data: { price: { value: { amount: 1299 } } } });
+    )(`{
+      price { ... on PriceSuccess { value { amount } } }
+      total { ... on MoneyValueSuccess { value } }
+    }`);
+    expect(result).toEqual({
+      data: { price: { value: { amount: 1299 } }, total: { value: 500 } },
+    });
   });
 
   it('asks for a name instead of inventing one for an anonymous type argument', async () => {

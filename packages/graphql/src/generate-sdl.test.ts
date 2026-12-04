@@ -127,6 +127,7 @@ class ScalarResolver {
 }
 
 type Pending<T> = Promise<T>;
+type Box<T> = { readonly value: T };
 
 @Resolver()
 class PendingScalarResolver {
@@ -138,6 +139,11 @@ class PendingScalarResolver {
   @Query()
   balance(): Pending<GqlOutput<typeof MoneyScalar>> {
     return Promise.resolve({ cents: 1 });
+  }
+
+  @Query()
+  boxed(): Box<GqlOutput<typeof MoneyScalar>> {
+    return { value: { cents: 1 } };
   }
 }
 
@@ -255,13 +261,14 @@ describe('generateSdlForResolvers', () => {
     expect(sdl).toMatch(/type UserPublic \{[^}]*posts: \[String!\]!/);
   });
 
-  it('keeps GqlOutput scalars returned through a Promise alias', async () => {
+  it('keeps GqlOutput scalars passed as type arguments of aliases and generics', async () => {
     const runtime = await generateGraphqlRuntimeForResolvers([PendingScalarResolver], {
       tsconfig: resolve(__dirname, '../tsconfig.json'),
     });
 
     expect(runtime.schemaSdl).toMatch(/type \w+ \{\n {2}total: Money!\n\}/);
     expect(runtime.schemaSdl).toContain('balance: Money!');
+    expect(runtime.schemaSdl).toMatch(/type \w*Box \{\n {2}value: Money!\n\}/);
   });
 
   it('emits named object union SDL and runtime member fields', async () => {
