@@ -332,8 +332,11 @@ type CategorySearchResult {
       },
       unions: {
         SearchResult: {
-          ProductSearchResult: ['productId', 'name'],
-          CategorySearchResult: ['categoryId', 'label'],
+          by: 'fields',
+          members: {
+            ProductSearchResult: ['productId', 'name'],
+            CategorySearchResult: ['categoryId', 'label'],
+          },
         },
       },
     } satisfies GeneratedGraphqlRuntime;

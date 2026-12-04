@@ -245,8 +245,11 @@ describe('generateSdlForResolvers', () => {
 }`);
     expect(runtime.unions).toEqual({
       SearchResult: {
-        ProductSearchResult: ['productId', 'name'],
-        CategorySearchResult: ['categoryId', 'label'],
+        by: 'fields',
+        members: {
+          ProductSearchResult: ['productId', 'name'],
+          CategorySearchResult: ['categoryId', 'label'],
+        },
       },
     });
   });

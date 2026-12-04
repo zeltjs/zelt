@@ -26,6 +26,11 @@ import { parseGraphqlModelManifest } from './graphql-model-manifest.lib';
 import { createGraphqlModelExecution } from './graphql-model-runtime.lib';
 import { validateGraphqlModelSchema } from './graphql-model-schema.lib';
 import { readOwnEntry } from './graphql-record.lib';
+import type { GraphqlUnionResolution } from './graphql-union-resolution.lib';
+import {
+  parseGraphqlUnionResolution,
+  resolveGraphqlUnionMember,
+} from './graphql-union-resolution.lib';
 
 // GraphQL over HTTP clients (Apollo, GraphiQL, ...) commonly send explicit
 // nulls for variables/operationName; both mean "not specified".
@@ -51,7 +56,7 @@ export type GeneratedGraphqlRuntime = {
     { readonly modulePath: string; readonly exportName: string }
   >;
   readonly scalars?: Record<string, AnyGqlScalar>;
-  readonly unions?: Record<string, Record<string, readonly string[]>>;
+  readonly unions?: Record<string, GraphqlUnionResolution>;
 };
 
 export type GraphqlRuntimeManifest = GeneratedGraphqlRuntime;
@@ -205,26 +210,16 @@ const parseRuntimeScalars = (
   return output;
 };
 
-const parseStringArray = (value: unknown): readonly string[] | undefined => {
-  if (!Array.isArray(value)) return undefined;
-  return value.every((entry) => typeof entry === 'string') ? value : undefined;
-};
-
 const parseRuntimeUnions = (
   value: unknown,
 ): NonNullable<GeneratedGraphqlRuntime['unions']> | undefined => {
   const record = toObject(value);
   if (!record) return undefined;
   const output: NonNullable<GeneratedGraphqlRuntime['unions']> = {};
-  for (const [typeName, membersValue] of Object.entries(record)) {
-    const members = toObject(membersValue);
-    if (!members) return undefined;
-    output[typeName] = {};
-    for (const [memberName, fieldsValue] of Object.entries(members)) {
-      const fields = parseStringArray(fieldsValue);
-      if (!fields) return undefined;
-      output[typeName][memberName] = fields;
-    }
+  for (const [typeName, resolutionValue] of Object.entries(record)) {
+    const resolution = parseGraphqlUnionResolution(resolutionValue);
+    if (!resolution) return undefined;
+    output[typeName] = resolution;
   }
   return output;
 };
@@ -514,13 +509,8 @@ const attachScalarSerializers = (schema: GraphQLSchema, runtime: GeneratedGraphq
   }
 };
 
-const hasAllFields = (value: object, fields: readonly string[]): boolean => {
-  const keys = new Set(Object.keys(value));
-  return fields.every((field) => keys.has(field));
-};
-
 const attachUnionResolvers = (schema: GraphQLSchema, runtime: GeneratedGraphqlRuntime): void => {
-  for (const [typeName, members] of Object.entries(runtime.unions ?? {})) {
+  for (const [typeName, resolution] of Object.entries(runtime.unions ?? {})) {
     const type = schema.getType(typeName);
     if (!(type instanceof GraphQLUnionType)) continue;
     type.resolveType = (value) => {
@@ -528,15 +518,7 @@ const attachUnionResolvers = (schema: GraphQLSchema, runtime: GeneratedGraphqlRu
       if (!record) {
         throw new Error(`GraphQL union ${typeName} value must be an object`);
       }
-      const matches = Object.entries(members).filter(([, fields]) => hasAllFields(record, fields));
-      if (matches.length !== 1) {
-        throw new Error(
-          `GraphQL union ${typeName} could not resolve exactly one member for value fields: ${Object.keys(
-            record,
-          ).join(', ')}`,
-        );
-      }
-      return matches[0]?.[0];
+      return resolveGraphqlUnionMember(typeName, resolution, record);
     };
   }
 };

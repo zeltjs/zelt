@@ -196,4 +196,19 @@ describe('typeInfoToGraphqlType internal error paths', () => {
     addGraphqlField(ctx, 'User', 'name', stringType);
     expect(() => addGraphqlField(ctx, 'User', 'name', numberType)).toThrow(/duplicate.*field/i);
   });
+
+  it('rejects two object shapes under one name instead of merging their fields', () => {
+    const ctx = createGraphqlTypeContext();
+    const field = (name: string) => ({
+      name,
+      optional: false,
+      type: { kind: 'primitive', type: 'string' } as const,
+    });
+
+    convertTypeInfoToGraphqlRef({ kind: 'object', properties: [field('id')] }, ctx, 'Value');
+    convertTypeInfoToGraphqlRef({ kind: 'object', properties: [field('id')] }, ctx, 'Value');
+    expect(() =>
+      convertTypeInfoToGraphqlRef({ kind: 'object', properties: [field('title')] }, ctx, 'Value'),
+    ).toThrow('Duplicate GraphQL object type with different fields: Value');
+  });
 });
