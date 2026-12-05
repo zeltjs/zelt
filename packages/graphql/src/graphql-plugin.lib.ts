@@ -112,6 +112,9 @@ const toSerializableRuntime = (
   ...(runtime.enumFields !== undefined && { enumFields: runtime.enumFields }),
   ...(runtime.scalarRefs !== undefined && { scalarRefs: runtime.scalarRefs }),
   ...(runtime.unions !== undefined && { unions: runtime.unions }),
+  ...(runtime.unionDiscriminators !== undefined && {
+    unionDiscriminators: runtime.unionDiscriminators,
+  }),
 });
 
 const buildScalarImports = (runtime: GraphqlRuntimeManifest): string => {

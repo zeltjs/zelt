@@ -1057,3 +1057,5 @@ export class StatusResolver {
 ```
 
 戻り値の型から出力型を生成します。ネストしたオブジェクト・配列・nullable・Promise に対応し、`args(schema)` や `@QueryData('公開名')` も使えます。戻り値に `id` があっても model 参照には変換しません。同じ Resolver に model を解決する `@Query()` と併記できます。
+
+code-first の resolver では、Byethrow の `Result.Result<Account, AccountError>` または `Result.ResultAsync<Account, AccountError>` を戻り値の型に指定できます。`Result.succeed` や `Result.fail` の値をそのまま返すと、成功と失敗のオブジェクト型を持つ GraphQL union が生成されます。クエリでは `__typename` で結果の型を確認し、その型のインラインフラグメントで `value` または `error` を取得します。

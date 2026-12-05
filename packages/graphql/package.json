@@ -57,6 +57,7 @@
     "ts-pattern": "5.9.2"
   },
   "devDependencies": {
+    "@praha/byethrow": "0.13.0",
     "@types/node": "catalog:",
     "@valibot/to-json-schema": "catalog:",
     "@zeltjs/cli": "workspace:*",
