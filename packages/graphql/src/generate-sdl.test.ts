@@ -54,6 +54,14 @@ class UserResolver {
 }
 
 @Resolver()
+class FirstUserResolver {
+  @Query()
+  firstUser(): UserPublic {
+    return { id: '1', name: 'Ada', status: 'active' };
+  }
+}
+
+@Resolver()
 class ArgsUserResolver {
   @Query()
   userById(input = args(GetUserInput)): Promise<UserPublic | null> {
@@ -115,6 +123,27 @@ class ScalarResolver {
   @Query()
   price(): PricePublic {
     return { label: 'subtotal', amount: { cents: 1299 } };
+  }
+}
+
+type Pending<T> = Promise<T>;
+type Box<T> = { readonly value: T };
+
+@Resolver()
+class PendingScalarResolver {
+  @Query()
+  quote(): Pending<{ readonly total: GqlOutput<typeof MoneyScalar> }> {
+    return Promise.resolve({ total: { cents: 1299 } });
+  }
+
+  @Query()
+  balance(): Pending<GqlOutput<typeof MoneyScalar>> {
+    return Promise.resolve({ cents: 1 });
+  }
+
+  @Query()
+  boxed(): Box<GqlOutput<typeof MoneyScalar>> {
+    return { value: { cents: 1 } };
   }
 }
 
@@ -224,6 +253,24 @@ describe('generateSdlForResolvers', () => {
     expect(runtime.scalars?.['Money']?.codec.serialize).toBe(MoneyScalar.codec.serialize);
   });
 
+  it('keeps fields added by @ResolveField when another resolver returns the same type', async () => {
+    const sdl = await generateSdlForResolvers([UserResolver, FirstUserResolver], {
+      tsconfig: resolve(__dirname, '../tsconfig.json'),
+    });
+
+    expect(sdl).toMatch(/type UserPublic \{[^}]*posts: \[String!\]!/);
+  });
+
+  it('keeps GqlOutput scalars passed as type arguments of aliases and generics', async () => {
+    const runtime = await generateGraphqlRuntimeForResolvers([PendingScalarResolver], {
+      tsconfig: resolve(__dirname, '../tsconfig.json'),
+    });
+
+    expect(runtime.schemaSdl).toMatch(/type \w+ \{\n {2}total: Money!\n\}/);
+    expect(runtime.schemaSdl).toContain('balance: Money!');
+    expect(runtime.schemaSdl).toMatch(/type \w*Box \{\n {2}value: Money!\n\}/);
+  });
+
   it('emits named object union SDL and runtime member fields', async () => {
     const runtime = await generateGraphqlRuntimeForResolvers([SearchResolver], {
       tsconfig: resolve(__dirname, '../tsconfig.json'),
@@ -245,8 +292,11 @@ describe('generateSdlForResolvers', () => {
 }`);
     expect(runtime.unions).toEqual({
       SearchResult: {
-        ProductSearchResult: ['productId', 'name'],
-        CategorySearchResult: ['categoryId', 'label'],
+        by: 'fields',
+        members: {
+          ProductSearchResult: ['productId', 'name'],
+          CategorySearchResult: ['categoryId', 'label'],
+        },
       },
     });
   });

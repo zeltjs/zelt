@@ -113,6 +113,38 @@ describe('getTypeMetadata', () => {
     expect(getUser?.returnType.kind).toBe('union');
   });
 
+  it('treats an alias of Promise as a Promise', async () => {
+    const { AliasedPromiseController } = await import('./fixtures/aliased-promise');
+
+    const result = await getTypeMetadata(AliasedPromiseController, {
+      tsconfig: resolve(__dirname, '../../tsconfig.json'),
+    });
+
+    expect(result.isOk()).toBe(true);
+    if (!result.isOk()) return;
+    const loaded = (value: { kind: 'primitive'; type: string }) => ({
+      kind: 'object',
+      properties: [
+        { name: 'loaded', type: { kind: 'literal', value: true }, optional: false },
+        { name: 'value', type: value, optional: false },
+      ],
+    });
+    const methods = result.value.methods;
+    expect(methods.find((m) => m.name === 'load')?.returnType).toEqual(
+      loaded({ kind: 'primitive', type: 'string' }),
+    );
+    expect(methods.find((m) => m.name === 'nested')?.returnType).toEqual({
+      kind: 'object',
+      properties: [
+        {
+          name: 'inner',
+          type: { kind: 'promise', inner: loaded({ kind: 'primitive', type: 'number' }) },
+          optional: false,
+        },
+      ],
+    });
+  });
+
   it('extracts property metadata', async () => {
     const { Entity } = await import('./fixtures/sample.controller');
 

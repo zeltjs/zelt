@@ -1047,3 +1047,29 @@ export class StatusResolver {
 ```
 
 The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@QueryData('fieldName')` for an explicit field name. An `id` property remains ordinary data. Direct data and model queries can share a resolver class.
+
+A union of object types becomes a GraphQL `union`, also when it is returned through a Promise or an alias. Resolvers return plain objects without `__typename`, so schema generation decides how each union tells its members apart:
+
+- When every member has a field with a different string literal, such as `type: 'Success'` and `type: 'Failure'`, the value of that field selects the member. Results from libraries such as byethrow work as they are.
+- Otherwise the member is selected by its required fields. Schema generation fails and asks for a literal field when every required field of one member is also declared by another member. A value that carries the required fields of two members at once still passes generation and fails the request, so prefer a literal field whenever values can carry extra fields.
+
+```ts
+import { QueryData, Resolver } from '@zeltjs/graphql';
+
+type Success<T> = { readonly type: 'Success'; readonly value: T };
+type Failure<E> = { readonly type: 'Failure'; readonly error: E };
+type Result<T, E> = Success<T> | Failure<E>;
+
+type Account = { readonly id: string };
+type AccountError = { readonly code: string };
+
+@Resolver()
+export class AccountResolver {
+  @QueryData()
+  account(): Promise<Result<Account, AccountError>> {
+    return Promise.resolve({ type: 'Success', value: { id: 'a1' } });
+  }
+}
+```
+
+Each instantiation of a generic type gets its own GraphQL type, named by its type arguments followed by the type name. The field above returns `union AccountAccountErrorResult = AccountSuccess | AccountErrorFailure`. Name the type with an alias (`type AccountPayload = Result<Account, AccountError>`) to publish that name instead. A type argument must be a named type; an inline object such as `Result<{ id: string }, AccountError>` fails schema generation. A custom scalar can be a type argument too. With `MoneyScalar = gqlScalar<MoneyValue>('Money', ...)`, `Result<GqlOutput<typeof MoneyScalar>, AccountError>` publishes `value: Money!` in a type named `MoneyValueSuccess`. The name comes from the scalar's TypeScript value type, so that type needs a name as well. Two different object types under one GraphQL name fail schema generation instead of merging their fields.

@@ -1,6 +1,11 @@
 import type { TypedPropertyInfo, TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { match } from 'ts-pattern';
 import type { AnyGqlScalar } from './gql-scalar.lib';
+import type {
+  GraphqlUnionMemberShape,
+  GraphqlUnionResolution,
+} from './graphql-union-resolution.lib';
+import { decideGraphqlUnionResolution } from './graphql-union-resolution.lib';
 
 type GraphqlTypeRef = {
   readonly type: string;
@@ -88,6 +93,7 @@ export type GraphqlOutputTypeInfo =
 type GraphqlUnionDefinition = {
   readonly name: string;
   readonly members: readonly string[];
+  readonly resolution: GraphqlUnionResolution;
 };
 
 type GraphqlTypeNameOwner = 'builtin' | 'model' | 'object' | 'enum' | 'scalar' | 'union';
@@ -99,7 +105,8 @@ export type GraphqlTypeContext = {
   readonly enums: Map<string, GraphqlEnumDefinition>;
   readonly scalars: Map<string, GraphqlScalarDefinition>;
   readonly unions: Map<string, GraphqlUnionDefinition>;
-  readonly unionFields: Map<string, Map<string, readonly string[]>>;
+  /** Fields declared by the TS type an object came from; resolver fields are added on top. */
+  readonly objectShapes: Map<string, GraphqlUnionMemberShape>;
   readonly enumFields: Map<string, Map<string, Readonly<Record<string, string>>>>;
   readonly referencedTypes: Set<string>;
 };
@@ -132,7 +139,7 @@ export const createGraphqlTypeContext = (
   enums: new Map(),
   scalars: new Map(),
   unions: new Map(),
-  unionFields: new Map(),
+  objectShapes: new Map(),
   enumFields: new Map(),
   referencedTypes: new Set(),
 });
@@ -301,6 +308,31 @@ const addEnumFieldMapping = (
   ctx.enumFields.set(objectName, objectFields);
 };
 
+const toObjectShape = (name: string, type: GraphqlObjectTypeInfo): GraphqlUnionMemberShape => ({
+  name,
+  fields: type.properties
+    .filter((prop) => !isInternalBrandProperty(prop.name))
+    .map((prop) => ({
+      name: prop.name,
+      optional: prop.optional,
+      stringLiteral:
+        prop.type.kind === 'literal' && typeof prop.type.value === 'string'
+          ? prop.type.value
+          : undefined,
+    })),
+});
+
+const describeField = (field: GraphqlUnionMemberShape['fields'][number]): string =>
+  `${field.name}${field.optional ? '?' : ''}=${field.stringLiteral ?? ''}`;
+
+const haveSameShape = (left: GraphqlUnionMemberShape, right: GraphqlUnionMemberShape): boolean => {
+  const leftFields = new Set(left.fields.map(describeField));
+  return (
+    leftFields.size === right.fields.length &&
+    right.fields.every((field) => leftFields.has(describeField(field)))
+  );
+};
+
 /** @throws {Error} */
 const convertObject = (
   type: GraphqlObjectTypeInfo,
@@ -312,6 +344,14 @@ const convertObject = (
   }
 
   const object = ensureObject(ctx, nameHint);
+  const shape = toObjectShape(object.name, type);
+  const previous = ctx.objectShapes.get(object.name);
+  // Merging would publish a type whose fields come from two different shapes,
+  // e.g. Success<User> and Success<Post> both named by a colliding hint.
+  if (previous && !haveSameShape(previous, shape)) {
+    throw new Error(`Duplicate GraphQL object type with different fields: ${object.name}`);
+  }
+  ctx.objectShapes.set(object.name, shape);
   for (const prop of type.properties) {
     addGraphqlField(
       ctx,
@@ -368,11 +408,11 @@ const ensureNamedUnion = (
         `GraphQL union member must be a named object type: ${unionName}.${objectName}`,
       );
     }
-    const object = ctx.objects.get(objectName);
-    if (!object) {
-      throw new Error(`GraphQL union member object was not registered: ${objectName}`);
+    const shape = ctx.objectShapes.get(objectName);
+    if (!shape) {
+      throw new Error(`GraphQL union member must be an object type: ${unionName}.${objectName}`);
     }
-    return { name: objectName, fields: [...object.fields.keys()] };
+    return shape;
   });
 
   const memberNames = members.map((member) => member.name);
@@ -385,8 +425,11 @@ const ensureNamedUnion = (
       throw new Error(`Duplicate GraphQL union with incompatible members: ${unionName}`);
     }
   }
-  ctx.unions.set(unionName, { name: unionName, members: memberNames });
-  ctx.unionFields.set(unionName, new Map(members.map((member) => [member.name, member.fields])));
+  ctx.unions.set(unionName, {
+    name: unionName,
+    members: memberNames,
+    resolution: decideGraphqlUnionResolution(unionName, members),
+  });
   return { type: unionName, nullable: type.nullable };
 };
 
