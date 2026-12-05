@@ -1057,3 +1057,118 @@ export class StatusResolver {
 ```
 
 戻り値の型から出力型を生成します。ネストしたオブジェクト・配列・nullable・Promise に対応し、`args(schema)` や `@QueryData('公開名')` も使えます。戻り値に `id` があっても model 参照には変換しません。同じ Resolver に model を解決する `@Query()` と併記できます。
+
+## 出力型の名前 {#output-type-names}
+
+GraphQL の出力型の名前は、元になった TypeScript の型から決まります。model ではない戻り値の型からたどれる、すべての型が対象です。
+
+- **宣言された型**（type alias・interface・class）は、どこに現れても自分の名前を使います。1 つの TypeScript の型は 1 つの GraphQL 型になります。`Owner.user: User` は `User` です。
+- **ジェネリック型**は、型引数の名前を宣言順に後ろへ付けます。`Page<User>` は `PageUser`、`Result<User, NotFound>` は `ResultUserNotFound` です。具体化した型に付けた alias は、それ自体が宣言された型です。`type UserPage = Page<User>` は `UserPage` になります。
+- **インラインのオブジェクト型**と**文字列リテラルのユニオン**（enum）は、そこへ至る経路から名前を決めます。`Order` のプロパティ `shipping` は `OrderShipping`、ルートのインライン戻り値は `<フィールド名>Payload` です。
+
+型引数は次の名前になります。
+
+| 型引数 | 名前 |
+| --- | --- |
+| 宣言された型 | その GraphQL 名（`Page<User>` は `PageUser`） |
+| `string`・`number`・`boolean` | `String`・`Float`・`Boolean` |
+| 文字列リテラル | 英数字の部分を PascalCase にしたもの（`'low_stock'` は `LowStock`） |
+| 0 以上の整数リテラル | その数字（`404` は `404`） |
+| `true`・`false` | `True`・`False` |
+| `T[]` | `T` の名前 + `List` |
+| `T \| null`・`T \| undefined` | `T` の名前 + `OrNull`（`boolean \| null` は `BooleanOrNull`） |
+
+これ以外の型引数はビルドエラーです。インラインのオブジェクト、alias のないユニオン（`Record<'a' | 'b', T>`・`Pick<T, 'a' | 'b'>`・`Omit<T, 'a' | 'b'>` のキーを含む）、負の数や小数のリテラル、英数字を含まない文字列リテラル、ジェネリックなリゾルバクラスやメソッドの型パラメータが該当します。型引数に名前のある型を宣言して渡すか、具体化した型全体に alias を付けてください。`type Contact = Pick<Account, 'email' | 'plan'>` は `Contact` になります。
+
+異なる TypeScript の型が 1 つの GraphQL 型にまとめられることはありません。別々のモジュールで宣言した 2 つの `User` のように同じ名前になる場合は、両方の宣言位置を示してビルドが失敗します。どちらかの名前を変えてください。ジェネリックな関数やクラスの中で宣言した型は、具体化のたびに別の型になります。モジュールの直下で宣言し、型を型引数として渡してください。
+
+宣言された型は 1 回だけ定義され、直接でも別の型を経由しても自分自身を参照できます。`type Category = { name: string; children: Category[] }` は `children: [Category!]!` を公開します。`type Deep<T> = { next: Deep<T[]> }` のように、階層ごとに新しい型引数を自分自身へ渡すジェネリック型は終わりがないため、ビルドエラーです。
+
+文字列リテラルのユニオンは enum になり、値はリテラルを大文字のスネークケースにしたものです。1 つの enum の 2 つのリテラルが同じ値になる場合（`'foo'` と `'Foo'` はどちらも `FOO`）、1 つの enum 名が異なるリテラルの集合を指す場合、enum がリストのリストの中にある場合は、ビルドが失敗します。
+
+ビルドは、生成した SDL を GraphQL スキーマとして検証します。`Query` のフィールドがないスキーマと、名前が `__` で始まるプロパティはビルドエラーです。
+
+### ユニオン
+
+2 つ以上のオブジェクト型のユニオンは GraphQL の union になります。ユニオンは type alias として宣言し、各メンバーも名前のある型として宣言します。戻り値に `Cat | Dog` を直接書くとビルドエラーです。
+
+```ts
+import { QueryData, Resolver } from '@zeltjs/graphql';
+
+type Success<T> = { readonly type: 'Success'; readonly value: T };
+type Failure<E> = { readonly type: 'Failure'; readonly error: E };
+type Result<T, E> = Success<T> | Failure<E>;
+
+type User = { readonly id: string; readonly name: string };
+type NotFound = { readonly message: string };
+
+@Resolver()
+export class UserLookupResolver {
+  @QueryData()
+  lookup(): Promise<Result<User, NotFound>> {
+    return Promise.resolve({ type: 'Success', value: { id: '1', name: 'Ada' } });
+  }
+}
+```
+
+```graphql
+type Query {
+  lookup: ResultUserNotFound!
+}
+
+type SuccessUser {
+  type: String!
+  value: User!
+}
+
+type User {
+  id: String!
+  name: String!
+}
+
+type FailureNotFound {
+  type: String!
+  error: NotFound!
+}
+
+type NotFound {
+  message: String!
+}
+
+union ResultUserNotFound = FailureNotFound | SuccessUser
+```
+
+名前は `Promise`、`Promise` の alias、`| null`、配列、省略可能なプロパティ、推論された戻り値の型を通しても保たれます。`type UserLookup = Result<User, NotFound>` のように具体化した型へ alias を付けると、union の名前は `UserLookup` になります。nullable な型は、`null` と `undefined` を除いた部分がそれ自体ユニオンであるときに限り、その部分の alias を名前に使います。`type MaybePet = Pet | null` は union `Pet` になり、さらに外側の alias である `type OptionalPet = MaybePet | undefined` は、別の union `OptionalPet` になります。union のメンバーはコードユニット順に並ぶため、大文字が小文字より先になります。
+
+実行時は、識別用のフィールドがすべて戻り値自身のプロパティとして存在するメンバーを選びます。該当するメンバーがちょうど 1 つでなければ、リクエストは失敗します。メンバーの識別用フィールドは、getter ではない必須プロパティです。あるメンバーの値が別のメンバーにも該当しうる場合、ビルドが失敗します。別のメンバーの識別用フィールドがすべて、最初のメンバーが必須または省略可能として宣言するプロパティである場合です。`{ radius: number; side?: number } | { side: number }` は、`{ radius: 1, side: 2 }` が両方に該当するためビルドエラーになります。値が宣言された型のほかに持つプロパティは検査しません。`kind: 'paid'` のような判別用リテラルの値でメンバーを決める機能は未実装なので、そうしたリテラルだけが異なるメンバーはビルドエラーになります。
+
+model ではない `@ResolveField()` の親は、query・mutation・フィールドのいずれかが返すオブジェクト型を、そのフィールドと同じ書き方で指定します。`Page<User>` と `type UserPage = Page<User>` は別々の GraphQL 型なので、親を `Page<User>` にしても `UserPage` にフィールドは追加されません。ユニオンは親にできません。
+
+### カスタムスカラーを読み取る場所
+
+`GqlOutput<typeof Scalar>` は、それを書いた注釈から読み取ります。対象は次の場所です。
+
+- リゾルバメソッドの戻り値の注釈。リゾルバクラス自身のメソッドでも、基底クラスから継承したメソッドでも読み取ります。
+- プロパティの宣言。type alias や interface のプロパティ、class のプロパティ、コンストラクタのパラメータプロパティ、getter が該当します。
+
+スカラーの周りには、`Promise<T>`、`T[]`、`readonly T[]`、`Array<T>`、`ReadonlyArray<T>`、`T | null`、`T | undefined`、省略可能を表す `?`、括弧、型パラメータのない alias を書けます。alias は `type Price = GqlOutput<typeof Money>` や `type MaybePrice = Price | null` のような形です。
+
+プロパティの型が変わらない限り、スカラーは保たれます。`Readonly`・`Partial`・`Required`・`Pick`・`Omit` の内側、交差型の中、宣言元を継承した interface の中が該当します。`{ [K in keyof T]: string }` のようにプロパティの型を変える mapped type は、変換後の型を公開します。
+
+スカラーは、型引数やジェネリックな alias を通しては伝わりません。`Result<GqlOutput<typeof Money>, NotFound>`、プロパティを `value: T` と宣言した `Box<GqlOutput<typeof Money>>`、`type Later<T> = Promise<T>` に対する `Later<GqlOutput<typeof Money>>` は、スカラーの元の値の型を公開します。スカラーは宣言された型のプロパティに付け、その型を渡してください。
+
+スカラーは、それを宣言した変数で識別します。あるファイルでは直接 import し、別のファイルでは re-export 経由で import しても、1 つのスカラーになります。GraphQL 名が同じで別々のスカラーはビルドエラーです。
+
+### 名前の移行
+
+アップグレード後は prebuilt を再生成し、クライアントの operation を更新してください。
+
+- ネストした宣言済みの型は、経路からの名前を使わなくなりました。`OwnerUser` は `User` になります。ジェネリック型の中（`PageItems` は `User`）やインラインの戻り値の中（`FPayloadUser` は `User`）にネストした型も同じです。
+- ジェネリック型には型引数が付きます。`Page` は `PageUser` に、`Partial<User>` は `PartialUser` に、`Result` の union は `ResultUserNotFound`（メンバーは `SuccessUser` と `FailureNotFound`）になります。
+- 宣言された戻り値の型は、常に自分の名前を使います。基底クラスから継承したメソッドの戻り値は `<フィールド名>Payload` でしたが、宣言された名前になります。推論されたインラインオブジェクトの戻り値は `Object` でしたが、ルートでは `<フィールド名>Payload`、`@ResolveField()` では `<親の名前><フィールド名>` になります。
+- enum の名前は 3 か所で変わります。ルートフィールドが返す TypeScript の `enum` は最初のメンバーの名前でしたが、enum の名前になります。ルートの `State | null` は、直接書いても `type MaybeState = State | null` と書いても `State` になります。ジェネリック型の中の enum は、ジェネリック型の新しい名前に従います（`PageItems` は `PageStateItems`）。
+- union のメンバーはコードユニット順に並びます。
+- `GqlOutput<typeof Scalar>` は、上の節に挙げたすべての場所で認識されます。元のオブジェクト型（`PricedAmount`・`InvoiceLines`）を公開していたフィールドは、スカラーを公開します。
+- 再帰する型と、10 階層を超えてネストした型はビルドエラーでしたが、ビルドできるようになりました。
+- `Pick<T, 'a' | 'b'>` や `Omit<T, 'a' | 'b'>` を型とするプロパティは、経路から名前を決めていましたが、キーのユニオンに名前がないためビルドエラーになります。型に alias を付けてください。`Record<'a' | 'b', T>` も同じです。
+- 次のものは、まとめられたり壊れた出力になったりせず、ビルドエラーになります。alias のない union、別モジュールの同名の型、同じ経路名になる 2 つの異なるインラインオブジェクト型、あるメンバーの値が別のメンバーにも該当しうる union、親がユニオンまたはどのフィールドも返さない型である `@ResolveField()`、名前のない型引数、リゾルバクラスやメソッドの型パラメータ、同じ値になる enum のリテラル、リストのリストの中の enum、`Query` のフィールドがないスキーマ。

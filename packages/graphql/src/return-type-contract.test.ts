@@ -1503,20 +1503,20 @@ type Query {
 
 type SuccessUser {
   type: String!
-  value: SuccessUserValue!
+  value: User!
 }
 
-type SuccessUserValue {
+type User {
   id: String!
   name: String!
 }
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -1534,20 +1534,20 @@ type Query {
 
 type SuccessUser {
   type: String!
-  value: SuccessUserValue!
+  value: User!
 }
 
-type SuccessUserValue {
+type User {
   id: String!
   name: String!
 }
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -1565,20 +1565,20 @@ type Query {
 
 type SuccessUser {
   type: String!
-  value: SuccessUserValue!
+  value: User!
 }
 
-type SuccessUserValue {
+type User {
   id: String!
   name: String!
 }
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -1596,20 +1596,20 @@ type Query {
 
 type SuccessUser {
   type: String!
-  value: SuccessUserValue!
+  value: User!
 }
 
-type SuccessUserValue {
+type User {
   id: String!
   name: String!
 }
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -1627,20 +1627,20 @@ type Query {
 
 type SuccessUser {
   type: String!
-  value: SuccessUserValue!
+  value: User!
 }
 
-type SuccessUserValue {
+type User {
   id: String!
   name: String!
 }
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -1679,29 +1679,29 @@ type Query {
 
 type SuccessUser {
   type: String!
-  value: SuccessUserValue!
+  value: User!
 }
 
-type SuccessUserValue {
+type User {
   id: String!
   name: String!
 }
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
 type SuccessPost {
   type: String!
-  value: SuccessPostValue!
+  value: Post!
 }
 
-type SuccessPostValue {
+type Post {
   id: String!
   title: String!
 }
@@ -1722,20 +1722,20 @@ type Query {
 
 type SuccessUser {
   type: String!
-  value: SuccessUserValue!
+  value: User!
 }
 
-type SuccessUserValue {
+type User {
   id: String!
   name: String!
 }
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -1752,11 +1752,11 @@ type Query {
 }
 
 type PageUser {
-  items: [PageUserItems!]!
+  items: [User!]!
   total: Float!
 }
 
-type PageUserItems {
+type User {
   id: String!
   name: String!
 }
@@ -1772,21 +1772,21 @@ type Query {
 }
 
 type PageUser {
-  items: [PageUserItems!]!
+  items: [User!]!
   total: Float!
 }
 
-type PageUserItems {
+type User {
   id: String!
   name: String!
 }
 
 type PagePost {
-  items: [PagePostItems!]!
+  items: [Post!]!
   total: Float!
 }
 
-type PagePostItems {
+type Post {
   id: String!
   title: String!
 }
@@ -1802,20 +1802,20 @@ type Query {
 
 type SuccessUser {
   type: String!
-  value: SuccessUserValue!
+  value: User!
 }
 
-type SuccessUserValue {
+type User {
   id: String!
   name: String!
 }
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -1841,20 +1841,20 @@ type Query {
 
 type SuccessUser {
   type: String!
-  value: SuccessUserValue!
+  value: User!
 }
 
-type SuccessUserValue {
+type User {
   id: String!
   name: String!
 }
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -1890,20 +1890,20 @@ type Wrapper {
 
 type SuccessUser {
   type: String!
-  value: SuccessUserValue!
+  value: User!
 }
 
-type SuccessUserValue {
+type User {
   id: String!
   name: String!
 }
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -1961,10 +1961,10 @@ type Query {
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -1987,19 +1987,19 @@ type Query {
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
 type SuccessUserList {
   type: String!
-  value: [SuccessUserListValue!]!
+  value: [User!]!
 }
 
-type SuccessUserListValue {
+type User {
   id: String!
   name: String!
 }
@@ -2018,10 +2018,10 @@ type Query {
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -2054,19 +2054,19 @@ type Query {
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
 type SuccessUserOrNull {
   type: String!
-  value: SuccessUserOrNullValue
+  value: User
 }
 
-type SuccessUserOrNullValue {
+type User {
   id: String!
   name: String!
 }
@@ -2084,30 +2084,25 @@ type Query {
 }
 
 type Owner {
-  user: OwnerUser!
-  posts: [OwnerPosts!]!
+  user: User!
+  posts: [Post!]!
   inline: OwnerInline!
-  maybe: OwnerMaybe
+  maybe: User
   pet: Pet!
 }
 
-type OwnerUser {
+type User {
   id: String!
   name: String!
 }
 
-type OwnerPosts {
+type Post {
   id: String!
   title: String!
 }
 
 type OwnerInline {
   a: String!
-}
-
-type OwnerMaybe {
-  id: String!
-  name: String!
 }
 
 type Cat {
@@ -2131,10 +2126,10 @@ type Query {
 }
 
 type HasInterface {
-  i: HasInterfaceI!
+  i: IUser!
 }
 
-type HasInterfaceI {
+type IUser {
   id: String!
 }
 `,
@@ -2148,10 +2143,10 @@ type Query {
 }
 
 type FPayload {
-  user: FPayloadUser!
+  user: User!
 }
 
-type FPayloadUser {
+type User {
   id: String!
   name: String!
 }
@@ -2172,30 +2167,20 @@ type User {
 }
 
 type Owner {
-  user: OwnerUser!
-  posts: [OwnerPosts!]!
+  user: User!
+  posts: [Post!]!
   inline: OwnerInline!
-  maybe: OwnerMaybe
+  maybe: User
   pet: Pet!
 }
 
-type OwnerUser {
-  id: String!
-  name: String!
-}
-
-type OwnerPosts {
+type Post {
   id: String!
   title: String!
 }
 
 type OwnerInline {
   a: String!
-}
-
-type OwnerMaybe {
-  id: String!
-  name: String!
 }
 
 type Cat {
@@ -2404,19 +2389,19 @@ type Query {
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
 type SuccessCentsValue {
   type: String!
-  value: SuccessCentsValueValue!
+  value: CentsValue!
 }
 
-type SuccessCentsValueValue {
+type CentsValue {
   cents: Float!
 }
 
@@ -2460,12 +2445,12 @@ type Query {
 }
 
 type PageUser {
-  items: [PageUserItems!]!
+  items: [User!]!
   total: Float!
   pageCount: Float!
 }
 
-type PageUserItems {
+type User {
   id: String!
   name: String!
 }
@@ -2480,10 +2465,10 @@ type Query {
 }
 
 type IBoxUser {
-  boxed: IBoxUserBoxed!
+  boxed: User!
 }
 
-type IBoxUserBoxed {
+type User {
   id: String!
   name: String!
 }
@@ -2498,10 +2483,10 @@ type Query {
 }
 
 type CBoxUser {
-  boxed: CBoxUserBoxed!
+  boxed: User!
 }
 
-type CBoxUserBoxed {
+type User {
   id: String!
   name: String!
 }
@@ -2610,7 +2595,7 @@ type Flagged {
 `,
   },
   {
-    label: '@ResolveField on a nested type named after its path',
+    label: '@ResolveField on a nested named type',
     resolvers: [ParentNamedAfterItsPath],
     expected: `
 type Query {
@@ -2637,10 +2622,10 @@ type Query {
 
 type ItemPaidPaid {
   kind: String!
-  payload: ItemPaidPaidPayload!
+  payload: Paid!
 }
 
-type ItemPaidPaidPayload {
+type Paid {
   amount: Float!
 }
 `,
@@ -2740,32 +2725,10 @@ type ItemPayload {
   {
     label: 'two nested inline objects sharing a path name with different shapes',
     resolvers: [NestedInlinePathCollision],
-    expected: `
-type Query {
-  f: Basket!
-}
-
-type Basket {
-  order: BasketOrder!
-  item: BasketItem!
-}
-
-type BasketOrder {
-  itemDetails: BasketOrderItemDetails!
-}
-
-type BasketOrderItemDetails {
-  sku: String!
-}
-
-type BasketItem {
-  details: BasketItemDetails!
-}
-
-type BasketItemDetails {
-  qty: Float!
-}
-`,
+    expected: {
+      error:
+        'GraphQL type name conflict: OrderItemDetails names two different unnamed object types, { sku } and { qty }. Declare each as a named type.',
+    },
   },
   {
     label: 'type with a @ResolveField returned by several resolvers',
@@ -2784,30 +2747,20 @@ type User {
 }
 
 type Owner {
-  user: OwnerUser!
-  posts: [OwnerPosts!]!
+  user: User!
+  posts: [Post!]!
   inline: OwnerInline!
-  maybe: OwnerMaybe
+  maybe: User
   pet: Pet!
 }
 
-type OwnerUser {
-  id: String!
-  name: String!
-}
-
-type OwnerPosts {
+type Post {
   id: String!
   title: String!
 }
 
 type OwnerInline {
   a: String!
-}
-
-type OwnerMaybe {
-  id: String!
-  name: String!
 }
 
 type Cat {
@@ -2932,12 +2885,12 @@ type Query {
 }
 
 type UserPage {
-  items: [UserPageItems!]!
+  items: [User!]!
   total: Float!
   pageCount: Float!
 }
 
-type UserPageItems {
+type User {
   id: String!
   name: String!
 }
@@ -2979,10 +2932,10 @@ type Query {
 }
 
 type FPayload {
-  user: FPayloadUser!
+  user: User!
 }
 
-type FPayloadUser {
+type User {
   id: String!
   name: String!
 }
@@ -3073,11 +3026,11 @@ type Query {
 }
 
 type TreeNodeUser {
-  value: TreeNodeUserValue!
+  value: User!
   children: [TreeNodeUser!]!
 }
 
-type TreeNodeUserValue {
+type User {
   id: String!
   name: String!
 }
@@ -3093,10 +3046,10 @@ type Query {
 
 type Author {
   name: String!
-  articles: [AuthorArticles!]!
+  articles: [Article!]!
 }
 
-type AuthorArticles {
+type Article {
   title: String!
   author: Author
 }
@@ -3112,10 +3065,10 @@ type Query {
 
 type FailureAppError {
   type: String!
-  error: FailureAppErrorError!
+  error: AppError!
 }
 
-type FailureAppErrorError {
+type AppError {
   message: String!
 }
 
@@ -3125,31 +3078,31 @@ type SuccessPagePurchase {
 }
 
 type PagePurchase {
-  items: [PagePurchaseItems!]!
+  items: [Purchase!]!
   total: Float!
 }
 
-type PagePurchaseItems {
-  lines: [PagePurchaseItemsLines!]!
+type Purchase {
+  lines: [Line!]!
 }
 
-type PagePurchaseItemsLines {
-  product: PagePurchaseItemsLinesProduct!
+type Line {
+  product: Product!
 }
 
-type PagePurchaseItemsLinesProduct {
-  vendor: PagePurchaseItemsLinesProductVendor!
+type Product {
+  vendor: Vendor!
 }
 
-type PagePurchaseItemsLinesProductVendor {
-  address: PagePurchaseItemsLinesProductVendorAddress!
+type Vendor {
+  address: Address!
 }
 
-type PagePurchaseItemsLinesProductVendorAddress {
-  city: PagePurchaseItemsLinesProductVendorAddressCity!
+type Address {
+  city: AddressCity!
 }
 
-type PagePurchaseItemsLinesProductVendorAddressCity {
+type AddressCity {
   name: String!
 }
 
@@ -3166,33 +3119,16 @@ type Query {
 }
 
 type Top {
-  left: TopLeft!
-  right: TopRight!
+  left: Mid!
+  right: Mid!
 }
 
-type TopLeft {
-  first: TopLeftFirst!
-  second: TopLeftSecond!
+type Mid {
+  first: Low!
+  second: Low!
 }
 
-type TopLeftFirst {
-  value: String!
-}
-
-type TopLeftSecond {
-  value: String!
-}
-
-type TopRight {
-  first: TopRightFirst!
-  second: TopRightSecond!
-}
-
-type TopRightFirst {
-  value: String!
-}
-
-type TopRightSecond {
+type Low {
   value: String!
 }
 `,
@@ -3244,10 +3180,10 @@ type Query {
 }
 
 type PromiseCentsValue {
-  payload: PromiseCentsValuePayload!
+  payload: CentsValue!
 }
 
-type PromiseCentsValuePayload {
+type CentsValue {
   cents: Float!
 }
 `,
@@ -3349,7 +3285,7 @@ type KeptScalars {
   picked: PickPricedAmount!
   omitted: OmitPricedLabel!
   intersected: KeptScalarsIntersected!
-  extended: KeptScalarsExtended!
+  extended: NotedBill!
 }
 
 type RequiredInvoice {
@@ -3371,7 +3307,7 @@ type KeptScalarsIntersected {
   at: String!
 }
 
-type KeptScalarsExtended {
+type NotedBill {
   memo: String!
   amount: Cents!
   note: String!
@@ -3599,21 +3535,16 @@ type Query {
 }
 
 type BoxUserListOrNull {
-  value: [BoxUserListOrNullValue!]
+  value: [User!]
 }
 
-type BoxUserListOrNullValue {
+type User {
   id: String!
   name: String!
 }
 
 type BoxUserList {
-  value: [BoxUserListValue!]!
-}
-
-type BoxUserListValue {
-  id: String!
-  name: String!
+  value: [User!]!
 }
 `,
   },
@@ -3665,10 +3596,10 @@ type Query {
 }
 
 type ContactHolder {
-  contact: ContactHolderContact!
+  contact: AccountContact!
 }
 
-type ContactHolderContact {
+type AccountContact {
   email: String!
   plan: String!
 }

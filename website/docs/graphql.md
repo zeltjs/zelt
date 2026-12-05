@@ -1047,3 +1047,118 @@ export class StatusResolver {
 ```
 
 The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@QueryData('fieldName')` for an explicit field name. An `id` property remains ordinary data. Direct data and model queries can share a resolver class.
+
+## Output Type Names {#output-type-names}
+
+A GraphQL output type is named after the TypeScript type it comes from. This applies to every type reached from a return type that is not a model.
+
+- **Declared types** (a type alias, interface, or class) keep their own name wherever they appear, so one TypeScript type is one GraphQL type. `Owner.user: User` is `User`.
+- **Generic types** append the names of their type arguments in declared order. `Page<User>` is `PageUser`, and `Result<User, NotFound>` is `ResultUserNotFound`. An alias of an instantiation is a declared type of its own: `type UserPage = Page<User>` is `UserPage`.
+- **Inline object types** and **string literal unions** (enums) are named by the path that reaches them. The property `shipping` of `Order` is `OrderShipping`, and an inline root return type is `<Field>Payload`.
+
+A type argument contributes its name as follows.
+
+| Type argument | Name |
+| --- | --- |
+| Declared type | Its GraphQL name (`Page<User>` is `PageUser`) |
+| `string`, `number`, `boolean` | `String`, `Float`, `Boolean` |
+| String literal | Its letters and digits in PascalCase (`'low_stock'` is `LowStock`) |
+| Non-negative integer literal | Its digits (`404` is `404`) |
+| `true`, `false` | `True`, `False` |
+| `T[]` | Name of `T` followed by `List` |
+| `T \| null`, `T \| undefined` | Name of `T` followed by `OrNull` (`boolean \| null` is `BooleanOrNull`) |
+
+Any other type argument is a build error: an inline object, a union without an alias (including the keys of `Record<'a' | 'b', T>`, `Pick<T, 'a' | 'b'>`, and `Omit<T, 'a' | 'b'>`), a negative or fractional number literal, a string literal with no letter or digit, or a type parameter of a generic resolver class or method. Declare a named type for the argument and pass that instead, or give the whole instantiation an alias: `type Contact = Pick<Account, 'email' | 'plan'>` is `Contact`.
+
+Two different TypeScript types never share a GraphQL type. When two types would get the same name, for example two `User` types declared in different modules, the build fails and reports both declarations. Rename one of them. A type declared inside a generic function or class is a different type for every instantiation, so declare it at module level and pass the type as a type argument.
+
+A declared type is defined once and can refer to itself, directly or through other types: `type Category = { name: string; children: Category[] }` publishes `children: [Category!]!`. A generic type that passes a new type argument to itself at every level, such as `type Deep<T> = { next: Deep<T[]> }`, never ends and is a build error.
+
+A string literal union becomes an enum whose values are the literals in upper snake case. The build fails when two literals of one enum become the same value (`'foo'` and `'Foo'` are both `FOO`), when one enum name stands for two different sets of literals, and when an enum sits in a list of lists.
+
+The build validates the generated SDL as a GraphQL schema. A schema without a `Query` field and a property whose name starts with `__` are build errors.
+
+### Unions
+
+A union of two or more object types becomes a GraphQL union. Declare the union as a type alias, and declare every member as a named type. An inline `Cat | Dog` return type is a build error.
+
+```ts
+import { QueryData, Resolver } from '@zeltjs/graphql';
+
+type Success<T> = { readonly type: 'Success'; readonly value: T };
+type Failure<E> = { readonly type: 'Failure'; readonly error: E };
+type Result<T, E> = Success<T> | Failure<E>;
+
+type User = { readonly id: string; readonly name: string };
+type NotFound = { readonly message: string };
+
+@Resolver()
+export class UserLookupResolver {
+  @QueryData()
+  lookup(): Promise<Result<User, NotFound>> {
+    return Promise.resolve({ type: 'Success', value: { id: '1', name: 'Ada' } });
+  }
+}
+```
+
+```graphql
+type Query {
+  lookup: ResultUserNotFound!
+}
+
+type SuccessUser {
+  type: String!
+  value: User!
+}
+
+type User {
+  id: String!
+  name: String!
+}
+
+type FailureNotFound {
+  type: String!
+  error: NotFound!
+}
+
+type NotFound {
+  message: String!
+}
+
+union ResultUserNotFound = FailureNotFound | SuccessUser
+```
+
+The name survives `Promise`, an alias of `Promise`, `| null`, arrays, optional properties, and inferred return types. An alias of an instantiation, such as `type UserLookup = Result<User, NotFound>`, names the union `UserLookup`. A nullable type takes the alias of its part without `null` and `undefined`, and only when that part is itself a union: `type MaybePet = Pet | null` is the union `Pet`, while an alias one level further out, `type OptionalPet = MaybePet | undefined`, is a union of its own named `OptionalPet`. Union members are listed in code-unit order, so uppercase letters sort before lowercase ones.
+
+At runtime the member is the one whose identifying fields are all own properties of the returned value, and the request fails unless exactly one member matches. The identifying fields of a member are its required properties that are not getters. The build fails when a value of one member can match another member as well: every identifying field of the other member is a property the first member declares, required or optional. `{ radius: number; side?: number } | { side: number }` is rejected because `{ radius: 1, side: 2 }` matches both. Properties that a value carries beyond its declared type are not checked. Choosing a member by the value of a discriminant literal such as `kind: 'paid'` is not implemented, so members that differ only in such a literal are rejected.
+
+A `@ResolveField()` parent that is not a model must be an object type that a query, mutation, or field returns, written as that field writes it. `Page<User>` and `type UserPage = Page<User>` are two GraphQL types, so a parent of `Page<User>` does not add a field to `UserPage`. A union cannot be a parent.
+
+### Where custom scalars are read
+
+`GqlOutput<typeof Scalar>` is read on the annotation that spells it, in these places:
+
+- The return annotation of a resolver method, declared on the resolver class or inherited from a base class.
+- The declaration of a property: a property of a type alias or interface, a class property, a constructor parameter property, or a getter.
+
+Around the scalar, the annotation can use `Promise<T>`, `T[]`, `readonly T[]`, `Array<T>`, `ReadonlyArray<T>`, `T | null`, `T | undefined`, an optional `?`, parentheses, and an alias without type parameters, such as `type Price = GqlOutput<typeof Money>` or `type MaybePrice = Price | null`.
+
+A property keeps its scalar wherever its type stays the same: under `Readonly`, `Partial`, `Required`, `Pick`, and `Omit`, in an intersection, and in an interface that extends the declaring one. A mapped type that changes the property type, such as `{ [K in keyof T]: string }`, publishes the mapped type.
+
+The scalar is not carried through a type argument or through a generic alias. `Result<GqlOutput<typeof Money>, NotFound>`, a `Box<GqlOutput<typeof Money>>` whose property is declared as `value: T`, and `Later<GqlOutput<typeof Money>>` with `type Later<T> = Promise<T>` publish the scalar's underlying value type. Put the scalar on a property of a declared type and pass that type instead.
+
+A scalar is identified by the variable that declares it, so importing it directly in one file and through a re-export in another gives one scalar. Two different scalars with the same GraphQL name are a build error.
+
+### Migrating names
+
+Regenerate the prebuilt output and update client operations after upgrading.
+
+- Nested declared types are no longer named by path. `OwnerUser` becomes `User`. This includes types nested in a generic (`PageItems` becomes `User`) and in an inline return type (`FPayloadUser` becomes `User`).
+- Generic types gain their type arguments. `Page` becomes `PageUser`, `Partial<User>` becomes `PartialUser`, and a `Result` union becomes `ResultUserNotFound` with members `SuccessUser` and `FailureNotFound`.
+- A declared return type always takes its own name. A method inherited from a base class returned `<Field>Payload` and now returns the declared name. An inferred inline object return was `Object` and is now `<Field>Payload` at a root and `<Parent><Field>` on a `@ResolveField()`.
+- Enum names change in three places. A TypeScript `enum` returned from a root field was named after its first member and now uses the enum's name. `State | null` at a root, written inline or as `type MaybeState = State | null`, is named `State`. An enum inside a generic follows the generic's new name (`PageItems` becomes `PageStateItems`).
+- Union members are listed in code-unit order.
+- `GqlOutput<typeof Scalar>` is now recognized in every place the section above lists. Fields that published the underlying object type (`PricedAmount`, `InvoiceLines`) now publish the scalar.
+- Recursive types, and types nested more than ten levels deep, were build errors and now build.
+- A property typed `Pick<T, 'a' | 'b'>` or `Omit<T, 'a' | 'b'>` was named by its path and is now a build error, because the key union has no name. Give the type an alias. `Record<'a' | 'b', T>` behaves the same way.
+- These are now build errors instead of merged or malformed output: a union without an alias, same-named types from different modules, two different inline object types that get the same path name, a union in which a value of one member can match another, a `@ResolveField()` whose parent is a union or a type that no field returns, a type argument that has no name, a type parameter of a resolver class or method, enum literals that become one value, an enum in a list of lists, and a schema without a `Query` field.

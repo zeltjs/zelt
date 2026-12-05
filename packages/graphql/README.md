@@ -145,6 +145,64 @@ work as with `@Query()`. A returned `id` is ordinary data and does not trigger
 model resolution. `@QueryData()` and model operations may share a resolver
 class. In schema-first mode it binds a root Query field in the supplied SDL.
 
+## Output type names
+
+A GraphQL output type is named after the TypeScript type it comes from.
+
+- A declared type (type alias, interface, or class) keeps its own name wherever
+  it appears: `Owner.user: User` is `User`.
+- A generic type appends the names of its type arguments in declared order:
+  `Page<User>` is `PageUser`, `Result<User, NotFound>` is `ResultUserNotFound`.
+  Declared types contribute their GraphQL name, `string`/`number`/`boolean`
+  contribute `String`/`Float`/`Boolean`, string, non-negative integer and
+  boolean literals contribute their value (`'paid'` is `Paid`), `T[]` adds
+  `List`, and `T | null` adds `OrNull`. Any other type argument is a build
+  error; declare a named type for it. An alias of an instantiation is a
+  declared type of its own: `type UserPage = Page<User>` is `UserPage`.
+- Inline object types and string literal unions are named by the path that
+  reaches them (`Order.shipping` is `OrderShipping`).
+- Two different TypeScript types never share a GraphQL type. A name collision,
+  such as two `User` types from different modules, is a build error that
+  reports both declarations.
+- A declared type is defined once and can refer to itself:
+  `type Category = { children: Category[] }` publishes `[Category!]!`.
+
+A union of two or more object types becomes a GraphQL union. Declare it as a
+type alias (`type Pet = Cat | Dog`) and declare every member as a named type;
+an inline `Cat | Dog` is a build error. The name survives `Promise`, an alias
+of `Promise`, `| null`, arrays, optional properties, and inferred return
+types. Members are listed in code-unit order (uppercase before lowercase).
+The runtime picks the member whose required, non-getter properties are all own
+properties of the returned value. The build fails when a value of one member
+can match another member as well, which happens when the first member declares
+every such property of the other, required or optional. Picking a member by a
+discriminant literal is not implemented.
+
+`GqlOutput<typeof Scalar>` is read on a resolver method's return annotation
+and on a property declaration, through `Promise`, arrays, `| null`, and an
+alias without type parameters. It is not carried through a type argument:
+`Result<GqlOutput<typeof Money>, NotFound>` publishes the scalar's underlying
+value type, and so does a generic alias such as `Later<GqlOutput<typeof Money>>`
+with `type Later<T> = Promise<T>`. Put the scalar on a property of a declared
+type instead.
+
+A `@ResolveField()` parent that is not a model must be an object type that a
+query, mutation, or field returns. The build validates the generated SDL as a GraphQL schema, so a
+schema without a `Query` field is a build error.
+
+Breaking renames: nested declared types drop their path name (`OwnerUser`
+becomes `User`), generic types gain their type arguments (`Page` becomes
+`PageUser`), a declared or inferred return type no longer falls back to
+`<Field>Payload` or `Object`, some enum names change, and union members are
+sorted. Inputs that used to be merged into one type are build errors. The
+[GraphQL guide](https://zeltjs.com/docs/graphql#output-type-names) lists every
+case and every place a scalar is read. Regenerate prebuilt output and update
+client operations after upgrading.
+
+`typeInfoToGraphqlType` from `@zeltjs/graphql/codegen` follows the same rules:
+its `nameHint` now names only inline object types and string literal unions,
+and is ignored for a type that carries a declared name.
+
 ## Model IDs and field providers
 
 GraphQL scalar names follow the declared TypeScript type. After upgrading,

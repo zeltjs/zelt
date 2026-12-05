@@ -93,8 +93,6 @@ export type GraphqlTypeContext = {
   readonly definitions: Map<string, GraphqlDefinition>;
   /** The enum each field holds, by object name and field name. */
   readonly enumFields: Map<string, Map<string, string>>;
-  /** The GraphQL name each declared type is being defined under, by identity. */
-  readonly open: Map<string, string>;
   readonly referencedTypes: Set<string>;
 };
 
@@ -116,7 +114,6 @@ export const createGraphqlTypeContext = (
   registry: createGraphqlTypeRegistry(modelNames),
   definitions: new Map(),
   enumFields: new Map(),
-  open: new Map(),
   referencedTypes: new Set(),
 });
 
@@ -344,35 +341,11 @@ const claimObject = (
     : { object: candidate, created: true };
 };
 
-// A declared type takes its own name when it is generic or sits where no path leads to it (a
-// root return, a union member or a field method's return); other nested objects are named by the
-// path that reaches them.
 /** @throws {Error} */
 const objectName = (type: GraphqlObjectTypeInfo, site: Site): string => {
-  const pathNamed = type.name === undefined || type.name.typeArguments.length === 0;
-  if (site.nameHint !== undefined && pathNamed) return toGraphqlTypeName(site.nameHint);
   if (type.name) return nameGraphqlType(type.name);
-  throw new Error('Anonymous object GraphQL output requires a name hint');
-};
-
-// A type nested in itself would be named by a path that never ends, so while a declared type is
-// being defined its inner occurrences take the name it is defined under.
-/** @throws {Error} */
-const defineOpen = (
-  ctx: GraphqlTypeContext,
-  name: string,
-  owner: ObjectOwner,
-  type: GraphqlObjectTypeInfo,
-  path: string,
-): void => {
-  const identity = type.name?.identity;
-  if (identity === undefined) {
-    defineFields(ctx, name, owner, type, path);
-    return;
-  }
-  ctx.open.set(identity, name);
-  defineFields(ctx, name, owner, type, path);
-  ctx.open.delete(identity);
+  if (!site.nameHint) throw new Error('Anonymous object GraphQL output requires a name hint');
+  return toGraphqlTypeName(site.nameHint);
 };
 
 /** @throws {Error} */
@@ -381,14 +354,11 @@ const convertObject = (
   ctx: GraphqlTypeContext,
   site: Site,
 ): GraphqlTypeRef => {
-  const open = type.name && ctx.open.get(type.name.identity);
-  if (open !== undefined) return { type: open, nullable: false };
   const name = objectName(type, site);
   const owner = claimObject(ctx, name, objectOwner(type));
-  // A declared type is defined the first time its identity is met under a name and never walked
-  // again under that name.
+  // A declared type is defined the first time its identity is met and never walked again.
   if (owner.created || !owner.object.declared) {
-    defineOpen(ctx, name, owner.object, type, site.path);
+    defineFields(ctx, name, owner.object, type, site.path);
   }
   return { type: name, nullable: false };
 };
@@ -631,11 +601,7 @@ export const addGraphqlResolverField = (
     name,
     owner.object,
     { name: fieldName, type, optional: false },
-    {
-      nameHint:
-        enumName ?? (declaredObjectName(type) ? undefined : `${name}${toPascalCase(fieldName)}`),
-      path: `${name}.${fieldName}`,
-    },
+    { nameHint: enumName ?? `${name}${toPascalCase(fieldName)}`, path: `${name}.${fieldName}` },
   );
   return name;
 };

@@ -287,8 +287,7 @@ const registerRootMethod = (
   const ref = convertTypeInfoToGraphqlRef(
     returnType,
     state.typeCtx,
-    declaredEnumName(returnType) ??
-      (declaredObjectName(returnType) ? undefined : fallbackTypeName(fieldName)),
+    declaredEnumName(returnType) ?? fallbackTypeName(fieldName),
     `${rootTypeName}.${fieldName}`,
   );
   const rendered = `${argsRendered}: ${renderType(ref)}`;
