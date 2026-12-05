@@ -98,6 +98,10 @@ class CollidingNameResolver {
   }
 }
 
+type Identity<T> = T;
+type DefaultBox<T = GqlOutput<typeof Money>, Value = T> = { readonly value: Value };
+type Nullable<T> = T | null;
+
 @Resolver()
 class ScalarResultResolver {
   @Query()
@@ -106,8 +110,23 @@ class ScalarResultResolver {
   }
 
   @Query()
-  total(): Result.Result<GqlOutput<typeof Money>, AppError> {
+  total(): Result.Result<Identity<GqlOutput<typeof Money>>, AppError> {
     return Result.succeed({ cents: 500 });
+  }
+
+  @Query()
+  defaultBox(): DefaultBox {
+    return { value: { cents: 700 } };
+  }
+
+  @Query()
+  nullable(): Nullable<GqlOutput<typeof Money>> {
+    return { cents: 800 };
+  }
+
+  @Query()
+  maybeTotal(): Result.Result<GqlOutput<typeof Money>, AppError> | null {
+    return Result.succeed({ cents: 900 });
   }
 }
 
@@ -183,15 +202,28 @@ describe('object union return types', () => {
   type: String!
   value: ResultMoney!
 }`);
+    expect(runtime.schemaSdl).toContain('nullable: ResultMoney\n');
+    expect(runtime.schemaSdl).toContain(
+      'type MoneyValueMoneyValueDefaultBox {\n  value: ResultMoney!\n}',
+    );
     const result = await execute(
       ScalarResultResolver,
       runtime,
     )(`{
       price { ... on PriceSuccess { value { amount } } }
       total { ... on MoneyValueSuccess { value } }
+      defaultBox { value }
+      nullable
+      maybeTotal { ... on MoneyValueSuccess { value } }
     }`);
     expect(result).toEqual({
-      data: { price: { value: { amount: 1299 } }, total: { value: 500 } },
+      data: {
+        price: { value: { amount: 1299 } },
+        total: { value: 500 },
+        defaultBox: { value: 700 },
+        nullable: 800,
+        maybeTotal: { value: 900 },
+      },
     });
   });
 
