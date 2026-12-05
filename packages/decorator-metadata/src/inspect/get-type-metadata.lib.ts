@@ -19,7 +19,7 @@ import type { Position } from './position.lib';
 import { resolvePosition } from './position.lib';
 import type { ProgramCacheError } from './program-cache.lib';
 import { getOrCreateProgram } from './program-cache.lib';
-import { createTypeExtractor } from './type-extractor.lib';
+import { createTypeExtractor, getPromisedType } from './type-extractor.lib';
 
 const DEFAULT_TSCONFIG = './tsconfig.json';
 const DEFAULT_EXPAND_STRATEGY = 'exported-only' as const;
@@ -32,7 +32,7 @@ type TSSymbol = import('typescript').Symbol;
 type TSTypeChecker = import('typescript').TypeChecker;
 type ExtractTypeFn = (type: import('typescript').Type) => TypeInfo;
 
-type StoredMethodMeta = {
+export type StoredMethodMeta = {
   readonly name: string | symbol;
   readonly isStatic: boolean;
   readonly trace: StackTrace | undefined;
@@ -60,9 +60,9 @@ const findMemberSymbol = (
     : undefined;
 };
 
-type FoundMethod = { readonly symbol: TSSymbol; readonly node: TSMethodDeclaration };
+export type FoundMethod = { readonly symbol: TSSymbol; readonly node: TSMethodDeclaration };
 
-const findMethodInClass = (
+export const findMethodInClass = (
   cls: TSClassDeclaration,
   m: StoredMethodMeta & { readonly name: string },
   ts: TypeScriptModule,
@@ -86,7 +86,7 @@ const findPropertyInClass = (
 
 // Overload implementations are not part of the member type's call signatures, so they
 // fall back to the declaration's own (uninstantiated) signature.
-const methodSignature = (
+export const methodSignature = (
   method: FoundMethod,
   ts: TypeScriptModule,
   checker: TSTypeChecker,
@@ -96,7 +96,7 @@ const methodSignature = (
     .find((signature) => signature.getDeclaration() === method.node) ??
   checker.getSignatureFromDeclaration(method.node);
 
-const paramPosition = (
+export const paramPosition = (
   param: import('typescript').Symbol,
   ts: TypeScriptModule,
 ): Position | undefined => {
@@ -131,13 +131,8 @@ const extractMethodInfo = (
           });
         }
 
-        let retType = sig.getReturnType();
-        const retTypeStr = checker.typeToString(retType);
-        if (retTypeStr.startsWith('Promise<')) {
-          const typeRef = retType as import('typescript').TypeReference;
-          retType = typeRef.typeArguments?.[0] ?? retType;
-        }
-        returnType = extractType(retType);
+        const retType = sig.getReturnType();
+        returnType = extractType(getPromisedType(retType) ?? retType);
       }
     }
   }
@@ -172,7 +167,7 @@ type ResolvedStoredMeta = {
   readonly storedMeta: NonNullable<ReturnType<typeof getInternalClassMetadata>>;
 };
 
-const resolveStoredMeta = <T extends object>(
+export const resolveStoredMeta = <T extends object>(
   cls: new (...args: unknown[]) => T,
 ): { ok: true; value: ResolvedStoredMeta } | { ok: false; error: InspectError } => {
   const storedMeta = getInternalClassMetadata(cls);

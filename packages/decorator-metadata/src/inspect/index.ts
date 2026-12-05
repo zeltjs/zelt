@@ -10,10 +10,12 @@ export type { DecoratorApplicationTarget } from './get-decorator-application-pos
 export { getDecoratorApplicationPosition } from './get-decorator-application-position.lib';
 export { getDependencies, getDependenciesFromSource } from './get-dependencies.lib';
 export { getDependencySources } from './get-dependency-sources.lib';
+export { getLinkedTypeMetadata } from './get-linked-type-metadata.lib';
 export { getTypeMetadata } from './get-type-metadata.lib';
 export type {
   ClassMetadata,
   ClassSource,
+  DeclarationSource,
   DependencyInfo,
   DependencySource,
   ExpandStrategy,
@@ -21,12 +23,19 @@ export type {
   InspectError,
   InspectErrorCode,
   InspectOptions,
+  LinkedClassMetadata,
+  LinkedInspectOptions,
+  LinkedMethodInfo,
+  LinkedPropertyInfo,
+  LinkedTypeInfo,
   MethodInfo,
   ParamInfo,
   PropertyInfo,
   SourceContext,
+  TypeArgument,
   TypedPropertyInfo,
   TypeInfo,
+  TypeName,
 } from './inspect.types';
 export type { Position, ResolvePositionOptions } from './position.lib';
 export { resolveDefinitionPosition, resolvePosition } from './position.lib';

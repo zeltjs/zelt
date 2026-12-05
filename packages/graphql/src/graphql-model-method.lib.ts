@@ -1,11 +1,11 @@
-import type { ClassMetadata } from '@zeltjs/decorator-metadata/inspect';
+import type { LinkedClassMetadata } from '@zeltjs/decorator-metadata/inspect';
 import type { ModelTypeReader } from './graphql-model-checker.lib';
 
 type Method = import('typescript').MethodDeclaration;
 
 export type ModelResolverInput = {
   readonly resolver: string;
-  readonly metadata: ClassMetadata;
+  readonly metadata: LinkedClassMetadata;
   readonly classNode: import('typescript').ClassDeclaration;
   readonly checker: import('typescript').TypeChecker;
   readonly ts: typeof import('typescript');

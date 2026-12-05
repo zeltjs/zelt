@@ -1498,118 +1498,249 @@ const schemaRows: readonly SchemaRow[] = [
     resolvers: [DirectResult],
     expected: `
 type Query {
-  f: Result!
+  f: ResultUserAppError!
 }
 
-type Success {
+type SuccessUser {
   type: String!
-  value: SuccessValue!
+  value: SuccessUserValue!
 }
 
-type SuccessValue {
+type SuccessUserValue {
   id: String!
   name: String!
 }
 
-type Failure {
+type FailureAppError {
   type: String!
-  error: FailureError!
+  error: FailureAppErrorError!
 }
 
-type FailureError {
+type FailureAppErrorError {
   message: String!
 }
 
-union Result = Success | Failure
-# unions {"Result":{"Success":["type","value"],"Failure":["type","error"]}}
+union ResultUserAppError = FailureAppError | SuccessUser
+# unions {"ResultUserAppError":{"FailureAppError":["type","error"],"SuccessUser":["type","value"]}}
 `,
   },
   {
-    label: 'Promise<Result<User, AppError>> (defect: build error)',
+    label: 'Promise<Result<User, AppError>>',
     resolvers: [PromisedResult],
-    expected: {
-      error: 'GraphQL output union support is limited to nullable values and string enums',
-    },
+    expected: `
+type Query {
+  f: ResultUserAppError!
+}
+
+type SuccessUser {
+  type: String!
+  value: SuccessUserValue!
+}
+
+type SuccessUserValue {
+  id: String!
+  name: String!
+}
+
+type FailureAppError {
+  type: String!
+  error: FailureAppErrorError!
+}
+
+type FailureAppErrorError {
+  message: String!
+}
+
+union ResultUserAppError = FailureAppError | SuccessUser
+# unions {"ResultUserAppError":{"FailureAppError":["type","error"],"SuccessUser":["type","value"]}}
+`,
   },
   {
-    label: 'alias of Promise<Result<T, E>> (defect: build error)',
+    label: 'alias of Promise<Result<T, E>>',
     resolvers: [PromiseAliasResult],
-    expected: { error: 'Unsupported GraphQL unknown output type' },
+    expected: `
+type Query {
+  f: ResultUserAppError!
+}
+
+type SuccessUser {
+  type: String!
+  value: SuccessUserValue!
+}
+
+type SuccessUserValue {
+  id: String!
+  name: String!
+}
+
+type FailureAppError {
+  type: String!
+  error: FailureAppErrorError!
+}
+
+type FailureAppErrorError {
+  message: String!
+}
+
+union ResultUserAppError = FailureAppError | SuccessUser
+# unions {"ResultUserAppError":{"FailureAppError":["type","error"],"SuccessUser":["type","value"]}}
+`,
   },
   {
-    label: 'alias renaming a Result (defect: build error)',
+    label: 'alias renaming a Result',
     resolvers: [RenamedResult],
-    expected: {
-      error: 'GraphQL output union support is limited to nullable values and string enums',
-    },
+    expected: `
+type Query {
+  f: UserPayload!
+}
+
+type SuccessUser {
+  type: String!
+  value: SuccessUserValue!
+}
+
+type SuccessUserValue {
+  id: String!
+  name: String!
+}
+
+type FailureAppError {
+  type: String!
+  error: FailureAppErrorError!
+}
+
+type FailureAppErrorError {
+  message: String!
+}
+
+union UserPayload = FailureAppError | SuccessUser
+# unions {"UserPayload":{"FailureAppError":["type","error"],"SuccessUser":["type","value"]}}
+`,
   },
   {
-    label: 'alias of an alias of a Result (defect: build error)',
+    label: 'alias of an alias of a Result',
     resolvers: [TwiceRenamedResult],
-    expected: {
-      error: 'GraphQL output union support is limited to nullable values and string enums',
-    },
+    expected: `
+type Query {
+  f: UserPayload!
+}
+
+type SuccessUser {
+  type: String!
+  value: SuccessUserValue!
+}
+
+type SuccessUserValue {
+  id: String!
+  name: String!
+}
+
+type FailureAppError {
+  type: String!
+  error: FailureAppErrorError!
+}
+
+type FailureAppErrorError {
+  message: String!
+}
+
+union UserPayload = FailureAppError | SuccessUser
+# unions {"UserPayload":{"FailureAppError":["type","error"],"SuccessUser":["type","value"]}}
+`,
   },
   {
-    label: 'Promise<Cat | Dog> behind an alias (defect: build error)',
+    label: 'Promise<Cat | Dog> behind an alias',
     resolvers: [PromisedUnion],
-    expected: {
-      error: 'GraphQL output union support is limited to nullable values and string enums',
-    },
+    expected: `
+type Query {
+  f: Pet!
+}
+
+type Cat {
+  meow: String!
+}
+
+type Dog {
+  bark: String!
+}
+
+union Pet = Cat | Dog
+# unions {"Pet":{"Cat":["meow"],"Dog":["bark"]}}
+`,
   },
   {
-    label: 'two instantiations of Result (defect: fields merged)',
+    label: 'two instantiations of Result',
     resolvers: [TwoResults],
     expected: `
 type Query {
-  a: Result!
-  b: Result!
+  a: ResultUserAppError!
+  b: ResultPostAppError!
 }
 
-type Success {
+type SuccessUser {
   type: String!
-  value: SuccessValue!
+  value: SuccessUserValue!
 }
 
-type SuccessValue {
+type SuccessUserValue {
   id: String!
   name: String!
-  title: String!
 }
 
-type Failure {
+type FailureAppError {
   type: String!
-  error: FailureError!
+  error: FailureAppErrorError!
 }
 
-type FailureError {
+type FailureAppErrorError {
   message: String!
 }
 
-union Result = Success | Failure
-# unions {"Result":{"Success":["type","value"],"Failure":["type","error"]}}
+type SuccessPost {
+  type: String!
+  value: SuccessPostValue!
+}
+
+type SuccessPostValue {
+  id: String!
+  title: String!
+}
+
+union ResultUserAppError = FailureAppError | SuccessUser
+
+union ResultPostAppError = FailureAppError | SuccessPost
+# unions {"ResultUserAppError":{"FailureAppError":["type","error"],"SuccessUser":["type","value"]},"ResultPostAppError":{"FailureAppError":["type","error"],"SuccessPost":["type","value"]}}
 `,
   },
   {
-    label: 'Result | null (defect: garbage union)',
+    label: 'Result | null',
     resolvers: [NullableResult],
     expected: `
 type Query {
-  f: ResultUserAppErrorNull
+  f: ResultUserAppError
 }
 
-type Result {
+type SuccessUser {
   type: String!
-  value: ResultValue!
+  value: SuccessUserValue!
 }
 
-type ResultValue {
+type SuccessUserValue {
   id: String!
   name: String!
 }
 
-union ResultUserAppErrorNull = Result
-# unions {"ResultUserAppErrorNull":{"Result":["type","value"]}}
+type FailureAppError {
+  type: String!
+  error: FailureAppErrorError!
+}
+
+type FailureAppErrorError {
+  message: String!
+}
+
+union ResultUserAppError = FailureAppError | SuccessUser
+# unions {"ResultUserAppError":{"FailureAppError":["type","error"],"SuccessUser":["type","value"]}}
 `,
   },
   {
@@ -1617,37 +1748,46 @@ union ResultUserAppErrorNull = Result
     resolvers: [OnePage],
     expected: `
 type Query {
-  f: Page!
+  f: PageUser!
 }
 
-type Page {
-  items: [PageItems!]!
+type PageUser {
+  items: [PageUserItems!]!
   total: Float!
 }
 
-type PageItems {
+type PageUserItems {
   id: String!
   name: String!
 }
 `,
   },
   {
-    label: 'two instantiations of Page (defect: fields merged)',
+    label: 'two instantiations of Page',
     resolvers: [TwoPages],
     expected: `
 type Query {
-  a: Page!
-  b: Page!
+  a: PageUser!
+  b: PagePost!
 }
 
-type Page {
-  items: [PageItems!]!
+type PageUser {
+  items: [PageUserItems!]!
   total: Float!
 }
 
-type PageItems {
+type PageUserItems {
   id: String!
   name: String!
+}
+
+type PagePost {
+  items: [PagePostItems!]!
+  total: Float!
+}
+
+type PagePostItems {
+  id: String!
   title: String!
 }
 `,
@@ -1657,45 +1797,70 @@ type PageItems {
     resolvers: [ResultList],
     expected: `
 type Query {
-  f: [Result!]!
+  f: [ResultUserAppError!]!
 }
 
-type Success {
+type SuccessUser {
   type: String!
-  value: SuccessValue!
+  value: SuccessUserValue!
 }
 
-type SuccessValue {
+type SuccessUserValue {
   id: String!
   name: String!
 }
 
-type Failure {
+type FailureAppError {
   type: String!
-  error: FailureError!
+  error: FailureAppErrorError!
 }
 
-type FailureError {
+type FailureAppErrorError {
   message: String!
 }
 
-union Result = Success | Failure
-# unions {"Result":{"Success":["type","value"],"Failure":["type","error"]}}
+union ResultUserAppError = FailureAppError | SuccessUser
+# unions {"ResultUserAppError":{"FailureAppError":["type","error"],"SuccessUser":["type","value"]}}
 `,
   },
   {
     label: 'un-annotated return inferring an anonymous union',
     resolvers: [InferredAnonymousUnion],
     expected: {
-      error: 'GraphQL output union support is limited to nullable values and string enums',
+      error:
+        'GraphQL union Success<User> | Failure<AppError> has no name. Declare it as a type alias (type X = A | B) and return the alias.',
     },
   },
   {
-    label: 'un-annotated return inferring a named union (defect: build error)',
+    label: 'un-annotated return inferring a named union',
     resolvers: [InferredNamedUnion],
-    expected: {
-      error: 'GraphQL output union support is limited to nullable values and string enums',
-    },
+    expected: `
+type Query {
+  f: ResultUserAppError!
+}
+
+type SuccessUser {
+  type: String!
+  value: SuccessUserValue!
+}
+
+type SuccessUserValue {
+  id: String!
+  name: String!
+}
+
+type FailureAppError {
+  type: String!
+  error: FailureAppErrorError!
+}
+
+type FailureAppErrorError {
+  message: String!
+}
+
+union ResultUserAppError = FailureAppError | SuccessUser
+# unions {"ResultUserAppError":{"FailureAppError":["type","error"],"SuccessUser":["type","value"]}}
+`,
   },
   {
     label: 'un-annotated return inferring a named object',
@@ -1720,30 +1885,30 @@ type Query {
 }
 
 type Wrapper {
-  result: Result!
+  result: ResultUserAppError!
 }
 
-type Success {
+type SuccessUser {
   type: String!
-  value: SuccessValue!
+  value: SuccessUserValue!
 }
 
-type SuccessValue {
+type SuccessUserValue {
   id: String!
   name: String!
 }
 
-type Failure {
+type FailureAppError {
   type: String!
-  error: FailureError!
+  error: FailureAppErrorError!
 }
 
-type FailureError {
+type FailureAppErrorError {
   message: String!
 }
 
-union Result = Success | Failure
-# unions {"Result":{"Success":["type","value"],"Failure":["type","error"]}}
+union ResultUserAppError = FailureAppError | SuccessUser
+# unions {"ResultUserAppError":{"FailureAppError":["type","error"],"SuccessUser":["type","value"]}}
 `,
   },
   {
@@ -1767,36 +1932,49 @@ union Pet = Cat | Dog
 `,
   },
   {
-    label: 'Promise<Pet | null> (defect: build error)',
+    label: 'Promise<Pet | null>',
     resolvers: [PromisedNullableUnion],
-    expected: {
-      error: 'GraphQL output union support is limited to nullable values and string enums',
-    },
+    expected: `
+type Query {
+  f: Pet
+}
+
+type Cat {
+  meow: String!
+}
+
+type Dog {
+  bark: String!
+}
+
+union Pet = Cat | Dog
+# unions {"Pet":{"Cat":["meow"],"Dog":["bark"]}}
+`,
   },
   {
     label: 'Result<string, E>',
     resolvers: [ResultOfString],
     expected: `
 type Query {
-  f: Result!
+  f: ResultStringAppError!
 }
 
-type Success {
+type FailureAppError {
+  type: String!
+  error: FailureAppErrorError!
+}
+
+type FailureAppErrorError {
+  message: String!
+}
+
+type SuccessString {
   type: String!
   value: String!
 }
 
-type Failure {
-  type: String!
-  error: FailureError!
-}
-
-type FailureError {
-  message: String!
-}
-
-union Result = Success | Failure
-# unions {"Result":{"Success":["type","value"],"Failure":["type","error"]}}
+union ResultStringAppError = FailureAppError | SuccessString
+# unions {"ResultStringAppError":{"FailureAppError":["type","error"],"SuccessString":["type","value"]}}
 `,
   },
   {
@@ -1804,68 +1982,97 @@ union Result = Success | Failure
     resolvers: [ResultOfList],
     expected: `
 type Query {
-  f: Result!
+  f: ResultUserListAppError!
 }
 
-type Success {
+type FailureAppError {
   type: String!
-  value: [SuccessValue!]!
+  error: FailureAppErrorError!
 }
 
-type SuccessValue {
+type FailureAppErrorError {
+  message: String!
+}
+
+type SuccessUserList {
+  type: String!
+  value: [SuccessUserListValue!]!
+}
+
+type SuccessUserListValue {
   id: String!
   name: String!
 }
 
-type Failure {
-  type: String!
-  error: FailureError!
-}
-
-type FailureError {
-  message: String!
-}
-
-union Result = Success | Failure
-# unions {"Result":{"Success":["type","value"],"Failure":["type","error"]}}
+union ResultUserListAppError = FailureAppError | SuccessUserList
+# unions {"ResultUserListAppError":{"FailureAppError":["type","error"],"SuccessUserList":["type","value"]}}
 `,
   },
   {
-    label: 'Result<Pet, E> (defect: build error)',
+    label: 'Result<Pet, E>',
     resolvers: [ResultOfUnion],
-    expected: {
-      error: 'GraphQL output union support is limited to nullable values and string enums',
-    },
+    expected: `
+type Query {
+  f: ResultPetAppError!
+}
+
+type FailureAppError {
+  type: String!
+  error: FailureAppErrorError!
+}
+
+type FailureAppErrorError {
+  message: String!
+}
+
+type SuccessPet {
+  type: String!
+  value: Pet!
+}
+
+type Cat {
+  meow: String!
+}
+
+type Dog {
+  bark: String!
+}
+
+union ResultPetAppError = FailureAppError | SuccessPet
+
+union Pet = Cat | Dog
+# unions {"ResultPetAppError":{"FailureAppError":["type","error"],"SuccessPet":["type","value"]},"Pet":{"Cat":["meow"],"Dog":["bark"]}}
+`,
   },
   {
     label: 'Result<User | null, E>',
     resolvers: [ResultOfNullable],
     expected: `
 type Query {
-  f: Result!
+  f: ResultUserOrNullAppError!
 }
 
-type Success {
+type FailureAppError {
   type: String!
-  value: SuccessValue
+  error: FailureAppErrorError!
 }
 
-type SuccessValue {
+type FailureAppErrorError {
+  message: String!
+}
+
+type SuccessUserOrNull {
+  type: String!
+  value: SuccessUserOrNullValue
+}
+
+type SuccessUserOrNullValue {
   id: String!
   name: String!
 }
 
-type Failure {
-  type: String!
-  error: FailureError!
-}
-
-type FailureError {
-  message: String!
-}
-
-union Result = Success | Failure
-# unions {"Result":{"Success":["type","value"],"Failure":["type","error"]}}
+union ResultUserOrNullAppError = FailureAppError | SuccessUserOrNull
+# unions {"ResultUserOrNullAppError":{"FailureAppError":["type","error"],"SuccessUserOrNull":["type","value"]}}
 `,
   },
   {
@@ -2048,161 +2255,60 @@ union Pet = Cat | Dog
 `,
   },
   {
-    label: 'union members told apart only by a literal type (defect: members collapsed)',
+    label: 'union members told apart only by a literal type',
     resolvers: [IndistinguishableUnionMembers],
-    expected: `
-type Query {
-  f: Entry!
-}
-
-type Item {
-  kind: String!
-  payload: ItemPayload!
-}
-
-type ItemPayload {
-  amount: Float!
-}
-
-union Entry = Item | Item
-# unions {"Entry":{"Item":["kind","payload"]}}
-`,
+    expected: {
+      error:
+        'GraphQL union Entry cannot tell Item<"paid", Paid> from Item<"note", Note>: a value of Item<"paid", Paid> can have every field that identifies Item<"note", Note> (kind, payload). The runtime picks the member whose required fields are all own properties of the value, so give each member a required field that no other member declares.',
+    },
   },
   {
     label: 'inline anonymous union',
     resolvers: [InlineUnion],
-    expected: `
-type Query {
-  f: CatDog!
-}
-
-type Cat {
-  meow: String!
-}
-
-type Dog {
-  bark: String!
-}
-
-union CatDog = Cat | Dog
-# unions {"CatDog":{"Cat":["meow"],"Dog":["bark"]}}
-`,
+    expected: {
+      error:
+        'GraphQL union Cat | Dog has no name. Declare it as a type alias (type X = A | B) and return the alias.',
+    },
   },
   {
-    label: 'Result | Pet | null (defect: garbage union)',
+    label: 'Result | Pet | null',
     resolvers: [MixedNullableUnion],
-    expected: `
-type Query {
-  f: ResultUserAppErrorPetNull
-}
-
-type Result {
-  type: String!
-  value: ResultValue!
-}
-
-type ResultValue {
-  id: String!
-  name: String!
-}
-
-type Pet {
-  type: String!
-  error: PetError!
-}
-
-type PetError {
-  message: String!
-}
-
-union ResultUserAppErrorPetNull = Result | Pet
-# unions {"ResultUserAppErrorPetNull":{"Result":["type","value"],"Pet":["type","error"]}}
-`,
+    expected: {
+      error:
+        'GraphQL union Success<User> | Failure<AppError> | Cat | Dog has no name. Declare it as a type alias (type X = A | B) and return the alias.',
+    },
   },
   {
     label: 'anonymous type argument',
     resolvers: [AnonymousTypeArgument],
-    expected: `
-type Query {
-  f: Page!
-}
-
-type Page {
-  items: [PageItems!]!
-  total: Float!
-}
-
-type PageItems {
-  id: String!
-}
-`,
+    expected: {
+      error:
+        'Cannot name the GraphQL type for Page<{ readonly id: string; }>: its type argument { readonly id: string; } has no name. Declare a named type for the argument and pass that instead.',
+    },
   },
   {
-    label: 'different instantiations concatenating to one name (defect: fields merged)',
+    label: 'different instantiations concatenating to one name',
     resolvers: [ConcatenatedNameCollision],
-    expected: `
-type Query {
-  a: Pair!
-  b: Pair!
-}
-
-type Pair {
-  left: PairLeft!
-  right: PairRight!
-}
-
-type PairLeft {
-  a: String!
-  ab: String!
-}
-
-type PairRight {
-  bc: String!
-  c: String!
-}
-`,
+    expected: {
+      error:
+        'GraphQL type name conflict: PairABC names both Pair<A, BC> (return-type-contract.test.ts) and Pair<AB, C> (return-type-contract.test.ts)',
+    },
   },
   {
-    label: 'same type name in two modules (defect: fields merged)',
+    label: 'same type name in two modules',
     resolvers: [SameNameTwoModules],
-    expected: `
-type Query {
-  a: User!
-  b: User!
-}
-
-type User {
-  id: String!
-  name: String!
-  email: String!
-}
-`,
+    expected: {
+      error:
+        'GraphQL type name conflict: User names both User (return-type-contract.test.ts) and User (test/fixtures/return-type-other-module.types.ts)',
+    },
   },
   {
-    label: 'same generic type name in two modules (defect: fields merged)',
+    label: 'same generic type name in two modules',
     resolvers: [SameGenericNameTwoModules],
-    expected: `
-type Query {
-  a: Page!
-  b: Page!
-}
-
-type Page {
-  items: [PageItems!]!
-  total: Float!
-  nodes: [PageNodes!]!
-}
-
-type PageItems {
-  id: String!
-  title: String!
-}
-
-type PageNodes {
-  id: String!
-  title: String!
-}
-`,
+    expected: {
+      error:
+        'GraphQL type name conflict: PagePost names both Page<Post> (return-type-contract.test.ts) and Page<Post> (test/fixtures/return-type-other-module.types.ts)',
+    },
   },
   {
     label: 'root type that is also a union member',
@@ -2226,9 +2332,24 @@ union Pet = Cat | Dog
 `,
   },
   {
-    label: 'recursive union (defect: build error)',
+    label: 'recursive union',
     resolvers: [Recursive],
-    expected: { error: 'Unsupported GraphQL unknown output type' },
+    expected: `
+type Query {
+  f: Tree!
+}
+
+type Leaf {
+  leaf: String!
+}
+
+type Branch {
+  children: [Tree!]!
+}
+
+union Tree = Branch | Leaf
+# unions {"Tree":{"Branch":["children"],"Leaf":["leaf"]}}
+`,
   },
   {
     label: 'unique symbol brand property',
@@ -2248,31 +2369,28 @@ type Branded {
     resolvers: [InheritedMethod],
     expected: `
 type Query {
-  inherited: InheritedPayload!
+  inherited: User!
 }
 
-type InheritedPayload {
+type User {
   id: String!
   name: String!
 }
 `,
   },
   {
-    label:
-      'scalar property declared in another module with an aliased import (defect: scalar lost)',
+    label: 'scalar property declared in another module with an aliased import',
     resolvers: [ScalarInOtherModule],
     expected: `
 type Query {
   f: Priced!
 }
 
+scalar Cents
+
 type Priced {
   label: String!
-  amount: PricedAmount!
-}
-
-type PricedAmount {
-  cents: Float!
+  amount: Cents!
 }
 `,
   },
@@ -2281,46 +2399,44 @@ type PricedAmount {
     resolvers: [ScalarTypeArgument],
     expected: `
 type Query {
-  f: Result!
+  f: ResultCentsValueAppError!
 }
 
-type Success {
+type FailureAppError {
   type: String!
-  value: SuccessValue!
+  error: FailureAppErrorError!
 }
 
-type SuccessValue {
-  cents: Float!
-}
-
-type Failure {
-  type: String!
-  error: FailureError!
-}
-
-type FailureError {
+type FailureAppErrorError {
   message: String!
 }
 
-union Result = Success | Failure
-# unions {"Result":{"Success":["type","value"],"Failure":["type","error"]}}
+type SuccessCentsValue {
+  type: String!
+  value: SuccessCentsValueValue!
+}
+
+type SuccessCentsValueValue {
+  cents: Float!
+}
+
+union ResultCentsValueAppError = FailureAppError | SuccessCentsValue
+# unions {"ResultCentsValueAppError":{"FailureAppError":["type","error"],"SuccessCentsValue":["type","value"]}}
 `,
   },
   {
-    label: 'scalar in the return annotation behind Promise, array and null (defect: scalar lost)',
+    label: 'scalar in the return annotation behind Promise, array and null',
     resolvers: [ScalarInAnnotation],
     expected: `
 type Query {
-  f: [CentsValue!]
+  f: [Cents!]
 }
 
-type CentsValue {
-  cents: Float!
-}
+scalar Cents
 `,
   },
   {
-    label: 'scalar behind a type alias (defect: scalar lost in the optional list)',
+    label: 'scalar behind a type alias',
     resolvers: [ScalarAlias],
     expected: `
 type Query {
@@ -2331,11 +2447,7 @@ scalar Cents
 
 type Invoice {
   total: Cents!
-  lines: [InvoiceLines!]
-}
-
-type InvoiceLines {
-  cents: Float!
+  lines: [Cents!]
 }
 `,
   },
@@ -2344,16 +2456,16 @@ type InvoiceLines {
     resolvers: [GenericParentField],
     expected: `
 type Query {
-  f: Page!
+  f: PageUser!
 }
 
-type Page {
-  items: [PageItems!]!
+type PageUser {
+  items: [PageUserItems!]!
   total: Float!
   pageCount: Float!
 }
 
-type PageItems {
+type PageUserItems {
   id: String!
   name: String!
 }
@@ -2364,14 +2476,14 @@ type PageItems {
     resolvers: [GenericInterface],
     expected: `
 type Query {
-  f: IBox!
+  f: IBoxUser!
 }
 
-type IBox {
-  boxed: IBoxBoxed!
+type IBoxUser {
+  boxed: IBoxUserBoxed!
 }
 
-type IBoxBoxed {
+type IBoxUserBoxed {
   id: String!
   name: String!
 }
@@ -2382,14 +2494,14 @@ type IBoxBoxed {
     resolvers: [GenericClass],
     expected: `
 type Query {
-  f: CBox!
+  f: CBoxUser!
 }
 
-type CBox {
-  boxed: CBoxBoxed!
+type CBoxUser {
+  boxed: CBoxUserBoxed!
 }
 
-type CBoxBoxed {
+type CBoxUserBoxed {
   id: String!
   name: String!
 }
@@ -2401,16 +2513,11 @@ type CBoxBoxed {
     expected: `
 type Query {
   plain: State!
-  nullable: NullablePayload
+  nullable: State
   aliasedNullable: MaybeState
 }
 
 enum State {
-  ACTIVE
-  DISABLED
-}
-
-enum NullablePayload {
   ACTIVE
   DISABLED
 }
@@ -2426,10 +2533,10 @@ enum MaybeState {
     resolvers: [UtilityType],
     expected: `
 type Query {
-  f: Partial!
+  f: PartialUser!
 }
 
-type Partial {
+type PartialUser {
   id: String
   name: String
 }
@@ -2456,19 +2563,17 @@ union MaybePet = Cat | Dog
 `,
   },
   {
-    label: 'scalar behind an alias of a nullable scalar (defect: scalar lost)',
+    label: 'scalar behind an alias of a nullable scalar',
     resolvers: [NullableScalarAlias],
     expected: `
 type Query {
   f: Refund!
 }
 
-type Refund {
-  amount: RefundAmount
-}
+scalar Cents
 
-type RefundAmount {
-  cents: Float!
+type Refund {
+  amount: Cents
 }
 `,
   },
@@ -2477,26 +2582,32 @@ type RefundAmount {
     resolvers: [EnumTypeArgument],
     expected: `
 type Query {
-  f: Page!
+  f: PageState!
 }
 
-type Page {
-  items: [PageItems!]!
+type PageState {
+  items: [PageStateItems!]!
   total: Float!
 }
 
-enum PageItems {
+enum PageStateItems {
   ACTIVE
   DISABLED
 }
 `,
   },
   {
-    label: 'nullable boolean property (defect: build error)',
+    label: 'nullable boolean property',
     resolvers: [NullableBoolean],
-    expected: {
-      error: 'GraphQL output union support is limited to nullable values and string enums',
-    },
+    expected: `
+type Query {
+  f: Flagged!
+}
+
+type Flagged {
+  flag: Boolean
+}
+`,
   },
   {
     label: '@ResolveField on a nested type named after its path',
@@ -2521,65 +2632,37 @@ type CartItems {
     resolvers: [LiteralTypeArgument],
     expected: `
 type Query {
-  f: Item!
+  f: ItemPaidPaid!
 }
 
-type Item {
+type ItemPaidPaid {
   kind: String!
-  payload: ItemPayload!
+  payload: ItemPaidPaidPayload!
 }
 
-type ItemPayload {
+type ItemPaidPaidPayload {
   amount: Float!
 }
 `,
   },
   {
-    label:
-      'union member whose required fields are a subset of another (defect: ambiguous at runtime)',
+    label: 'union member whose required fields are a subset of another',
     resolvers: [SubsetUnionMember],
-    expected: `
-type Query {
-  f: Doc!
-}
-
-type Summary {
-  id: String!
-}
-
-type Detail {
-  id: String!
-  body: String!
-}
-
-union Doc = Summary | Detail
-# unions {"Doc":{"Summary":["id"],"Detail":["id","body"]}}
-`,
+    expected: {
+      error:
+        'GraphQL union Doc cannot tell Detail from Summary: a value of Detail can have every field that identifies Summary (id). The runtime picks the member whose required fields are all own properties of the value, so give each member a required field that no other member declares.',
+    },
   },
   {
-    label: 'union members that differ only in optional fields (defect: unresolvable at runtime)',
+    label: 'union members that differ only in optional fields',
     resolvers: [OptionalOnlyUnionMembers],
-    expected: `
-type Query {
-  f: Contact!
-}
-
-type ByEmail {
-  id: String!
-  email: String
-}
-
-type ByPhone {
-  id: String!
-  phone: String
-}
-
-union Contact = ByEmail | ByPhone
-# unions {"Contact":{"ByEmail":["id","email"],"ByPhone":["id","phone"]}}
-`,
+    expected: {
+      error:
+        'GraphQL union Contact cannot tell ByEmail from ByPhone: a value of ByEmail can have every field that identifies ByPhone (id). The runtime picks the member whose required fields are all own properties of the value, so give each member a required field that no other member declares.',
+    },
   },
   {
-    label: 'union member with an optional field (defect: unresolvable at runtime)',
+    label: 'union member with an optional field',
     resolvers: [OptionalFieldUnionMember],
     expected: `
 type Query {
@@ -2596,11 +2679,11 @@ type Square {
 }
 
 union Shape = Circle | Square
-# unions {"Shape":{"Circle":["radius","label"],"Square":["side"]}}
+# unions {"Shape":{"Circle":["radius"],"Square":["side"]}}
 `,
   },
   {
-    label: '@ResolveField on a union member (defect: unresolvable at runtime)',
+    label: '@ResolveField on a union member',
     resolvers: [FieldOnUnionMember],
     expected: `
 type Query {
@@ -2608,9 +2691,9 @@ type Query {
 }
 
 type Circle {
-  area: Float!
   radius: Float!
   label: String
+  area: Float!
 }
 
 type Square {
@@ -2618,29 +2701,16 @@ type Square {
 }
 
 union Shape = Circle | Square
-# unions {"Shape":{"Circle":["area","radius","label"],"Square":["side"]}}
+# unions {"Shape":{"Circle":["radius"],"Square":["side"]}}
 `,
   },
   {
-    label: '@ResolveField with a union parent (defect: field added to one member)',
+    label: '@ResolveField with a union parent',
     resolvers: [UnionParentField],
-    expected: `
-type Query {
-  f: Pet!
-}
-
-type Cat {
-  meow: String!
-  sound: String!
-}
-
-type Dog {
-  bark: String!
-}
-
-union Pet = Cat | Dog
-# unions {"Pet":{"Cat":["meow"],"Dog":["bark"]}}
-`,
+    expected: {
+      error:
+        '@ResolveField() UnionParentField.sound requires an object type as its parent, not a union',
+    },
   },
   {
     label: 'two inline returns sharing a path name and a shape',
@@ -2660,22 +2730,12 @@ type ItemPayload {
 `,
   },
   {
-    label: 'two inline returns sharing a path name with different shapes (defect: fields merged)',
+    label: 'two inline returns sharing a path name with different shapes',
     resolvers: [QueryItemSku, MutationItemQty],
-    expected: `
-type Query {
-  item: ItemPayload!
-}
-
-type Mutation {
-  item: ItemPayload!
-}
-
-type ItemPayload {
-  sku: String!
-  qty: Float!
-}
-`,
+    expected: {
+      error:
+        'GraphQL type name conflict: ItemPayload names two different unnamed object types, { sku } and { qty }. Declare each as a named type.',
+    },
   },
   {
     label: 'two nested inline objects sharing a path name with different shapes',
@@ -2775,11 +2835,7 @@ scalar Cents
 
 type Invoice {
   total: Cents!
-  lines: [InvoiceLines!]
-}
-
-type InvoiceLines {
-  cents: Float!
+  lines: [Cents!]
 }
 
 type Shipping {
@@ -2790,21 +2846,35 @@ type Shipping {
   {
     label: 'two scalars with one GraphQL name',
     resolvers: [ScalarNameCollision],
-    expected: { error: 'Duplicate GraphQL scalar with incompatible refs: Cents' },
-  },
-  {
-    label: 'boolean and nullable boolean type arguments (defect: build error)',
-    resolvers: [BooleanTypeArgument],
     expected: {
-      error: 'GraphQL output union support is limited to nullable values and string enums',
+      error:
+        'GraphQL scalar name conflict: Cents names both CentsScalar (test/fixtures/return-type-scalar.ts) and OtherCentsScalar (test/fixtures/return-type-scalar.ts)',
     },
   },
   {
-    label: 'TypeScript enum (defect: root named after a member)',
+    label: 'boolean and nullable boolean type arguments',
+    resolvers: [BooleanTypeArgument],
+    expected: `
+type Query {
+  plain: BoxBoolean!
+  nullable: BoxBooleanOrNull!
+}
+
+type BoxBoolean {
+  value: Boolean!
+}
+
+type BoxBooleanOrNull {
+  value: Boolean
+}
+`,
+  },
+  {
+    label: 'TypeScript enum',
     resolvers: [TsEnum],
     expected: `
 type Query {
-  root: Low!
+  root: Level!
   holder: Leveled!
 }
 
@@ -2812,7 +2882,7 @@ type Leveled {
   level: LeveledLevel!
 }
 
-enum Low {
+enum Level {
   LOW
   HIGH
 }
@@ -2828,10 +2898,10 @@ enum LeveledLevel {
     resolvers: [NullableEnumAlias],
     expected: `
 type Query {
-  f: MaybeActive
+  f: State
 }
 
-enum MaybeActive {
+enum State {
   ACTIVE
   DISABLED
 }
@@ -2840,45 +2910,18 @@ enum MaybeActive {
   {
     label: 'Record type argument',
     resolvers: [RecordTypeArgument],
-    expected: `
-type Query {
-  f: Record!
-}
-
-type Record {
-  a: RecordA!
-  b: RecordB!
-}
-
-type RecordA {
-  id: String!
-  name: String!
-}
-
-type RecordB {
-  id: String!
-  name: String!
-}
-`,
+    expected: {
+      error:
+        'Cannot name the GraphQL type for Record<"a" | "b", User>: its type argument "a" | "b" has no name. Declare a named type for the argument and pass that instead.',
+    },
   },
   {
     label: 'generic resolver class',
     resolvers: [GenericResolver],
-    expected: `
-type Query {
-  f: Page!
-}
-
-type Page {
-  items: [PageItems!]!
-  total: Float!
-}
-
-type PageItems {
-  id: String!
-  name: String!
-}
-`,
+    expected: {
+      error:
+        'Cannot name the GraphQL type for Page<T>: its type argument T is a type parameter that is not resolved to a concrete type. Pass a concrete named type instead.',
+    },
   },
   {
     label: 'alias of a generic instantiation',
@@ -2905,10 +2948,10 @@ type UserPageItems {
     resolvers: [ReadonlyUtility],
     expected: `
 type Query {
-  f: Readonly!
+  f: ReadonlyUser!
 }
 
-type Readonly {
+type ReadonlyUser {
   id: String!
   name: String!
 }
@@ -2917,109 +2960,65 @@ type Readonly {
   {
     label: 'scalar passed through an alias of Promise',
     resolvers: [ScalarThroughPromiseAlias],
-    expected: { error: 'Unsupported GraphQL unknown output type' },
+    expected: `
+type Query {
+  f: CentsValue!
+}
+
+type CentsValue {
+  cents: Float!
+}
+`,
   },
   {
     label: 'inferred inline object return',
     resolvers: [InferredInlineObject],
     expected: `
 type Query {
-  f: Object!
+  f: FPayload!
 }
 
-type Object {
-  user: ObjectUser!
+type FPayload {
+  user: FPayloadUser!
 }
 
-type ObjectUser {
+type FPayloadUser {
   id: String!
   name: String!
 }
 `,
   },
   {
-    label:
-      'conditional type that resolves differently for null and undefined (defect: instantiations merged)',
+    label: 'conditional type that resolves differently for null and undefined',
     resolvers: [ConditionalOnNull],
-    expected: `
-type Query {
-  a: Choice!
-  b: Choice!
-}
-
-type NullExtendsTAlphaBeta {
-  gamma: String!
-}
-
-type Gamma {
-  gamma: String!
-}
-
-union Choice = NullExtendsTAlphaBeta | Gamma
-# unions {"Choice":{"NullExtendsTAlphaBeta":["gamma"],"Gamma":["gamma"]}}
-`,
+    expected: {
+      error:
+        'GraphQL type name conflict: ChoiceStringOrNull names both Choice<string | null> (return-type-contract.test.ts) and Choice<string | undefined> (return-type-contract.test.ts)',
+    },
   },
   {
-    label:
-      'conditional type that resolves differently for a readonly array (defect: instantiations merged)',
+    label: 'conditional type that resolves differently for a readonly array',
     resolvers: [ConditionalOnReadonly],
-    expected: `
-type Query {
-  a: Mutability!
-  b: Mutability!
-}
-
-type TExtendsUnknownAlphaBeta {
-  gamma: String!
-}
-
-type Gamma {
-  gamma: String!
-}
-
-union Mutability = TExtendsUnknownAlphaBeta | Gamma
-# unions {"Mutability":{"TExtendsUnknownAlphaBeta":["gamma"],"Gamma":["gamma"]}}
-`,
+    expected: {
+      error:
+        'GraphQL type name conflict: MutabilityStringList names both Mutability<string[]> (return-type-contract.test.ts) and Mutability<readonly string[]> (return-type-contract.test.ts)',
+    },
   },
   {
-    label:
-      'object whose property type depends on null in the type argument (defect: fields merged)',
+    label: 'object whose property type depends on null in the type argument',
     resolvers: [ConditionalProperty],
-    expected: `
-type Query {
-  a: Nullability!
-  b: Nullability!
-}
-
-type Nullability {
-  picked: NullabilityPicked!
-}
-
-type NullabilityPicked {
-  alpha: String!
-  beta: String!
-}
-`,
+    expected: {
+      error:
+        'GraphQL type name conflict: NullabilityStringOrNull names both Nullability<string | null> (return-type-contract.test.ts) and Nullability<string | undefined> (return-type-contract.test.ts)',
+    },
   },
   {
-    label: 'arrays of same-named types from two modules as type arguments (defect: fields merged)',
+    label: 'arrays of same-named types from two modules as type arguments',
     resolvers: [SameNameArrayArguments],
-    expected: `
-type Query {
-  a: Box!
-  b: Box!
-}
-
-type Box {
-  value: [BoxValue!]!
-}
-
-type BoxValue {
-  id: String!
-  name: String!
-  email: String!
-}
-`,
+    expected: {
+      error:
+        'GraphQL type name conflict: BoxUserList names two different types that are both written Box<User[]> (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<Array<return-type-contract.test.ts<>>> and the other to return-type-contract.test.ts<Array<test/fixtures/return-type-other-module.types.ts<>>>. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+    },
   },
   {
     label: 'alias declared in a generic function, used over one type',
@@ -3036,61 +3035,127 @@ type Flags {
 `,
   },
   {
-    label: 'alias declared in a generic function, used over two types (defect: fields merged)',
+    label: 'alias declared in a generic function, used over two types',
     resolvers: [LocalAliasTwice],
+    expected: {
+      error:
+        'GraphQL type name conflict: Flags names two different types that are both written Flags (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<> = { id: false | true; name: false | true } and the other to return-type-contract.test.ts<> = { id: false | true; title: false | true }. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+    },
+  },
+  {
+    label: 'alias declared in a generic function, used over two types with the same keys',
+    resolvers: [LocalAliasSameKeys],
+    expected: {
+      error:
+        'GraphQL type name conflict: Wrapped names two different types that are both written Wrapped (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<> = { value: return-type-contract.test.ts<> } and the other to return-type-contract.test.ts<> = { value: return-type-contract.test.ts<> }. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+    },
+  },
+  {
+    label: 'recursive object type',
+    resolvers: [RecursiveObject],
     expected: `
 type Query {
-  a: Flags!
-  b: Flags!
+  f: Category!
 }
 
-type Flags {
-  id: Boolean!
-  name: Boolean!
-  title: Boolean!
+type Category {
+  name: String!
+  children: [Category!]!
 }
 `,
   },
   {
-    label:
-      'alias declared in a generic function, used over two types with the same keys (defect: fields merged)',
-    resolvers: [LocalAliasSameKeys],
+    label: 'recursive generic type',
+    resolvers: [RecursiveGeneric],
     expected: `
 type Query {
-  a: Wrapped!
-  b: Wrapped!
+  f: TreeNodeUser!
 }
 
-type Wrapped {
-  value: WrappedValue!
+type TreeNodeUser {
+  value: TreeNodeUserValue!
+  children: [TreeNodeUser!]!
 }
 
-type WrappedValue {
+type TreeNodeUserValue {
   id: String!
   name: String!
-  title: String!
 }
 `,
   },
   {
-    label: 'recursive object type (defect: build error)',
-    resolvers: [RecursiveObject],
-    expected: { error: 'Unsupported GraphQL unknown output type' },
-  },
-  {
-    label: 'recursive generic type (defect: build error)',
-    resolvers: [RecursiveGeneric],
-    expected: { error: 'Unsupported GraphQL unknown output type' },
-  },
-  {
-    label: 'mutually recursive object types (defect: build error)',
+    label: 'mutually recursive object types',
     resolvers: [MutuallyRecursiveObjects],
-    expected: { error: 'Unsupported GraphQL unknown output type' },
+    expected: `
+type Query {
+  f: Author!
+}
+
+type Author {
+  name: String!
+  articles: [AuthorArticles!]!
+}
+
+type AuthorArticles {
+  title: String!
+  author: Author
+}
+`,
   },
   {
-    label: 'Result of a Page of a deep chain of types (defect: build error)',
+    label: 'Result of a Page of a deep chain of types',
     resolvers: [DeepChain],
-    expected: { error: 'Unsupported GraphQL unknown output type' },
+    expected: `
+type Query {
+  f: ResultPagePurchaseAppError!
+}
+
+type FailureAppError {
+  type: String!
+  error: FailureAppErrorError!
+}
+
+type FailureAppErrorError {
+  message: String!
+}
+
+type SuccessPagePurchase {
+  type: String!
+  value: PagePurchase!
+}
+
+type PagePurchase {
+  items: [PagePurchaseItems!]!
+  total: Float!
+}
+
+type PagePurchaseItems {
+  lines: [PagePurchaseItemsLines!]!
+}
+
+type PagePurchaseItemsLines {
+  product: PagePurchaseItemsLinesProduct!
+}
+
+type PagePurchaseItemsLinesProduct {
+  vendor: PagePurchaseItemsLinesProductVendor!
+}
+
+type PagePurchaseItemsLinesProductVendor {
+  address: PagePurchaseItemsLinesProductVendorAddress!
+}
+
+type PagePurchaseItemsLinesProductVendorAddress {
+  city: PagePurchaseItemsLinesProductVendorAddressCity!
+}
+
+type PagePurchaseItemsLinesProductVendorAddressCity {
+  name: String!
+}
+
+union ResultPagePurchaseAppError = FailureAppError | SuccessPagePurchase
+# unions {"ResultPagePurchaseAppError":{"FailureAppError":["type","error"],"SuccessPagePurchase":["type","value"]}}
+`,
   },
   {
     label: 'type reached through two paths at two levels',
@@ -3135,7 +3200,10 @@ type TopRightSecond {
   {
     label: 'generic that instantiates itself without end',
     resolvers: [UnboundedGeneric],
-    expected: { error: 'Unsupported GraphQL unknown output type' },
+    expected: {
+      error:
+        'GraphQL output type Deep<string[][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][]> at Query.f.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next is nested inside itself too deeply to expand: a generic type that passes a new type argument to itself produces a new type at every level. Return a type that refers back to itself instead.',
+    },
   },
   {
     label: 'scalar under a type-changing mapped type in an intersection',
@@ -3168,266 +3236,182 @@ type LabelsInterface {
 `,
   },
   {
-    label:
-      'return annotation that spells a Promise declared in the same file (defect: scalar read through another type)',
+    label: 'return annotation that spells a Promise declared in the same file',
     resolvers: [DeclaredPromise],
     expected: `
 type Query {
-  f: Cents!
+  f: PromiseCentsValue!
+}
+
+type PromiseCentsValue {
+  payload: PromiseCentsValuePayload!
+}
+
+type PromiseCentsValuePayload {
+  cents: Float!
+}
+`,
+  },
+  {
+    label: 'scalar in the return annotation of an inherited method',
+    resolvers: [InheritedScalar],
+    expected: `
+type Query {
+  price: Cents!
 }
 
 scalar Cents
 `,
   },
   {
-    label: 'scalar in the return annotation of an inherited method (defect: scalar lost)',
-    resolvers: [InheritedScalar],
-    expected: `
-type Query {
-  price: PricePayload!
-}
-
-type PricePayload {
-  cents: Float!
-}
-`,
-  },
-  {
-    label:
-      'scalar as a nullable array element, in parentheses and in ReadonlyArray (defect: scalar lost)',
+    label: 'scalar as a nullable array element, in parentheses and in ReadonlyArray',
     resolvers: [ScalarInParentheses],
     expected: `
 type Query {
   f: Ledger!
 }
 
+scalar Cents
+
 type Ledger {
-  entries: [LedgerEntries]!
-  generic: [LedgerGeneric]!
-  paren: LedgerParen!
-}
-
-type LedgerEntries {
-  cents: Float!
-}
-
-type LedgerGeneric {
-  cents: Float!
-}
-
-type LedgerParen {
-  cents: Float!
+  entries: [Cents]!
+  generic: [Cents]!
+  paren: Cents!
 }
 `,
   },
   {
-    label: 'scalar on a class getter (defect: scalar lost)',
+    label: 'scalar on a class getter',
     resolvers: [ScalarOnGetter],
     expected: `
 type Query {
   f: Receipt!
 }
 
+scalar Cents
+
 type Receipt {
   label: String!
-  total: ReceiptTotal!
-}
-
-type ReceiptTotal {
-  cents: Float!
+  total: Cents!
 }
 `,
   },
   {
-    label: 'scalar kept by Readonly and Partial (defect: scalar lost)',
+    label: 'scalar kept by Readonly and Partial',
     resolvers: [ScalarThroughMappedTypes],
     expected: `
 type Query {
-  readonly: Readonly!
-  partial: Partial!
+  readonly: ReadonlyInvoice!
+  partial: PartialPriced!
 }
 
-type Readonly {
-  total: ReadonlyTotal!
-  lines: [ReadonlyLines!]
+scalar Cents
+
+type ReadonlyInvoice {
+  total: Cents!
+  lines: [Cents!]
 }
 
-type ReadonlyTotal {
-  cents: Float!
-}
-
-type ReadonlyLines {
-  cents: Float!
-}
-
-type Partial {
+type PartialPriced {
   label: String
-  amount: PartialAmount
-}
-
-type PartialAmount {
-  cents: Float!
+  amount: Cents
 }
 `,
   },
   {
-    label: 'scalar on a class property and a constructor parameter property (defect: scalar lost)',
+    label: 'scalar on a class property and a constructor parameter property',
     resolvers: [ScalarOnClassProperties],
     expected: `
 type Query {
   f: Tab!
 }
 
+scalar Cents
+
 type Tab {
-  closed: TabClosed!
-  opened: TabOpened!
-}
-
-type TabClosed {
-  cents: Float!
-}
-
-type TabOpened {
-  cents: Float!
+  closed: Cents!
+  opened: Cents!
 }
 `,
   },
   {
-    label:
-      'scalar kept by Required, Pick, Omit, an intersection and an interface extension (defect: scalar lost)',
+    label: 'scalar kept by Required, Pick, Omit, an intersection and an interface extension',
     resolvers: [ScalarThroughKeptProperties],
     expected: `
 type Query {
   f: KeptScalars!
 }
 
+scalar Cents
+
 type KeptScalars {
-  required: KeptScalarsRequired!
-  picked: KeptScalarsPicked!
-  omitted: KeptScalarsOmitted!
+  required: RequiredInvoice!
+  picked: PickPricedAmount!
+  omitted: OmitPricedLabel!
   intersected: KeptScalarsIntersected!
   extended: KeptScalarsExtended!
 }
 
-type KeptScalarsRequired {
-  total: KeptScalarsRequiredTotal!
-  lines: [KeptScalarsRequiredLines!]!
+type RequiredInvoice {
+  total: Cents!
+  lines: [Cents!]!
 }
 
-type KeptScalarsRequiredTotal {
-  cents: Float!
+type PickPricedAmount {
+  amount: Cents!
 }
 
-type KeptScalarsRequiredLines {
-  cents: Float!
-}
-
-type KeptScalarsPicked {
-  amount: KeptScalarsPickedAmount!
-}
-
-type KeptScalarsPickedAmount {
-  cents: Float!
-}
-
-type KeptScalarsOmitted {
-  amount: KeptScalarsOmittedAmount!
-}
-
-type KeptScalarsOmittedAmount {
-  cents: Float!
+type OmitPricedLabel {
+  amount: Cents!
 }
 
 type KeptScalarsIntersected {
-  total: KeptScalarsIntersectedTotal!
-  lines: [KeptScalarsIntersectedLines!]
+  total: Cents!
+  lines: [Cents!]
   at: String!
-}
-
-type KeptScalarsIntersectedTotal {
-  cents: Float!
-}
-
-type KeptScalarsIntersectedLines {
-  cents: Float!
 }
 
 type KeptScalarsExtended {
   memo: String!
-  amount: KeptScalarsExtendedAmount!
+  amount: Cents!
   note: String!
-}
-
-type KeptScalarsExtendedAmount {
-  cents: Float!
 }
 `,
   },
   {
-    label:
-      'scalar on a property declared in two merged interface declarations (defect: scalar lost)',
+    label: 'scalar on a property declared in two merged interface declarations',
     resolvers: [ScalarInMergedInterface],
     expected: `
 type Query {
   f: Bill!
 }
 
+scalar Cents
+
 type Bill {
-  amount: BillAmount!
+  amount: Cents!
   note: String!
 }
-
-type BillAmount {
-  cents: Float!
-}
 `,
   },
   {
-    label:
-      'union member whose optional field identifies another member (defect: ambiguous at runtime)',
+    label: 'union member whose optional field identifies another member',
     resolvers: [OptionalFieldOverlap],
-    expected: `
-type Query {
-  f: Figure!
-}
-
-type Disc {
-  radius: Float!
-  side: Float
-}
-
-type Tile {
-  side: Float!
-}
-
-union Figure = Disc | Tile
-# unions {"Figure":{"Disc":["radius","side"],"Tile":["side"]}}
-`,
+    expected: {
+      error:
+        'GraphQL union Figure cannot tell Disc from Tile: a value of Disc can have every field that identifies Tile (side). The runtime picks the member whose required fields are all own properties of the value, so give each member a required field that no other member declares.',
+    },
   },
   {
-    label: 'union of classes that differ only in accessors (defect: unresolvable at runtime)',
+    label: 'union of classes that differ only in accessors',
     resolvers: [SameShapedClasses],
-    expected: `
-type Query {
-  f: Litter!
-}
-
-type Kitten {
-  name: String!
-  meow: String!
-}
-
-type Puppy {
-  name: String!
-  bark: String!
-}
-
-union Litter = Kitten | Puppy
-# unions {"Litter":{"Kitten":["name","meow"],"Puppy":["name","bark"]}}
-`,
+    expected: {
+      error:
+        'GraphQL union Litter cannot tell Kitten from Puppy: a value of Kitten can have every field that identifies Puppy (name). The runtime picks the member whose required fields are all own properties of the value, so give each member a required field that no other member declares.',
+    },
   },
   {
-    label: 'union of classes with accessors and distinct fields (defect: unresolvable at runtime)',
+    label: 'union of classes with accessors and distinct fields',
     resolvers: [ClassesWithAccessors],
     expected: `
 type Query {
@@ -3445,66 +3429,38 @@ type Trout {
 }
 
 union Sighting = Sparrow | Trout
-# unions {"Sighting":{"Sparrow":["wingspan","song"],"Trout":["fins","splash"]}}
+# unions {"Sighting":{"Sparrow":["wingspan"],"Trout":["fins"]}}
 `,
   },
   {
-    label:
-      'union member identified by a field another member declares as a getter (defect: unresolvable at runtime)',
+    label: 'union member identified by a field another member declares as a getter',
     resolvers: [AccessorDeclaredByAnotherMember],
-    expected: `
-type Query {
-  f: Chorus!
-}
-
-type Sparrow {
-  wingspan: Float!
-  song: String!
-}
-
-type Singer {
-  song: String!
-}
-
-union Chorus = Sparrow | Singer
-# unions {"Chorus":{"Sparrow":["wingspan","song"],"Singer":["song"]}}
-`,
+    expected: {
+      error:
+        'GraphQL union Chorus cannot tell Sparrow from Singer: a value of Sparrow can have every field that identifies Singer (song). The runtime picks the member whose required fields are all own properties of the value, so give each member a required field that no other member declares.',
+    },
   },
   {
-    label: 'two inline returns whose enum literals normalize alike (defect: enum values merged)',
+    label: 'two inline returns whose enum literals normalize alike',
     resolvers: [QueryItemStatus, MutationItemStatus],
-    expected: `
-type Query {
-  item: ItemPayload!
-}
-
-type Mutation {
-  item: ItemPayload!
-}
-
-type ItemPayload {
-  status: ItemPayloadStatus!
-}
-
-enum ItemPayloadStatus {
-  ABSENT
-  IN_STOCK
-}
-`,
+    expected: {
+      error:
+        'Duplicate GraphQL enum with incompatible values: ItemPayloadStatus holds "in-stock" | "absent" in one place and "absent" | "in_stock" in another',
+    },
   },
   {
-    label: 'enum list inside a generic (defect: values not converted at runtime)',
+    label: 'enum list inside a generic',
     resolvers: [EnumListInGeneric],
     expected: `
 type Query {
-  f: EnumPage!
+  f: EnumPageStock!
 }
 
-type EnumPage {
-  items: [EnumPageItems!]!
+type EnumPageStock {
+  items: [EnumPageStockItems!]!
 }
 
-enum EnumPageItems {
+enum EnumPageStockItems {
   IN_STOCK
   ABSENT
 }
@@ -3531,136 +3487,66 @@ enum Stock {
 `,
   },
   {
-    label: 'enum literals that become one GraphQL value (defect: duplicate enum value)',
+    label: 'enum literals that become one GraphQL value',
     resolvers: [EnumValueCollision],
-    expected: `
-type Query {
-  f: Cased!
-}
-
-type Cased {
-  value: CasedValue!
-}
-
-enum CasedValue {
-  FOO
-  FOO
-}
-`,
+    expected: {
+      error: 'GraphQL enum CasedValue cannot hold both "foo" and "Foo": both become the value FOO',
+    },
   },
   {
-    label: 'list of lists of an enum (defect: values not converted at runtime)',
+    label: 'list of lists of an enum',
     resolvers: [NestedEnumList],
-    expected: `
-type Query {
-  f: [[State!]!]!
-}
-
-enum State {
-  ACTIVE
-  DISABLED
-}
-`,
+    expected: {
+      error:
+        'GraphQL enum State at Query.f is nested in a list of lists, which the runtime does not convert. Return a single list of the enum.',
+    },
   },
   {
-    label: 'field name reserved by GraphQL (defect: invalid schema)',
+    label: 'field name reserved by GraphQL',
     resolvers: [ReservedFieldName],
-    expected: `
-type Query {
-  f: Reserved!
-}
-
-type Reserved {
-  __typename: String!
-  id: String!
-}
-`,
+    expected: {
+      error:
+        'Generated GraphQL schema is not valid:\nName "__typename" must not begin with "__", which is reserved by GraphQL introspection.',
+    },
   },
   {
-    label: 'type whose only property is a unique symbol brand (defect: invalid schema)',
+    label: 'type whose only property is a unique symbol brand',
     resolvers: [OnlyBrandProperty],
-    expected: `
-type Query {
-  f: OnlyBrand!
-}
-
-type OnlyBrand {
-
-}
-`,
+    expected: {
+      error:
+        'GraphQL object type OnlyBrand at Query.f has no fields: OnlyBrand (return-type-contract.test.ts) declares no property that GraphQL can publish',
+    },
   },
   {
-    label: 'mutation without a query (defect: every request fails)',
+    label: 'mutation without a query',
     resolvers: [MutationOnly],
-    expected: `
-type Mutation {
-  rename: User!
-}
-
-type User {
-  id: String!
-  name: String!
-}
-`,
+    expected: {
+      error: 'Generated GraphQL schema is not valid:\nQuery root type must be provided.',
+    },
   },
   {
-    label: '@ResolveField on Page<User> when the query returns its alias (defect: orphan type)',
+    label: '@ResolveField on Page<User> when the query returns its alias',
     resolvers: [AliasReturnedGenericParent],
-    expected: `
-type Query {
-  f: UserPage!
-}
-
-type UserPage {
-  items: [UserPageItems!]!
-  total: Float!
-}
-
-type UserPageItems {
-  id: String!
-  name: String!
-}
-
-type Page {
-  pageCount: Float!
-}
-`,
+    expected: {
+      error:
+        '@ResolveField() AliasReturnedGenericParent.pageCount: its parent Page<User> is the GraphQL type PageUser, which no query, mutation or field returns. Use the type an output field returns as the parent.',
+    },
   },
   {
-    label: '@ResolveField on Readonly<User> when the query returns User (defect: orphan type)',
+    label: '@ResolveField on Readonly<User> when the query returns User',
     resolvers: [MappedParentField],
-    expected: `
-type Query {
-  f: User!
-}
-
-type User {
-  id: String!
-  name: String!
-}
-
-type Readonly {
-  upper: String!
-}
-`,
+    expected: {
+      error:
+        '@ResolveField() MappedParentField.upper: its parent Readonly<User> is the GraphQL type ReadonlyUser, which no query, mutation or field returns. Use the type an output field returns as the parent.',
+    },
   },
   {
-    label: '@ResolveField on a type no field returns (defect: orphan type)',
+    label: '@ResolveField on a type no field returns',
     resolvers: [UnreturnedParentField],
-    expected: `
-type Query {
-  f: User!
-}
-
-type User {
-  id: String!
-  name: String!
-}
-
-type Post {
-  extra: Float!
-}
-`,
+    expected: {
+      error:
+        '@ResolveField() UnreturnedParentField.extra: its parent Post is the GraphQL type Post, which no query, mutation or field returns. Use the type an output field returns as the parent.',
+    },
   },
   {
     label: '@ResolveField returning an inferred inline object',
@@ -3673,10 +3559,10 @@ type Query {
 type User {
   id: String!
   name: String!
-  profile: Object!
+  profile: UserProfile!
 }
 
-type Object {
+type UserProfile {
   name: String!
 }
 `,
@@ -3689,63 +3575,86 @@ type Query {
   f: User!
 }
 
-type Post {
-  words: Float!
+type User {
   id: String!
-  title: String!
+  name: String!
+  latest: Post!
 }
 
-type User {
-  latest: Post!
+type Post {
+  id: String!
+  title: String!
+  words: Float!
+}
+`,
+  },
+  {
+    label: 'nullable array type arguments, aliased and inline',
+    resolvers: [NullableArrayAlias],
+    expected: `
+type Query {
+  aliased: BoxUserListOrNull!
+  inline: BoxUserListOrNull!
+  plain: BoxUserList!
+}
+
+type BoxUserListOrNull {
+  value: [BoxUserListOrNullValue!]
+}
+
+type BoxUserListOrNullValue {
+  id: String!
+  name: String!
+}
+
+type BoxUserList {
+  value: [BoxUserListValue!]!
+}
+
+type BoxUserListValue {
   id: String!
   name: String!
 }
 `,
   },
   {
-    label: 'nullable array type arguments, aliased and inline (defect: build error)',
-    resolvers: [NullableArrayAlias],
-    expected: { error: 'Duplicate GraphQL field with incompatible type: Box.value' },
-  },
-  {
-    label: 'alias of a nullable union alias, one and two levels (defect: build error)',
+    label: 'alias of a nullable union alias, one and two levels',
     resolvers: [TwoLevelNullableAlias],
-    expected: { error: 'GraphQL type name conflict: NullablePet is used as both union and object' },
+    expected: `
+type Query {
+  one: Pet
+  two: OptionalNullablePet
+}
+
+type Cat {
+  meow: String!
+}
+
+type Dog {
+  bark: String!
+}
+
+union Pet = Cat | Dog
+
+union OptionalNullablePet = Cat | Dog
+# unions {"Pet":{"Cat":["meow"],"Dog":["bark"]},"OptionalNullablePet":{"Cat":["meow"],"Dog":["bark"]}}
+`,
   },
   {
     label: 'nested Pick with several keys',
     resolvers: [NestedMultiKeyPick],
-    expected: `
-type Query {
-  f: PickHolder!
-}
-
-type PickHolder {
-  picked: PickHolderPicked!
-}
-
-type PickHolderPicked {
-  email: String!
-  plan: String!
-}
-`,
+    expected: {
+      error:
+        'Cannot name the GraphQL type for Pick<Account, "email" | "plan">: its type argument "email" | "plan" has no name. Declare a named type for the argument and pass that instead.',
+    },
   },
   {
     label: 'nested Omit with several keys',
     resolvers: [NestedMultiKeyOmit],
-    expected: `
-type Query {
-  f: OmitHolder!
-}
-
-type OmitHolder {
-  rest: OmitHolderRest!
-}
-
-type OmitHolderRest {
-  id: String!
-}
-`,
+    expected: {
+      error:
+        'Cannot name the GraphQL type for Omit<Account, "email" | "plan">: its type argument "email" | "plan" has no name. Declare a named type for the argument and pass that instead.',
+    },
   },
   {
     label: 'alias of a nested Pick with several keys',
@@ -3782,52 +3691,28 @@ type ContactHolderContact {
     },
   },
   {
-    label: 'generic resolver class returning its type parameter (defect: type parameter published)',
+    label: 'generic resolver class returning its type parameter',
     resolvers: [GenericClassReturn],
-    expected: `
-type Query {
-  f: T!
-}
-
-type T {
-  id: String!
-  name: String!
-}
-`,
+    expected: {
+      error:
+        'GraphQL output type at Query.f is the type parameter T, which is not resolved to a concrete type. Return a concrete type instead.',
+    },
   },
   {
-    label: 'generic method returning its type parameter (defect: type parameter published)',
+    label: 'generic method returning its type parameter',
     resolvers: [GenericMethodReturn],
-    expected: `
-type Query {
-  f: T!
-}
-
-type T {
-  id: String!
-  name: String!
-}
-`,
+    expected: {
+      error:
+        'GraphQL output type at Query.f is the type parameter T, which is not resolved to a concrete type. Return a concrete type instead.',
+    },
   },
   {
-    label:
-      'generic method passing its type parameter as a type argument (defect: type parameter ignored)',
+    label: 'generic method passing its type parameter as a type argument',
     resolvers: [GenericMethodTypeArgument],
-    expected: `
-type Query {
-  f: Page!
-}
-
-type Page {
-  items: [PageItems!]!
-  total: Float!
-}
-
-type PageItems {
-  id: String!
-  name: String!
-}
-`,
+    expected: {
+      error:
+        'Cannot name the GraphQL type for Page<T>: its type argument T is a type parameter that is not resolved to a concrete type. Pass a concrete named type instead.',
+    },
   },
 ];
 
@@ -3840,8 +3725,8 @@ describe('return type to SDL contract', () => {
 const resultSelection = `{
   f {
     __typename
-    ... on Success { value { name } }
-    ... on Failure { error { message } }
+    ... on SuccessUser { value { name } }
+    ... on FailureAppError { error { message } }
   }
 }`;
 
@@ -3891,30 +3776,25 @@ const executionRows: readonly ExecutionRow[] = [
     label: 'a success',
     resolvers: [DirectResult],
     query: resultSelection,
-    expected: { data: { f: { __typename: 'Success', value: { name: 'Ada' } } } },
+    expected: { data: { f: { __typename: 'SuccessUser', value: { name: 'Ada' } } } },
   },
   {
     label: 'a failure',
     resolvers: [FailingResult],
     query: resultSelection,
-    expected: { data: { f: { __typename: 'Failure', error: { message: 'boom' } } } },
+    expected: { data: { f: { __typename: 'FailureAppError', error: { message: 'boom' } } } },
   },
   {
-    label: 'a nullable Result returning null (defect: unknown member types)',
+    label: 'a nullable Result returning null',
     resolvers: [NullableResult],
     query: resultSelection,
-    expected: {
-      errors: [
-        { message: 'Unknown type "Success".', locations: [{ line: 4, column: 12 }] },
-        { message: 'Unknown type "Failure".', locations: [{ line: 5, column: 12 }] },
-      ],
-    },
+    expected: { data: { f: null } },
   },
   {
-    label: 'an alias of Promise<Result<T, E>> (defect: build error)',
+    label: 'an alias of Promise<Result<T, E>>',
     resolvers: [PromiseAliasResult],
     query: resultSelection,
-    expected: { error: 'Unsupported GraphQL unknown output type' },
+    expected: { data: { f: { __typename: 'SuccessUser', value: { name: 'Ada' } } } },
   },
   {
     label: 'a union member',
@@ -3923,36 +3803,16 @@ const executionRows: readonly ExecutionRow[] = [
     expected: { data: { f: { __typename: 'Cat', meow: 'meow' } } },
   },
   {
-    label: 'a union member that omits its optional field (defect: unresolvable)',
+    label: 'a union member that omits its optional field',
     resolvers: [OptionalFieldUnionMember],
     query: optionalFieldSelection,
-    expected: {
-      errors: [
-        {
-          message:
-            'GraphQL union Shape could not resolve exactly one member for value fields: radius',
-          locations: [{ line: 1, column: 3 }],
-          path: ['f'],
-        },
-      ],
-      data: null,
-    },
+    expected: { data: { f: { __typename: 'Circle', radius: 1, label: null } } },
   },
   {
-    label: 'a union member that has a @ResolveField (defect: unresolvable)',
+    label: 'a union member that has a @ResolveField',
     resolvers: [FieldOnUnionMember],
     query: memberFieldSelection,
-    expected: {
-      errors: [
-        {
-          message:
-            'GraphQL union Shape could not resolve exactly one member for value fields: radius',
-          locations: [{ line: 1, column: 3 }],
-          path: ['f'],
-        },
-      ],
-      data: null,
-    },
+    expected: { data: { f: { __typename: 'Circle', radius: 1, area: 3 } } },
   },
   {
     label: 'a scalar imported through a barrel',
@@ -3961,12 +3821,10 @@ const executionRows: readonly ExecutionRow[] = [
     expected: { data: { direct: { total: 1299 }, barrel: { fee: 500 } } },
   },
   {
-    label: 'a nullable boolean type argument (defect: build error)',
+    label: 'a nullable boolean type argument',
     resolvers: [BooleanTypeArgument],
     query: booleanSelection,
-    expected: {
-      error: 'GraphQL output union support is limited to nullable values and string enums',
-    },
+    expected: { data: { plain: { value: true }, nullable: { value: null } } },
   },
   {
     label: 'a TypeScript enum',
@@ -3975,22 +3833,30 @@ const executionRows: readonly ExecutionRow[] = [
     expected: { data: { root: 'LOW', holder: { level: 'HIGH' } } },
   },
   {
-    label: 'a recursive object type (defect: build error)',
+    label: 'a recursive object type',
     resolvers: [RecursiveObject],
     query: recursiveSelection,
-    expected: { error: 'Unsupported GraphQL unknown output type' },
+    expected: { data: { f: { name: 'Furniture', children: [{ name: 'Chairs', children: [] }] } } },
   },
   {
-    label: 'mutually recursive object types (defect: build error)',
+    label: 'mutually recursive object types',
     resolvers: [MutuallyRecursiveObjects],
     query: mutualSelection,
-    expected: { error: 'Unsupported GraphQL unknown output type' },
+    expected: { data: { f: { name: 'Ada', articles: [{ title: 'Notes', author: null }] } } },
   },
   {
-    label: 'a deep chain of types inside a Result (defect: build error)',
+    label: 'a deep chain of types inside a Result',
     resolvers: [DeepChain],
     query: deepSelection,
-    expected: { error: 'Unsupported GraphQL unknown output type' },
+    expected: {
+      data: {
+        f: {
+          value: {
+            items: [{ lines: [{ product: { vendor: { address: { city: { name: 'Kyoto' } } } } }] }],
+          },
+        },
+      },
+    },
   },
   {
     label: 'a type-changing mapped type over a scalar property',
@@ -4005,242 +3871,103 @@ const executionRows: readonly ExecutionRow[] = [
     expected: { data: { f: { total: 'twelve', extra: 'extra' } } },
   },
   {
-    label: 'a Promise declared in the same file (defect: scalar read through another type)',
+    label: 'a Promise declared in the same file',
     resolvers: [DeclaredPromise],
     query: declaredPromiseSelection,
-    expected: {
-      errors: [
-        {
-          message: 'Field "f" must not have a selection since type "Cents!" has no subfields.',
-          locations: [{ line: 1, column: 5 }],
-        },
-      ],
-    },
+    expected: { data: { f: { payload: { cents: 1299 } } } },
   },
   {
-    label: 'a scalar returned by an inherited method (defect: scalar lost)',
+    label: 'a scalar returned by an inherited method',
     resolvers: [InheritedScalar],
     query: inheritedScalarSelection,
-    expected: {
-      errors: [
-        {
-          message:
-            'Field "price" of type "PricePayload!" must have a selection of subfields. Did you mean "price { ... }"?',
-          locations: [{ line: 1, column: 3 }],
-        },
-      ],
-    },
+    expected: { data: { price: 1299 } },
   },
   {
-    label: 'scalars as nullable array elements (defect: scalar lost)',
+    label: 'scalars as nullable array elements',
     resolvers: [ScalarInParentheses],
     query: ledgerSelection,
-    expected: {
-      errors: [
-        {
-          message:
-            'Field "entries" of type "[LedgerEntries]!" must have a selection of subfields. Did you mean "entries { ... }"?',
-          locations: [{ line: 1, column: 7 }],
-        },
-        {
-          message:
-            'Field "generic" of type "[LedgerGeneric]!" must have a selection of subfields. Did you mean "generic { ... }"?',
-          locations: [{ line: 1, column: 15 }],
-        },
-        {
-          message:
-            'Field "paren" of type "LedgerParen!" must have a selection of subfields. Did you mean "paren { ... }"?',
-          locations: [{ line: 1, column: 23 }],
-        },
-      ],
-    },
+    expected: { data: { f: { entries: [1, null], generic: [null, 2], paren: 3 } } },
   },
   {
-    label: 'a scalar on a class getter (defect: scalar lost)',
+    label: 'a scalar on a class getter',
     resolvers: [ScalarOnGetter],
     query: getterSelection,
-    expected: {
-      errors: [
-        {
-          message:
-            'Field "total" of type "ReceiptTotal!" must have a selection of subfields. Did you mean "total { ... }"?',
-          locations: [{ line: 1, column: 13 }],
-        },
-      ],
-    },
+    expected: { data: { f: { label: 'lunch', total: 500 } } },
   },
   {
-    label: 'scalars kept by Readonly and Partial (defect: scalar lost)',
+    label: 'scalars kept by Readonly and Partial',
     resolvers: [ScalarThroughMappedTypes],
     query: mappedScalarSelection,
-    expected: {
-      errors: [
-        {
-          message:
-            'Field "total" of type "ReadonlyTotal!" must have a selection of subfields. Did you mean "total { ... }"?',
-          locations: [{ line: 1, column: 14 }],
-        },
-        {
-          message:
-            'Field "amount" of type "PartialAmount" must have a selection of subfields. Did you mean "amount { ... }"?',
-          locations: [{ line: 1, column: 32 }],
-        },
-      ],
-    },
+    expected: { data: { readonly: { total: 1299 }, partial: { amount: 500 } } },
   },
   {
-    label: 'scalars on a class property and a constructor parameter property (defect: scalar lost)',
+    label: 'scalars on a class property and a constructor parameter property',
     resolvers: [ScalarOnClassProperties],
     query: tabSelection,
-    expected: {
-      errors: [
-        {
-          message:
-            'Field "opened" of type "TabOpened!" must have a selection of subfields. Did you mean "opened { ... }"?',
-          locations: [{ line: 1, column: 7 }],
-        },
-        {
-          message:
-            'Field "closed" of type "TabClosed!" must have a selection of subfields. Did you mean "closed { ... }"?',
-          locations: [{ line: 1, column: 14 }],
-        },
-      ],
-    },
+    expected: { data: { f: { opened: 1, closed: 2 } } },
   },
   {
-    label:
-      'scalars kept by Required, Pick, Omit, an intersection and an interface extension (defect: scalar lost)',
+    label: 'scalars kept by Required, Pick, Omit, an intersection and an interface extension',
     resolvers: [ScalarThroughKeptProperties],
     query: keptScalarSelection,
     expected: {
-      errors: [
-        {
-          message:
-            'Field "total" of type "KeptScalarsRequiredTotal!" must have a selection of subfields. Did you mean "total { ... }"?',
-          locations: [{ line: 1, column: 18 }],
+      data: {
+        f: {
+          required: { total: 1, lines: [1] },
+          picked: { amount: 1 },
+          omitted: { amount: 1 },
+          intersected: { total: 1 },
+          extended: { amount: 1 },
         },
-        {
-          message:
-            'Field "lines" of type "[KeptScalarsRequiredLines!]!" must have a selection of subfields. Did you mean "lines { ... }"?',
-          locations: [{ line: 1, column: 24 }],
-        },
-        {
-          message:
-            'Field "amount" of type "KeptScalarsPickedAmount!" must have a selection of subfields. Did you mean "amount { ... }"?',
-          locations: [{ line: 1, column: 41 }],
-        },
-        {
-          message:
-            'Field "amount" of type "KeptScalarsOmittedAmount!" must have a selection of subfields. Did you mean "amount { ... }"?',
-          locations: [{ line: 1, column: 60 }],
-        },
-        {
-          message:
-            'Field "total" of type "KeptScalarsIntersectedTotal!" must have a selection of subfields. Did you mean "total { ... }"?',
-          locations: [{ line: 1, column: 83 }],
-        },
-        {
-          message:
-            'Field "amount" of type "KeptScalarsExtendedAmount!" must have a selection of subfields. Did you mean "amount { ... }"?',
-          locations: [{ line: 1, column: 102 }],
-        },
-      ],
+      },
     },
   },
   {
-    label: 'a scalar on a merged interface property (defect: scalar lost)',
+    label: 'a scalar on a merged interface property',
     resolvers: [ScalarInMergedInterface],
     query: billSelection,
-    expected: {
-      errors: [
-        {
-          message:
-            'Field "amount" of type "BillAmount!" must have a selection of subfields. Did you mean "amount { ... }"?',
-          locations: [{ line: 1, column: 7 }],
-        },
-      ],
-    },
+    expected: { data: { f: { amount: 700, note: 'paid' } } },
   },
   {
-    label: 'a scalar behind an alias of a nullable scalar (defect: scalar lost)',
+    label: 'a scalar behind an alias of a nullable scalar',
     resolvers: [NullableScalarAlias],
     query: refundSelection,
-    expected: {
-      errors: [
-        {
-          message:
-            'Field "amount" of type "RefundAmount" must have a selection of subfields. Did you mean "amount { ... }"?',
-          locations: [{ line: 1, column: 7 }],
-        },
-      ],
-    },
+    expected: { data: { f: { amount: null } } },
   },
   {
-    label: 'a class instance in a union of classes with accessors (defect: unresolvable)',
+    label: 'a class instance in a union of classes with accessors',
     resolvers: [ClassesWithAccessors],
     query: sightingSelection,
-    expected: {
-      errors: [
-        {
-          message:
-            'GraphQL union Sighting could not resolve exactly one member for value fields: wingspan',
-          locations: [{ line: 1, column: 3 }],
-          path: ['f'],
-        },
-      ],
-      data: null,
-    },
+    expected: { data: { f: { __typename: 'Sparrow', wingspan: 20, song: 'chirp' } } },
   },
   {
-    label: 'inline returns whose enum literals normalize alike (defect: value rejected at runtime)',
+    label: 'inline returns whose enum literals normalize alike',
     resolvers: [QueryItemStatus, MutationItemStatus],
     query: itemStatusSelection,
     expected: {
-      errors: [
-        {
-          message: 'Enum "ItemPayloadStatus" cannot represent value: "in-stock"',
-          locations: [{ line: 1, column: 10 }],
-          path: ['item', 'status'],
-        },
-      ],
-      data: null,
+      error:
+        'Duplicate GraphQL enum with incompatible values: ItemPayloadStatus holds "in-stock" | "absent" in one place and "absent" | "in_stock" in another',
     },
   },
   {
-    label: 'an enum list inside a generic (defect: values not converted)',
+    label: 'an enum list inside a generic',
     resolvers: [EnumListInGeneric],
     query: enumListSelection,
-    expected: {
-      errors: [
-        {
-          message: 'Enum "EnumPageItems" cannot represent value: "in-stock"',
-          locations: [{ line: 1, column: 7 }],
-          path: ['f', 'items', 0],
-        },
-      ],
-      data: null,
-    },
+    expected: { data: { f: { items: ['IN_STOCK', 'ABSENT'] } } },
   },
   {
-    label: 'an enum list returned by a @ResolveField (defect: values not converted)',
+    label: 'an enum list returned by a @ResolveField',
     resolvers: [EnumFromFieldResolver],
     query: fieldEnumSelection,
-    expected: {
-      errors: [
-        {
-          message: 'Enum "Stock" cannot represent value: "in-stock"',
-          locations: [{ line: 1, column: 7 }],
-          path: ['f', 'stock', 0],
-        },
-      ],
-      data: null,
-    },
+    expected: { data: { f: { stock: ['IN_STOCK', 'ABSENT'] } } },
   },
   {
-    label: 'a recursive generic type (defect: build error)',
+    label: 'a recursive generic type',
     resolvers: [RecursiveGeneric],
     query: recursiveGenericSelection,
-    expected: { error: 'Unsupported GraphQL unknown output type' },
+    expected: {
+      data: { f: { value: { name: 'Ada' }, children: [{ value: { name: 'Ada' }, children: [] }] } },
+    },
   },
   {
     label: 'a @ResolveField returning an inferred inline object',
@@ -4255,10 +3982,12 @@ const executionRows: readonly ExecutionRow[] = [
     expected: { data: { f: { latest: { title: 'Hello', words: 1 } } } },
   },
   {
-    label: 'a mutation without a query (defect: every request fails)',
+    label: 'a mutation without a query',
     resolvers: [MutationOnly],
     query: mutationSelection,
-    expected: { error: 'Query root type must be provided.' },
+    expected: {
+      error: 'Generated GraphQL schema is not valid:\nQuery root type must be provided.',
+    },
   },
 ];
 

@@ -528,6 +528,10 @@ class ChainResolver {
 }
 @Resolver()
 class ProviderWithoutIdResolver {
+  @QueryDecorator()
+  thing(): Pick<Thing, 'id'> {
+    return { id: '1' };
+  }
   @ResolveMultiField()
   load(
     _refs: readonly Pick<Thing, 'id'>[],

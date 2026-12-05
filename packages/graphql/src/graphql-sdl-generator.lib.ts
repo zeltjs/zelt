@@ -1,16 +1,20 @@
-import { dirname, isAbsolute, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
 import type {
-  ClassMetadata,
-  MethodInfo,
-  TypedPropertyInfo,
-  TypeInfo,
+  LinkedClassMetadata,
+  LinkedMethodInfo,
+  LinkedTypeInfo,
+  TypeName,
 } from '@zeltjs/decorator-metadata/inspect';
-import { getOrCreateProgram, getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
-import { assertName, specifiedScalarTypes } from 'graphql';
+import { getLinkedTypeMetadata, getOrCreateProgram } from '@zeltjs/decorator-metadata/inspect';
+import {
+  assertName,
+  buildSchema,
+  GraphQLSchema,
+  specifiedScalarTypes,
+  validateSchema,
+} from 'graphql';
 import type { GqlSchemaResolver, GraphqlArgsSchemaRef } from './analyze-gql-args.lib';
 import { extractGraphqlArgsRef, resolveGraphqlArgs } from './analyze-gql-args.lib';
-import { parseGqlScalar } from './gql-scalar.lib';
 import type { GraphqlOperationMetadata, GraphqlResolverClass } from './graphql-metadata.lib';
 import { readDirectOperationKind } from './graphql-metadata.lib';
 import { analyzeGraphqlModels } from './graphql-model-analysis.lib';
@@ -19,28 +23,29 @@ import {
   renderGraphqlModelResult,
   renderGraphqlModelValue,
 } from './graphql-model-shape.lib';
+import type { OutputAnnotationContext } from './graphql-output-annotation.lib';
+import { findGraphqlDeclaration, readGraphqlOutputType } from './graphql-output-annotation.lib';
 import { readOwnEntry } from './graphql-record.lib';
 import type { GeneratedGraphqlRuntime } from './graphql-runtime.lib';
+import { nameGraphqlType } from './graphql-type-name.lib';
 import type { GraphqlSchemaAdapter } from './json-schema-to-graphql-args.lib';
 import { renderGraphqlArgs } from './json-schema-to-graphql-args.lib';
-import type { GraphqlOutputTypeInfo, GraphqlScalarRef } from './type-to-graphql.lib';
+import type { GraphqlOutputTypeInfo } from './type-to-graphql.lib';
 import {
-  addEnumFieldMappingForType,
-  addGraphqlField,
+  addGraphqlResolverField,
+  buildGraphqlRuntimeTypes,
   convertTypeInfoToGraphqlRef,
   createGraphqlTypeContext,
+  declaredEnumName,
+  declaredObjectName,
+  isUnionType,
+  recordGraphqlEnumField,
   renderGraphqlDefinitions,
 } from './type-to-graphql.lib';
 
 type TS = typeof import('typescript');
 type TSClassDeclaration = import('typescript').ClassDeclaration;
-type TSMethodDeclaration = import('typescript').MethodDeclaration;
-type TSTypeAliasDeclaration = import('typescript').TypeAliasDeclaration;
-type TSTypeElement = import('typescript').TypeElement;
-type TSTypeNode = import('typescript').TypeNode;
-type TSType = import('typescript').Type;
 type TSTypeChecker = import('typescript').TypeChecker;
-type TSTypeReference = import('typescript').TypeReference;
 
 export type GenerateSdlOptions = {
   readonly tsconfig?: string;
@@ -61,20 +66,14 @@ type RuntimeBindings = Record<
   Record<string, { readonly resolver: string; readonly method: string }>
 >;
 
-type RuntimeEnumFields = Record<string, Record<string, Readonly<Record<string, string>>>>;
-
-type RuntimeUnionFields = Record<string, Record<string, string[]>>;
-
 type AnalyzeResolversResult = {
   readonly schemaSdl: string;
   readonly runtime: GeneratedGraphqlRuntime;
 };
 
 type MethodTypeNames = {
-  readonly returnTypeName: string | undefined;
-  readonly parentTypeName: string | undefined;
   readonly argsSchemaRef: GraphqlArgsSchemaRef | undefined;
-  readonly returnType: GraphqlOutputTypeInfo | undefined;
+  readonly returnType: GraphqlOutputTypeInfo;
 };
 
 function toInspectableClass(cls: GraphqlResolverClass): new (...args: unknown[]) => object;
@@ -82,17 +81,10 @@ function toInspectableClass(cls: GraphqlResolverClass): unknown {
   return cls;
 }
 
-// ts.Type does not expose typeArguments structurally; the TypeReference shape
-// is only known after the array/reference checks performed by the callers.
-function narrowToTypeReference(type: TSType): TSTypeReference;
-function narrowToTypeReference(type: TSType): TSType {
-  return type;
-}
-
-const isQueryData = (method: MethodInfo): boolean =>
+const isQueryData = (method: LinkedMethodInfo): boolean =>
   method.props.some((prop) => Reflect.get(prop, 'kind') === 'queryData');
 
-const getOperationMetadata = (method: MethodInfo): GraphqlOperationMetadata | undefined => {
+const getOperationMetadata = (method: LinkedMethodInfo): GraphqlOperationMetadata | undefined => {
   for (const prop of method.props) {
     const kind = readDirectOperationKind(Reflect.get(prop, 'kind'));
     if (kind) {
@@ -129,601 +121,6 @@ const findClassDeclaration = (
   return found;
 };
 
-const findMethodDeclaration = (
-  classNode: TSClassDeclaration,
-  methodName: string,
-  ts: TS,
-): TSMethodDeclaration | undefined => {
-  for (const member of classNode.members) {
-    if (!ts.isMethodDeclaration(member)) continue;
-    const name = ts.isStringLiteral(member.name) ? member.name.text : member.name.getText();
-    if (name === methodName) return member;
-  }
-  return undefined;
-};
-
-const isNullishTsType = (type: TSType, ts: TS): boolean => {
-  const flags = type.getFlags();
-  return (flags & ts.TypeFlags.Null) !== 0 || (flags & ts.TypeFlags.Undefined) !== 0;
-};
-
-const isNullishTypeInfo = (type: TypeInfo): boolean =>
-  type.kind === 'primitive' && (type.type === 'null' || type.type === 'undefined');
-
-const getTypeArguments = (type: TSType): readonly TSType[] =>
-  narrowToTypeReference(type).typeArguments ?? [];
-
-const toImportSpecifier = (modulePath: string): string => {
-  if (modulePath.startsWith('file:')) return modulePath;
-  if (isAbsolute(modulePath) || modulePath.startsWith('./') || modulePath.startsWith('../')) {
-    return pathToFileURL(modulePath).href;
-  }
-  return modulePath;
-};
-
-/** @throws {Error} */
-const defaultScalarResolver: GqlSchemaResolver = async (modulePath) => {
-  const imported: unknown = await import(toImportSpecifier(modulePath));
-  if (typeof imported !== 'object' || imported === null) {
-    throw new Error(`Module '${modulePath}' did not resolve to an object`);
-  }
-  return { ...imported };
-};
-
-const resolveRelativeModuleSpecifier = (
-  sourceFile: import('typescript').SourceFile,
-  specifier: string,
-): string => {
-  if (!specifier.startsWith('.')) return specifier;
-  const resolved = resolve(dirname(sourceFile.fileName), specifier);
-  return resolved.endsWith('.ts') || resolved.endsWith('.js') ? resolved : `${resolved}.ts`;
-};
-
-const findExportNameInElements = (
-  elements: readonly import('typescript').ImportSpecifier[],
-  localName: string,
-): string | undefined => {
-  for (const elem of elements) {
-    if (elem.name.text !== localName) continue;
-    return elem.propertyName?.text ?? elem.name.text;
-  }
-  return undefined;
-};
-
-const resolveImportedName = (
-  importDecl: import('typescript').ImportDeclaration,
-  localName: string,
-  ts: TS,
-): string | undefined => {
-  const namedBindings = importDecl.importClause?.namedBindings;
-  if (!namedBindings || !ts.isNamedImports(namedBindings)) return undefined;
-  return findExportNameInElements(namedBindings.elements, localName);
-};
-
-const findIdentifierImport = (
-  sourceFile: import('typescript').SourceFile,
-  localName: string,
-  ts: TS,
-): GraphqlScalarRef | undefined => {
-  for (const stmt of sourceFile.statements) {
-    if (!ts.isImportDeclaration(stmt)) continue;
-    if (!ts.isStringLiteral(stmt.moduleSpecifier)) continue;
-    const exportName = resolveImportedName(stmt, localName, ts);
-    if (!exportName) continue;
-    return {
-      modulePath: resolveRelativeModuleSpecifier(sourceFile, stmt.moduleSpecifier.text),
-      exportName,
-    };
-  }
-  return undefined;
-};
-
-const hasExportedLocalVariable = (
-  sourceFile: import('typescript').SourceFile,
-  identifierName: string,
-  ts: TS,
-): boolean => {
-  for (const stmt of sourceFile.statements) {
-    if (!ts.isVariableStatement(stmt)) continue;
-    const isExported = stmt.modifiers?.some(
-      (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-    );
-    if (!isExported) continue;
-    if (
-      stmt.declarationList.declarations.some(
-        (decl) => ts.isIdentifier(decl.name) && decl.name.text === identifierName,
-      )
-    ) {
-      return true;
-    }
-  }
-  return false;
-};
-
-const getEntityNameText = (name: import('typescript').EntityName, ts: TS): string | undefined => {
-  if (ts.isIdentifier(name)) return name.text;
-  return undefined;
-};
-
-const getTypeReferenceName = (typeNode: TSTypeNode | undefined, ts: TS): string | undefined => {
-  if (!typeNode || !ts.isTypeReferenceNode(typeNode)) return undefined;
-  return ts.isIdentifier(typeNode.typeName) ? typeNode.typeName.text : undefined;
-};
-
-const resolveScalarIdentifier = (
-  sourceFile: import('typescript').SourceFile,
-  localName: string,
-  ts: TS,
-): GraphqlScalarRef | undefined => {
-  const imported = findIdentifierImport(sourceFile, localName, ts);
-  if (imported) return imported;
-  if (hasExportedLocalVariable(sourceFile, localName, ts)) {
-    return { modulePath: sourceFile.fileName, exportName: localName };
-  }
-  return undefined;
-};
-
-const resolveGqlOutputScalarRef = (
-  typeNode: TSTypeNode | undefined,
-  sourceFile: import('typescript').SourceFile,
-  checker: TSTypeChecker,
-  ts: TS,
-): GraphqlScalarRef | undefined => {
-  const typeName = getTypeReferenceName(typeNode, ts);
-  if (typeName === 'GqlOutput') return resolveDirectGqlOutputScalarRef(typeNode, sourceFile, ts);
-
-  const alias = getTypeAliasDeclaration(typeNode, checker, ts);
-  return alias
-    ? resolveGqlOutputScalarRef(alias.type, alias.getSourceFile(), checker, ts)
-    : undefined;
-};
-
-const resolveDirectGqlOutputScalarRef = (
-  typeNode: TSTypeNode | undefined,
-  sourceFile: import('typescript').SourceFile,
-  ts: TS,
-): GraphqlScalarRef | undefined => {
-  if (!typeNode || !ts.isTypeReferenceNode(typeNode)) return undefined;
-  const scalarTypeArg = typeNode.typeArguments?.[0];
-  if (!scalarTypeArg || !ts.isTypeQueryNode(scalarTypeArg)) return undefined;
-  const scalarName = getEntityNameText(scalarTypeArg.exprName, ts);
-  return scalarName ? resolveScalarIdentifier(sourceFile, scalarName, ts) : undefined;
-};
-
-/** @throws {Error} */
-const resolveGraphqlScalarTypeInfo = async (
-  ref: GraphqlScalarRef,
-  options: GenerateSdlOptions,
-): Promise<GraphqlOutputTypeInfo> => {
-  const resolver = options.scalarResolver ?? options.schemaResolver ?? defaultScalarResolver;
-  const mod = await resolver(ref.modulePath);
-  const scalar = parseGqlScalar(mod[ref.exportName]);
-  if (!scalar) {
-    throw new Error(`Export '${ref.exportName}' is not a gqlScalar: ${ref.modulePath}`);
-  }
-  return { kind: 'graphqlScalar', name: scalar.name, ref, scalar };
-};
-
-const getTypeAliasDeclaration = (
-  typeNode: TSTypeNode | undefined,
-  checker: TSTypeChecker,
-  ts: TS,
-): TSTypeAliasDeclaration | undefined => {
-  if (!typeNode || !ts.isTypeReferenceNode(typeNode)) return undefined;
-  const symbol = resolveTypeReferenceSymbol(typeNode, checker, ts);
-  return toTypeAliasDeclaration(symbol?.declarations?.[0], ts);
-};
-
-const resolveTypeReferenceSymbol = (
-  typeNode: import('typescript').TypeReferenceNode,
-  checker: TSTypeChecker,
-  ts: TS,
-): import('typescript').Symbol | undefined => {
-  const symbol = checker.getSymbolAtLocation(typeNode.typeName);
-  if (!symbol) return undefined;
-  return (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
-};
-
-const toTypeAliasDeclaration = (
-  declaration: import('typescript').Declaration | undefined,
-  ts: TS,
-): TSTypeAliasDeclaration | undefined =>
-  declaration && ts.isTypeAliasDeclaration(declaration) ? declaration : undefined;
-
-const getPropertyTypeNodeMap = (
-  typeNode: TSTypeNode | undefined,
-  checker: TSTypeChecker,
-  ts: TS,
-): Map<string, TSTypeNode> => {
-  const result = new Map<string, TSTypeNode>();
-  const collect = (members: readonly TSTypeElement[]): void => {
-    for (const member of members) {
-      if (!ts.isPropertySignature(member)) continue;
-      if (!member.type) continue;
-      if (!ts.isIdentifier(member.name)) continue;
-      result.set(member.name.text, member.type);
-    }
-  };
-
-  if (!typeNode) return result;
-  if (ts.isTypeLiteralNode(typeNode)) {
-    collect(typeNode.members);
-    return result;
-  }
-
-  const alias = getTypeAliasDeclaration(typeNode, checker, ts);
-  if (alias && ts.isTypeLiteralNode(alias.type)) {
-    collect(alias.type.members);
-  }
-  return result;
-};
-
-const unwrapReadonlyTypeNode = (
-  typeNode: TSTypeNode | undefined,
-  ts: TS,
-): TSTypeNode | undefined =>
-  typeNode && ts.isTypeOperatorNode(typeNode) ? typeNode.type : typeNode;
-
-const getArrayElementTypeNode = (
-  typeNode: TSTypeNode | undefined,
-  ts: TS,
-): TSTypeNode | undefined => {
-  const unwrapped = unwrapReadonlyTypeNode(typeNode, ts);
-  if (!unwrapped) return undefined;
-  if (ts.isArrayTypeNode(unwrapped)) return unwrapped.elementType;
-  if (!ts.isTypeReferenceNode(unwrapped)) return undefined;
-  const name = getTypeReferenceName(unwrapped, ts);
-  return name === 'ReadonlyArray' || name === 'Array' ? unwrapped.typeArguments?.[0] : undefined;
-};
-
-const getPromiseInnerTypeNode = (
-  typeNode: TSTypeNode | undefined,
-  ts: TS,
-): TSTypeNode | undefined => {
-  if (!typeNode || !ts.isTypeReferenceNode(typeNode)) return undefined;
-  if (!ts.isIdentifier(typeNode.typeName) || typeNode.typeName.text !== 'Promise') return undefined;
-  return typeNode.typeArguments?.[0];
-};
-
-const getUnionTypeNode = (
-  typeNode: TSTypeNode | undefined,
-  checker: TSTypeChecker,
-  ts: TS,
-): import('typescript').UnionTypeNode | undefined => {
-  const unwrapped = unwrapReadonlyTypeNode(typeNode, ts);
-  if (!unwrapped) return undefined;
-  if (ts.isUnionTypeNode(unwrapped)) return unwrapped;
-  const alias = getTypeAliasDeclaration(unwrapped, checker, ts);
-  return alias && ts.isUnionTypeNode(alias.type) ? alias.type : undefined;
-};
-
-const isNullishTypeNode = (typeNode: TSTypeNode, ts: TS): boolean =>
-  typeNode.kind === ts.SyntaxKind.UndefinedKeyword ||
-  (ts.isLiteralTypeNode(typeNode) && typeNode.literal.kind === ts.SyntaxKind.NullKeyword);
-
-const getTypeNodeName = (
-  typeNode: TSTypeNode | undefined,
-  type: TSType,
-  checker: TSTypeChecker,
-  ts: TS,
-): string | undefined => {
-  if (typeNode && ts.isTypeReferenceNode(typeNode) && ts.isIdentifier(typeNode.typeName)) {
-    return typeNode.typeName.text;
-  }
-  return getOwnTypeName(type) ?? checker.typeToString(type);
-};
-
-const hasSameObjectProperties = (
-  typeInfo: TypeInfo,
-  propertyTypeNodes: ReadonlyMap<string, TSTypeNode>,
-): boolean => {
-  if (typeInfo.kind !== 'object') return false;
-  const typeInfoNames = new Set(typeInfo.properties.map((prop) => prop.name));
-  if (typeInfoNames.size !== propertyTypeNodes.size) return false;
-  return [...propertyTypeNodes.keys()].every((name) => typeInfoNames.has(name));
-};
-
-const findUnionMemberBaseType = (
-  candidates: readonly TypeInfo[],
-  memberNode: TSTypeNode | undefined,
-  fallbackIndex: number,
-  checker: TSTypeChecker,
-  ts: TS,
-): TypeInfo => {
-  const propertyTypeNodes = getPropertyTypeNodeMap(memberNode, checker, ts);
-  const matched = candidates.find((candidate) =>
-    hasSameObjectProperties(candidate, propertyTypeNodes),
-  );
-  return matched ?? candidates[fallbackIndex] ?? { kind: 'unknown' };
-};
-
-const findUnionMemberTypeNode = (
-  nodes: readonly TSTypeNode[],
-  memberBase: TypeInfo,
-  fallbackIndex: number,
-  checker: TSTypeChecker,
-  ts: TS,
-): TSTypeNode | undefined => {
-  if (isNullishTypeInfo(memberBase)) {
-    return nodes.find((node) => isNullishTypeNode(node, ts)) ?? nodes[fallbackIndex];
-  }
-  if (memberBase.kind === 'object') {
-    return (
-      nodes.find((node) =>
-        hasSameObjectProperties(memberBase, getPropertyTypeNodeMap(node, checker, ts)),
-      ) ?? nodes[fallbackIndex]
-    );
-  }
-  return nodes[fallbackIndex];
-};
-
-// Checks the target symbol instead of the rendered type text so aliased
-// promises (type AliasedPromise = Promise<T>) unwrap too.
-const unwrapPromiseType = (type: TSType, _checker: TSTypeChecker): TSType => {
-  if (type.getSymbol()?.getName() !== 'Promise') return type;
-  return getTypeArguments(type)[0] ?? type;
-};
-
-const getNamedTypeFromUnion = (
-  members: readonly TSType[],
-  checker: TSTypeChecker,
-  ts: TS,
-): string | undefined => {
-  for (const member of members) {
-    if (isNullishTsType(member, ts)) continue;
-    const name = getNamedTypeFromTsType(member, checker, ts);
-    if (name) return name;
-  }
-  return undefined;
-};
-
-const getOwnTypeName = (type: TSType): string | undefined => {
-  const aliasName = type.aliasSymbol?.getName();
-  if (aliasName) return aliasName;
-
-  const symbolName = type.getSymbol()?.getName();
-  return symbolName && symbolName !== '__type' ? symbolName : undefined;
-};
-
-const getNamedTypeFromTsType = (
-  type: TSType,
-  checker: TSTypeChecker,
-  ts: TS,
-): string | undefined => {
-  const unwrapped = unwrapPromiseType(type, checker);
-
-  if (unwrapped.isUnion()) {
-    const fromMembers = getNamedTypeFromUnion(unwrapped.types, checker, ts);
-    if (fromMembers) return fromMembers;
-  }
-
-  if (checker.isArrayType(unwrapped)) {
-    const itemType = getTypeArguments(unwrapped)[0];
-    return itemType ? getNamedTypeFromTsType(itemType, checker, ts) : undefined;
-  }
-
-  return getOwnTypeName(unwrapped);
-};
-
-type EnrichTypeContext = {
-  readonly sourceFile: import('typescript').SourceFile;
-  readonly checker: TSTypeChecker;
-  readonly ts: TS;
-  readonly options: GenerateSdlOptions;
-};
-
-/** @throws {Error} */
-const enrichGraphqlTypeInfo = async (
-  base: TypeInfo,
-  tsType: TSType,
-  typeNode: TSTypeNode | undefined,
-  ctx: EnrichTypeContext,
-): Promise<GraphqlOutputTypeInfo> => {
-  const scalarRef = resolveGqlOutputScalarRef(typeNode, ctx.sourceFile, ctx.checker, ctx.ts);
-  if (scalarRef) return resolveGraphqlScalarTypeInfo(scalarRef, ctx.options);
-  if (base.kind === 'promise') return enrichPromiseTypeInfo(base, tsType, typeNode, ctx);
-  if (base.kind === 'array') return enrichArrayTypeInfo(base, tsType, typeNode, ctx);
-  if (base.kind === 'object') return enrichObjectTypeInfo(base, tsType, typeNode, ctx);
-  if (base.kind === 'union') return enrichUnionTypeInfo(base, tsType, typeNode, ctx);
-  return base;
-};
-
-/** @throws {Error} */
-const enrichPromiseTypeInfo = async (
-  base: TypeInfo & { kind: 'promise' },
-  tsType: TSType,
-  typeNode: TSTypeNode | undefined,
-  ctx: EnrichTypeContext,
-): Promise<GraphqlOutputTypeInfo> => ({
-  ...base,
-  inner: await enrichGraphqlTypeInfo(
-    base.inner,
-    unwrapPromiseType(tsType, ctx.checker),
-    getPromiseInnerTypeNode(typeNode, ctx.ts),
-    ctx,
-  ),
-});
-
-/** @throws {Error} */
-const enrichArrayTypeInfo = async (
-  base: TypeInfo & { kind: 'array' },
-  tsType: TSType,
-  typeNode: TSTypeNode | undefined,
-  ctx: EnrichTypeContext,
-): Promise<GraphqlOutputTypeInfo> => ({
-  ...base,
-  items: await enrichGraphqlTypeInfo(
-    base.items,
-    getTypeArguments(tsType)[0] ?? tsType,
-    getArrayElementTypeNode(typeNode, ctx.ts),
-    ctx,
-  ),
-});
-
-/** @throws {Error} */
-const enrichObjectProperty = async (
-  prop: TypedPropertyInfo,
-  propertyTypeNodes: ReadonlyMap<string, TSTypeNode>,
-  tsType: TSType,
-  ctx: EnrichTypeContext,
-): Promise<Omit<TypedPropertyInfo, 'type'> & { readonly type: GraphqlOutputTypeInfo }> => {
-  const propTypeNode = propertyTypeNodes.get(prop.name);
-  const propTsType = propTypeNode ? ctx.checker.getTypeFromTypeNode(propTypeNode) : tsType;
-  return {
-    ...prop,
-    type: await enrichGraphqlTypeInfo(prop.type, propTsType, propTypeNode, ctx),
-  };
-};
-
-/** @throws {Error} */
-const enrichObjectTypeInfo = async (
-  base: TypeInfo & { kind: 'object' },
-  tsType: TSType,
-  typeNode: TSTypeNode | undefined,
-  ctx: EnrichTypeContext,
-): Promise<GraphqlOutputTypeInfo> => {
-  const propertyTypeNodes = getPropertyTypeNodeMap(typeNode, ctx.checker, ctx.ts);
-  const properties = await Promise.all(
-    base.properties.map((prop) => enrichObjectProperty(prop, propertyTypeNodes, tsType, ctx)),
-  );
-  return { ...base, properties };
-};
-
-const isNamedObjectUnion = (
-  unionTypeNode: import('typescript').UnionTypeNode | undefined,
-  nonNullishBaseTypes: readonly TypeInfo[],
-  nonNullishTypeNodes: readonly TSTypeNode[] | undefined,
-): boolean =>
-  unionTypeNode !== undefined &&
-  nonNullishBaseTypes.length > 1 &&
-  nonNullishTypeNodes !== undefined &&
-  nonNullishBaseTypes.every((member) => member.kind === 'object');
-
-/** @throws {Error} */
-const enrichNamedUnionMember = async (
-  unionName: string,
-  memberNode: TSTypeNode,
-  index: number,
-  nonNullishBaseTypes: readonly TypeInfo[],
-  ctx: EnrichTypeContext,
-): Promise<{ readonly name: string; readonly type: GraphqlOutputTypeInfo }> => {
-  const memberType = ctx.checker.getTypeFromTypeNode(memberNode);
-  const memberName = getTypeNodeName(memberNode, memberType, ctx.checker, ctx.ts);
-  if (!memberName) {
-    throw new Error(`GraphQL named union ${unionName} member requires a type name`);
-  }
-  const memberBase = findUnionMemberBaseType(
-    nonNullishBaseTypes,
-    memberNode,
-    index,
-    ctx.checker,
-    ctx.ts,
-  );
-  return {
-    name: memberName,
-    type: await enrichGraphqlTypeInfo(memberBase, memberType, memberNode, ctx),
-  };
-};
-
-/** @throws {Error} */
-const tryEnrichNamedUnionTypeInfo = async (
-  base: TypeInfo & { kind: 'union' },
-  tsType: TSType,
-  typeNode: TSTypeNode | undefined,
-  unionTypeNode: import('typescript').UnionTypeNode | undefined,
-  ctx: EnrichTypeContext,
-): Promise<GraphqlOutputTypeInfo | undefined> => {
-  const nullable = base.types.some(isNullishTypeInfo);
-  const nonNullishBaseTypes = base.types.filter((t) => !isNullishTypeInfo(t));
-  const nonNullishTypeNodes = unionTypeNode?.types.filter(
-    (node) => !isNullishTypeNode(node, ctx.ts),
-  );
-  if (!isNamedObjectUnion(unionTypeNode, nonNullishBaseTypes, nonNullishTypeNodes)) {
-    return undefined;
-  }
-  const unionName = getTypeNodeName(typeNode, tsType, ctx.checker, ctx.ts);
-  if (!unionName || !nonNullishTypeNodes) return undefined;
-  const members = await Promise.all(
-    nonNullishTypeNodes.map((memberNode, index) =>
-      enrichNamedUnionMember(unionName, memberNode, index, nonNullishBaseTypes, ctx),
-    ),
-  );
-  return { kind: 'graphqlNamedUnion', name: unionName, nullable, members };
-};
-
-/** @throws {Error} */
-const enrichFallbackUnionTypeInfo = async (
-  base: TypeInfo & { kind: 'union' },
-  tsType: TSType,
-  unionTypeNode: import('typescript').UnionTypeNode,
-  ctx: EnrichTypeContext,
-): Promise<GraphqlOutputTypeInfo> => {
-  const enrichedTypes = await Promise.all(
-    base.types.map((memberBase, index) => {
-      const memberNode = findUnionMemberTypeNode(
-        unionTypeNode.types,
-        memberBase,
-        index,
-        ctx.checker,
-        ctx.ts,
-      );
-      const memberType = memberNode ? ctx.checker.getTypeFromTypeNode(memberNode) : tsType;
-      return enrichGraphqlTypeInfo(memberBase, memberType, memberNode, ctx);
-    }),
-  );
-  return { ...base, types: enrichedTypes };
-};
-
-/** @throws {Error} */
-const enrichUnionTypeInfo = async (
-  base: TypeInfo & { kind: 'union' },
-  tsType: TSType,
-  typeNode: TSTypeNode | undefined,
-  ctx: EnrichTypeContext,
-): Promise<GraphqlOutputTypeInfo> => {
-  const unionTypeNode = getUnionTypeNode(typeNode, ctx.checker, ctx.ts);
-  const namedUnion = await tryEnrichNamedUnionTypeInfo(base, tsType, typeNode, unionTypeNode, ctx);
-  if (namedUnion) return namedUnion;
-  return unionTypeNode ? enrichFallbackUnionTypeInfo(base, tsType, unionTypeNode, ctx) : base;
-};
-
-/** @throws {Error} */
-const getMethodTypeNames = async (
-  classNode: TSClassDeclaration,
-  methodName: string,
-  checker: TSTypeChecker,
-  ts: TS,
-  baseReturnType: TypeInfo,
-  options: GenerateSdlOptions,
-): Promise<MethodTypeNames> => {
-  const methodNode = findMethodDeclaration(classNode, methodName, ts);
-  const signature = methodNode ? checker.getSignatureFromDeclaration(methodNode) : undefined;
-  if (!methodNode || !signature) {
-    return {
-      returnTypeName: undefined,
-      parentTypeName: undefined,
-      argsSchemaRef: undefined,
-      returnType: undefined,
-    };
-  }
-
-  const tsReturnType = signature.getReturnType();
-  const returnTypeName = getNamedTypeFromTsType(tsReturnType, checker, ts);
-  const firstParam = signature.getParameters()[0];
-  const parentTypeName = firstParam
-    ? getNamedTypeFromTsType(checker.getTypeOfSymbol(firstParam), checker, ts)
-    : undefined;
-  const argsSchemaRef = extractGraphqlArgsRef(methodNode, classNode.getSourceFile(), ts);
-  const returnType = await enrichGraphqlTypeInfo(baseReturnType, tsReturnType, methodNode.type, {
-    sourceFile: classNode.getSourceFile(),
-    checker,
-    ts,
-    options,
-  });
-
-  return { returnTypeName, parentTypeName, argsSchemaRef, returnType };
-};
-
 type ResolverClassNode = {
   readonly classNode: TSClassDeclaration;
   readonly checker: TSTypeChecker;
@@ -734,6 +131,38 @@ type ResolverProgram = {
   readonly program: import('typescript').Program;
   readonly checker: TSTypeChecker;
   readonly ts: TS;
+};
+
+const annotationContext = (
+  program: ResolverProgram,
+  options: GenerateSdlOptions,
+): OutputAnnotationContext => ({
+  ...program,
+  scalarResolver: options.scalarResolver ?? options.schemaResolver,
+});
+
+// The method is read where metadata found its signature, which for an inherited method is the
+// base class. Its annotation is used only when metadata confirmed that it states the return type.
+/** @throws {Error} */
+const getMethodTypeNames = async (
+  method: LinkedMethodInfo & { readonly name: string },
+  program: ResolverProgram,
+  options: GenerateSdlOptions,
+): Promise<MethodTypeNames> => {
+  const ctx = annotationContext(program, options);
+  const declaration = findGraphqlDeclaration(method.declaration, method.name, ctx);
+  const methodNode =
+    declaration && program.ts.isMethodDeclaration(declaration) ? declaration : undefined;
+  return {
+    argsSchemaRef: methodNode
+      ? extractGraphqlArgsRef(methodNode, methodNode.getSourceFile(), program.ts)
+      : undefined,
+    returnType: await readGraphqlOutputType(
+      method.returnType,
+      method.returnAnnotated ? methodNode?.type : undefined,
+      ctx,
+    ),
+  };
 };
 
 // One generation reads every resolver through one Program: model types are compared by identity,
@@ -749,7 +178,7 @@ const loadResolverProgram = async (options: GenerateSdlOptions): Promise<Resolve
 
 const findResolverClassNode = (
   resolver: GraphqlResolverClass,
-  metadata: ClassMetadata,
+  metadata: LinkedClassMetadata,
   { checker, program, ts }: ResolverProgram,
 ): ResolverClassNode | undefined => {
   if (!metadata.pos) return undefined;
@@ -762,27 +191,16 @@ const findResolverClassNode = (
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
 const getResolverTypeNames = async (
-  resolver: GraphqlResolverClass,
-  metadata: ClassMetadata,
+  metadata: LinkedClassMetadata,
   program: ResolverProgram,
   options: GenerateSdlOptions,
 ): Promise<Map<string, MethodTypeNames>> => {
-  const found = findResolverClassNode(resolver, metadata, program);
-  if (!found) return new Map();
-
   const result = new Map<string, MethodTypeNames>();
   for (const method of metadata.methods) {
     if (typeof method.name !== 'string') continue;
     result.set(
       method.name,
-      await getMethodTypeNames(
-        found.classNode,
-        method.name,
-        found.checker,
-        found.ts,
-        method.returnType,
-        options,
-      ),
+      await getMethodTypeNames({ ...method, name: method.name }, program, options),
     );
   }
   return result;
@@ -790,26 +208,6 @@ const getResolverTypeNames = async (
 
 const fallbackTypeName = (fieldName: string): string =>
   `${fieldName.slice(0, 1).toUpperCase()}${fieldName.slice(1)}Payload`;
-
-/**
- * @throws {Error} from graphql-sdl-generator.lib.ts:addRootField
- */
-const addRootField = (
-  fields: Map<string, string>,
-  fieldName: string,
-  type: GraphqlOutputTypeInfo,
-  typeNameHint: string | undefined,
-  argsRendered: string,
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): void => {
-  const ref = convertTypeInfoToGraphqlRef(type, ctx, typeNameHint ?? fallbackTypeName(fieldName));
-  const rendered = `${argsRendered}: ${renderType(ref)}`;
-  const existing = fields.get(fieldName);
-  if (existing && existing !== rendered) {
-    throw new Error(`Duplicate GraphQL root field with incompatible type: ${fieldName}`);
-  }
-  fields.set(fieldName, rendered);
-};
 
 /** @throws {Error} */
 const addRuntimeBinding = (
@@ -844,52 +242,32 @@ const buildSdl = (roots: RootFields, definitions: readonly string[]): string => 
   return parts.length > 0 ? `${parts.join('\n\n')}\n` : '';
 };
 
-const buildRuntimeEnumFields = (
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): RuntimeEnumFields => {
-  const enumFields: RuntimeEnumFields = {};
-  for (const [typeName, fields] of ctx.enumFields.entries()) {
-    enumFields[typeName] = Object.fromEntries(fields.entries());
-  }
-  return enumFields;
+// The SDL is what the server builds its schema from, and the server rejects every request when
+// that schema is not valid. Building it here turns whatever the generator let through, such as a
+// field name GraphQL reserves or a schema without a Query root, into a build error.
+/** @throws {Error} */
+const assertValidSdl = (schemaSdl: string): void => {
+  const schema = schemaSdl === '' ? new GraphQLSchema({}) : buildSchema(schemaSdl);
+  const errors = validateSchema(schema);
+  if (errors.length === 0) return;
+  const messages = errors.map((error) => error.message).join('\n');
+  throw new Error(`Generated GraphQL schema is not valid:\n${messages}`);
 };
 
-const buildRuntimeScalarRefs = (
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): NonNullable<GeneratedGraphqlRuntime['scalarRefs']> => {
-  const scalarRefs: NonNullable<GeneratedGraphqlRuntime['scalarRefs']> = {};
-  for (const [typeName, definition] of ctx.scalars.entries()) {
-    scalarRefs[typeName] = definition.ref;
-  }
-  return scalarRefs;
-};
-
-const buildRuntimeScalars = (
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): NonNullable<GeneratedGraphqlRuntime['scalars']> => {
-  const scalars: NonNullable<GeneratedGraphqlRuntime['scalars']> = {};
-  for (const [typeName, definition] of ctx.scalars.entries()) {
-    scalars[typeName] = definition.scalar;
-  }
-  return scalars;
-};
-
-const buildRuntimeUnions = (
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): RuntimeUnionFields => {
-  const unions: RuntimeUnionFields = {};
-  for (const [typeName, fields] of ctx.unionFields.entries()) {
-    unions[typeName] = Object.fromEntries(
-      [...fields.entries()].map(([memberName, memberFields]) => [memberName, [...memberFields]]),
-    );
-  }
-  return unions;
+type FieldMethod = {
+  readonly resolverName: string;
+  readonly methodName: string;
+  readonly fieldName: string;
+  readonly returnType: GraphqlOutputTypeInfo;
+  readonly parent: TypeName;
 };
 
 type AnalysisState = {
   readonly typeCtx: ReturnType<typeof createGraphqlTypeContext>;
   readonly roots: RootFields;
   readonly bindings: RuntimeBindings;
+  /** @ResolveField methods, attached once the types that output fields publish are known. */
+  readonly fieldMethods: FieldMethod[];
 };
 
 /**
@@ -902,13 +280,24 @@ const registerRootMethod = (
   fieldName: string,
   returnType: GraphqlOutputTypeInfo,
   kind: 'query' | 'mutation',
-  names: MethodTypeNames | undefined,
   argsRendered: string,
 ): void => {
   const fields = kind === 'query' ? state.roots.query : state.roots.mutation;
   const rootTypeName = kind === 'query' ? 'Query' : 'Mutation';
-  addRootField(fields, fieldName, returnType, names?.returnTypeName, argsRendered, state.typeCtx);
-  addEnumFieldMappingForType(state.typeCtx, rootTypeName, fieldName, returnType);
+  const ref = convertTypeInfoToGraphqlRef(
+    returnType,
+    state.typeCtx,
+    declaredEnumName(returnType) ??
+      (declaredObjectName(returnType) ? undefined : fallbackTypeName(fieldName)),
+    `${rootTypeName}.${fieldName}`,
+  );
+  const rendered = `${argsRendered}: ${renderType(ref)}`;
+  const existing = fields.get(fieldName);
+  if (existing && existing !== rendered) {
+    throw new Error(`Duplicate GraphQL root field with incompatible type: ${fieldName}`);
+  }
+  fields.set(fieldName, rendered);
+  recordGraphqlEnumField(state.typeCtx, rootTypeName, fieldName, ref);
   addRuntimeBinding(state.bindings, rootTypeName, fieldName, resolverName, methodName);
 };
 
@@ -921,13 +310,51 @@ const registerFieldMethod = (
   methodName: string,
   fieldName: string,
   returnType: GraphqlOutputTypeInfo,
-  names: MethodTypeNames | undefined,
+  parentType: LinkedTypeInfo | undefined,
 ): void => {
-  if (!names?.parentTypeName) {
-    throw new Error(`@ResolveField() ${resolverName}.${methodName} requires named parent type`);
+  const parent = parentType ? declaredObjectName(parentType) : undefined;
+  if (!parent) {
+    const requirement =
+      parentType && isUnionType(parentType)
+        ? 'requires an object type as its parent, not a union'
+        : 'requires named parent type';
+    throw new Error(`@ResolveField() ${resolverName}.${methodName} ${requirement}`);
   }
-  addGraphqlField(state.typeCtx, names.parentTypeName, fieldName, returnType, names.returnTypeName);
-  addRuntimeBinding(state.bindings, names.parentTypeName, fieldName, resolverName, methodName);
+  state.fieldMethods.push({ resolverName, methodName, fieldName, returnType, parent });
+};
+
+/** @throws {Error} */
+const attachFieldMethod = (state: AnalysisState, method: FieldMethod): boolean => {
+  const { resolverName, methodName, fieldName, returnType, parent } = method;
+  const parentTypeName = addGraphqlResolverField(
+    state.typeCtx,
+    parent,
+    fieldName,
+    returnType,
+    declaredEnumName(returnType),
+  );
+  if (parentTypeName === undefined) return false;
+  addRuntimeBinding(state.bindings, parentTypeName, fieldName, resolverName, methodName);
+  return true;
+};
+
+// A @ResolveField adds a field to a type that an output field publishes. The type one field
+// method returns may be the parent of another, so methods are attached until none is left that
+// has its parent. A parent that never appears would be a type no query can reach.
+/** @throws {Error} */
+const attachFieldMethods = (state: AnalysisState): void => {
+  let pending: readonly FieldMethod[] = state.fieldMethods;
+  for (;;) {
+    const waiting = pending.filter((method) => !attachFieldMethod(state, method));
+    if (waiting.length === 0) return;
+    const [orphan] = waiting;
+    if (orphan && waiting.length === pending.length) {
+      throw new Error(
+        `@ResolveField() ${orphan.resolverName}.${orphan.methodName}: its parent ${orphan.parent.text} is the GraphQL type ${nameGraphqlType(orphan.parent)}, which no query, mutation or field returns. Use the type an output field returns as the parent.`,
+      );
+    }
+    pending = waiting;
+  }
 };
 
 /**
@@ -940,7 +367,7 @@ const registerResolverMethod = (
   fieldName: string,
   returnType: GraphqlOutputTypeInfo,
   kind: OperationKind,
-  names: MethodTypeNames | undefined,
+  parentType: LinkedTypeInfo | undefined,
   argsRendered: string,
 ): void => {
   if (kind === 'resolveField') {
@@ -949,19 +376,10 @@ const registerResolverMethod = (
         `args() on @ResolveField() is not supported yet: ${resolverName}.${methodName}`,
       );
     }
-    registerFieldMethod(state, resolverName, methodName, fieldName, returnType, names);
+    registerFieldMethod(state, resolverName, methodName, fieldName, returnType, parentType);
     return;
   }
-  registerRootMethod(
-    state,
-    resolverName,
-    methodName,
-    fieldName,
-    returnType,
-    kind,
-    names,
-    argsRendered,
-  );
+  registerRootMethod(state, resolverName, methodName, fieldName, returnType, kind, argsRendered);
 };
 
 /** @throws {Error} */
@@ -980,17 +398,10 @@ const renderMethodArgs = async (
   return renderGraphqlArgs(args);
 };
 
-const buildInspectOptions = (
-  options: GenerateSdlOptions,
-): Parameters<typeof getTypeMetadata>[1] => ({
-  ...(options.tsconfig ? { tsconfig: options.tsconfig } : {}),
-  expandStrategy: 'always',
-});
-
 /**
  * @throws {Error} from graphql-sdl-generator.lib.ts:getDirectOperationMetadata
  */
-const getDirectOperationMetadata = (method: MethodInfo, resolverName: string) => {
+const getDirectOperationMetadata = (method: LinkedMethodInfo, resolverName: string) => {
   const hasModelOperation = method.props.some((prop) => {
     const kind: unknown = Reflect.get(prop, 'kind');
     return kind === 'relation' || kind === 'resolveMultiField';
@@ -1014,7 +425,7 @@ const getDirectOperationMetadata = (method: MethodInfo, resolverName: string) =>
  * @throws {Error} from graphql-sdl-generator.lib.ts:registerResolverMethod
  */
 const registerAnalyzedMethod = async (
-  method: MethodInfo,
+  method: LinkedMethodInfo,
   resolverName: string,
   state: AnalysisState,
   methodTypeNames: ReadonlyMap<string, MethodTypeNames>,
@@ -1024,38 +435,45 @@ const registerAnalyzedMethod = async (
   const operation = getDirectOperationMetadata(method, resolverName);
   if (!operation) return;
   const names = methodTypeNames.get(method.name);
+  if (!names) return;
   const argsRendered = await renderMethodArgs(names, resolverName, method.name, options);
   registerResolverMethod(
     state,
     resolverName,
     method.name,
     operation.fieldName ?? method.name,
-    names?.returnType ?? method.returnType,
+    names.returnType,
     operation.kind,
-    names,
+    method.params[0]?.type,
     argsRendered,
   );
 };
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
+const inspectResolver = async (
+  resolver: GraphqlResolverClass,
+  options: GenerateSdlOptions,
+): Promise<LinkedClassMetadata> => {
+  const result = await getLinkedTypeMetadata(
+    toInspectableClass(resolver),
+    options.tsconfig ? { tsconfig: options.tsconfig } : {},
+  );
+  if (result.isErr()) {
+    throw new Error(`Failed to inspect GraphQL resolver ${resolver.name}: ${result.error.message}`);
+  }
+  return result.value;
+};
+
+/** @throws {Error | UnsupportedTypeScriptVersionError} */
 const analyzeResolver = async (
   resolver: GraphqlResolverClass,
+  metadata: LinkedClassMetadata,
   state: AnalysisState,
   program: ResolverProgram,
   options: GenerateSdlOptions,
   dataOnly: boolean,
 ): Promise<void> => {
-  const metadataResult = await getTypeMetadata(
-    toInspectableClass(resolver),
-    buildInspectOptions(options),
-  );
-  if (metadataResult.isErr()) {
-    const err = metadataResult.error;
-    throw new Error(`Failed to inspect GraphQL resolver ${resolver.name}: ${err.message}`);
-  }
-
-  const metadata = metadataResult.value;
-  const methodTypeNames = await getResolverTypeNames(resolver, metadata, program, options);
+  const methodTypeNames = await getResolverTypeNames(metadata, program, options);
 
   for (const method of metadata.methods) {
     if (dataOnly && !isQueryData(method)) continue;
@@ -1066,7 +484,6 @@ const analyzeResolver = async (
 type ModelRenderContext = {
   readonly inputs: readonly import('./graphql-model-analysis.lib').ModelResolverInput[];
   readonly analysis: ReturnType<typeof analyzeGraphqlModels>;
-  readonly resolvers: readonly GraphqlResolverClass[];
   readonly program: ResolverProgram;
   readonly options: GenerateSdlOptions;
   readonly state: AnalysisState;
@@ -1076,7 +493,6 @@ type ModelRenderContext = {
  * @throws {Error} from graphql-sdl-generator.lib.ts:assertModelNameAvailable
  */
 const assertModelNameAvailable = (name: string, state: AnalysisState): void => {
-  const { objects, enums, scalars, unions } = state.typeCtx;
   assertName(name);
   const reserved = [
     'Query',
@@ -1084,13 +500,8 @@ const assertModelNameAvailable = (name: string, state: AnalysisState): void => {
     'Subscription',
     ...specifiedScalarTypes.map((type) => type.name),
   ];
-  if (
-    reserved.includes(name) ||
-    objects.has(name) ||
-    enums.has(name) ||
-    scalars.has(name) ||
-    unions.has(name)
-  ) {
+  const owner = state.typeCtx.registry.get(name)?.kind;
+  if (reserved.includes(name) || (owner !== undefined && owner !== 'model')) {
     throw new Error(`Duplicate GraphQL type: ${name}`);
   }
 };
@@ -1104,9 +515,8 @@ const getModelMethodNames = async (
   resolverName: string,
 ): Promise<ReadonlyMap<string, MethodTypeNames>> => {
   const input = context.inputs.find((item) => item.resolver === resolverName);
-  const resolver = context.resolvers.find((item) => item.name === resolverName);
-  if (!input || !resolver) throw new Error(`Missing resolver ${resolverName}`);
-  return getResolverTypeNames(resolver, input.metadata, context.program, context.options);
+  if (!input) throw new Error(`Missing resolver ${resolverName}`);
+  return getResolverTypeNames(input.metadata, context.program, context.options);
 };
 
 /**
@@ -1213,13 +623,10 @@ const inspectModelResolver = async (
   program: ResolverProgram,
   options: GenerateSdlOptions,
 ) => {
-  const result = await getTypeMetadata(toInspectableClass(resolver), buildInspectOptions(options));
-  if (result.isErr()) {
-    throw new Error(`Failed to inspect GraphQL resolver ${resolver.name}: ${result.error.message}`);
-  }
-  const found = findResolverClassNode(resolver, result.value, program);
+  const metadata = await inspectResolver(resolver, options);
+  const found = findResolverClassNode(resolver, metadata, program);
   if (!found) throw new Error(`Cannot inspect GraphQL resolver ${resolver.name}`);
-  return { resolver: resolver.name, metadata: result.value, ...found };
+  return { resolver: resolver.name, metadata, ...found };
 };
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
@@ -1236,28 +643,27 @@ const analyzeResolvers = async (
     typeCtx: createGraphqlTypeContext(new Set(Object.keys(analysis.models))),
     roots: { query: new Map(), mutation: new Map() },
     bindings: {},
+    fieldMethods: [],
   };
-  for (const resolver of resolvers) {
+  for (const [index, resolver] of resolvers.entries()) {
+    const input = inputs[index];
+    if (!input) continue;
     await analyzeResolver(
       resolver,
+      input.metadata,
       state,
       program,
       options,
       analysis.modelResolvers.has(resolver.name),
     );
   }
-  const modelDefinitions = await renderModels({
-    inputs,
-    analysis,
-    resolvers,
-    program,
-    options,
-    state,
-  });
+  attachFieldMethods(state);
+  const modelDefinitions = await renderModels({ inputs, analysis, program, options, state });
   const schemaSdl = buildSdl(state.roots, [
     ...renderGraphqlDefinitions(state.typeCtx),
     ...modelDefinitions,
   ]);
+  assertValidSdl(schemaSdl);
   return {
     schemaSdl,
     runtime: {
@@ -1266,10 +672,7 @@ const analyzeResolvers = async (
       ...(Object.keys(analysis.models).length
         ? { models: analysis.models, modelFields: analysis.fields }
         : {}),
-      enumFields: buildRuntimeEnumFields(state.typeCtx),
-      scalarRefs: buildRuntimeScalarRefs(state.typeCtx),
-      scalars: buildRuntimeScalars(state.typeCtx),
-      unions: buildRuntimeUnions(state.typeCtx),
+      ...buildGraphqlRuntimeTypes(state.typeCtx),
     },
   };
 };

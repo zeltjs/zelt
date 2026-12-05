@@ -1,6 +1,12 @@
 import { match } from 'ts-pattern';
 
-import type { ExpandStrategy, TypedPropertyInfo, TypeInfo } from './inspect.types';
+import type {
+  ExpandStrategy,
+  LiteralTypeInfo,
+  PrimitiveTypeInfo,
+  TypedPropertyInfo,
+  TypeInfo,
+} from './inspect.types';
 
 type TypeScriptModule = typeof import('typescript');
 type TSType = import('typescript').Type;
@@ -8,7 +14,7 @@ type TSTypeChecker = import('typescript').TypeChecker;
 
 const MAX_DEPTH = 10;
 
-const checkFlag = (flags: number, flag: number): boolean => (flags & flag) !== 0;
+export const checkFlag = (flags: number, flag: number): boolean => (flags & flag) !== 0;
 
 const isExported = (
   decl: import('typescript').Declaration | undefined,
@@ -42,8 +48,11 @@ type ExtractContext = {
   readonly expandStrategy: ExpandStrategy;
 };
 
-const extractPrimitive = (flags: number, ts: TypeScriptModule): TypeInfo | undefined =>
-  match<number, TypeInfo | undefined>(flags)
+export const extractPrimitive = (
+  flags: number,
+  ts: TypeScriptModule,
+): PrimitiveTypeInfo | undefined =>
+  match<number, PrimitiveTypeInfo | undefined>(flags)
     .when(
       (f) => checkFlag(f, ts.TypeFlags.String),
       () => ({ kind: 'primitive', type: 'string' }),
@@ -66,8 +75,12 @@ const extractPrimitive = (flags: number, ts: TypeScriptModule): TypeInfo | undef
     )
     .otherwise(() => undefined);
 
-const extractLiteral = (type: TSType, flags: number, ts: TypeScriptModule): TypeInfo | undefined =>
-  match<TSType, TypeInfo | undefined>(type)
+export const extractLiteral = (
+  type: TSType,
+  flags: number,
+  ts: TypeScriptModule,
+): LiteralTypeInfo | undefined =>
+  match<TSType, LiteralTypeInfo | undefined>(type)
     .when(
       (t) => t.isStringLiteral(),
       (t) => ({ kind: 'literal', value: (t as import('typescript').StringLiteralType).value }),
@@ -109,16 +122,26 @@ const extractArray = (
   };
 };
 
+// Reads the symbol instead of the printed type, which names the alias for
+// `type Later<T> = Promise<T>` and so hides the Promise.
+const isPromiseType = (type: TSType): boolean => {
+  const symbol = type.getSymbol();
+  if (symbol?.getName() !== 'Promise') return false;
+  // A global augmentation written in a source file adds a declaration to the built-in Promise,
+  // while a Promise declared only in source files is a different type.
+  return symbol.declarations?.some((d) => d.getSourceFile().isDeclarationFile) ?? false;
+};
+
+export const getPromisedType = (type: TSType): TSType | undefined =>
+  isPromiseType(type) ? (type as import('typescript').TypeReference).typeArguments?.[0] : undefined;
+
 const extractPromise = (
   type: TSType,
   depth: number,
-  checker: TSTypeChecker,
   extractFn: (t: TSType, d: number) => TypeInfo,
 ): TypeInfo | undefined => {
-  const typeStr = checker.typeToString(type);
-  if (!typeStr.startsWith('Promise<')) return undefined;
-  const typeRef = type as import('typescript').TypeReference;
-  const innerType = typeRef.typeArguments?.[0];
+  if (!isPromiseType(type)) return undefined;
+  const innerType = getPromisedType(type);
   return {
     kind: 'promise',
     inner: innerType ? extractFn(innerType, depth + 1) : { kind: 'unknown' },
@@ -171,7 +194,7 @@ const extractTypeImpl = (type: TSType, depth: number, ctx: ExtractContext): Type
     extractLiteral(type, flags, ctx.ts) ??
     extractUnion(type, depth, (t, d) => extractTypeImpl(t, d, ctx)) ??
     extractArray(type, depth, ctx.checker, (t, d) => extractTypeImpl(t, d, ctx)) ??
-    extractPromise(type, depth, ctx.checker, (t, d) => extractTypeImpl(t, d, ctx)) ??
+    extractPromise(type, depth, (t, d) => extractTypeImpl(t, d, ctx)) ??
     extractNamed(type, ctx) ??
     extractObject(type, depth, ctx, (t, d) => extractTypeImpl(t, d, ctx)) ?? { kind: 'unknown' }
   );

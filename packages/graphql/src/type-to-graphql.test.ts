@@ -1,10 +1,11 @@
-import type { TypeInfo } from '@zeltjs/decorator-metadata/inspect';
+import type { TypeInfo, TypeName } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
 
+import type { GraphqlOutputTypeInfo } from './type-to-graphql.lib';
 import {
-  addGraphqlField,
   convertTypeInfoToGraphqlRef,
   createGraphqlTypeContext,
+  renderGraphqlDefinitions,
   typeInfoToGraphqlType,
 } from './type-to-graphql.lib';
 
@@ -119,7 +120,9 @@ describe('typeInfoToGraphqlType', () => {
       ],
     } satisfies TypeInfo;
 
-    expect(() => typeInfoToGraphqlType(typeInfo, 'Mixed')).toThrow(/limited/i);
+    expect(() => typeInfoToGraphqlType(typeInfo, 'Mixed')).toThrow(
+      /Unsupported GraphQL output union at Mixed/,
+    );
   });
 
   it('rejects bare undefined output type', () => {
@@ -188,12 +191,144 @@ describe('typeInfoToGraphqlType internal error paths', () => {
     );
   });
 
-  it('rejects duplicate field with incompatible type', () => {
+  it('rejects two unnamed objects under one name whose fields differ in type', () => {
     const ctx = createGraphqlTypeContext();
-    const stringType = { kind: 'primitive', type: 'string' } satisfies TypeInfo;
-    const numberType = { kind: 'primitive', type: 'number' } satisfies TypeInfo;
+    const named = (type: 'string' | 'number') =>
+      ({
+        kind: 'object',
+        properties: [{ name: 'name', optional: false, type: { kind: 'primitive', type } }],
+      }) satisfies TypeInfo;
 
-    addGraphqlField(ctx, 'User', 'name', stringType);
-    expect(() => addGraphqlField(ctx, 'User', 'name', numberType)).toThrow(/duplicate.*field/i);
+    convertTypeInfoToGraphqlRef(named('string'), ctx, 'User');
+    expect(() => convertTypeInfoToGraphqlRef(named('number'), ctx, 'User')).toThrow(
+      /duplicate.*field/i,
+    );
+  });
+});
+
+const declared = (name: string, identity = name): TypeName => ({
+  name,
+  identity,
+  declaration: `/src/${name}.ts:1:1`,
+  text: name,
+  typeArguments: [],
+});
+
+const text: GraphqlOutputTypeInfo = { kind: 'primitive', type: 'string' };
+
+const object = (
+  name: TypeName,
+  properties: Readonly<Record<string, GraphqlOutputTypeInfo>>,
+): GraphqlOutputTypeInfo => ({
+  kind: 'object',
+  name,
+  properties: Object.entries(properties).map(([key, type]) => ({
+    name: key,
+    type,
+    optional: false,
+  })),
+});
+
+const holder = (properties: Readonly<Record<string, GraphqlOutputTypeInfo>>) =>
+  object(declared('Holder'), properties);
+
+describe('declared types are defined once and referenced by identity', () => {
+  const user = declared('User');
+  // A generic type takes its own name wherever it is nested.
+  const box: TypeName = {
+    ...declared('Box'),
+    text: 'Box<string>',
+    typeArguments: [{ kind: 'primitive', type: 'string', text: 'string' }],
+  };
+
+  it('resolves a reference to the definition met earlier', () => {
+    const result = typeInfoToGraphqlType(
+      holder({ first: object(box, { id: text }), second: { kind: 'reference', name: box } }),
+    );
+    expect(result.definitions).toEqual([
+      'type Holder {\n  first: BoxString!\n  second: BoxString!\n}',
+      'type BoxString {\n  id: String!\n}',
+    ]);
+  });
+
+  it('closes a recursive type through a reference to itself', () => {
+    const category = declared('Category');
+    const result = typeInfoToGraphqlType(
+      object(category, {
+        name: text,
+        children: { kind: 'array', items: { kind: 'reference', name: category } },
+      }),
+    );
+    expect(result.definitions).toEqual([
+      'type Category {\n  name: String!\n  children: [Category!]!\n}',
+    ]);
+  });
+
+  it('does not walk a type again when its identity is already defined', () => {
+    const ctx = createGraphqlTypeContext();
+    convertTypeInfoToGraphqlRef(object(user, { id: text }), ctx);
+    // Walking this second definition would fail on its unknown property type.
+    const again = object(user, { id: { kind: 'unknown' } });
+
+    expect(convertTypeInfoToGraphqlRef(again, ctx).type).toBe('User');
+    expect(renderGraphqlDefinitions(ctx)).toEqual(['type User {\n  id: String!\n}']);
+  });
+
+  it('rejects one identity that is defined with two sets of properties', () => {
+    const ctx = createGraphqlTypeContext();
+    convertTypeInfoToGraphqlRef(object(user, { id: text, name: text }), ctx);
+
+    expect(() => convertTypeInfoToGraphqlRef(object(user, { id: text, title: text }), ctx)).toThrow(
+      'GraphQL type User (/src/User.ts:1:1) is one declaration with two different sets of properties, { id, name } and { id, title }',
+    );
+  });
+
+  it('rejects two identities under one name and reports both declarations', () => {
+    const ctx = createGraphqlTypeContext();
+    convertTypeInfoToGraphqlRef(object(declared('User', 'a'), { id: text }), ctx);
+
+    expect(() =>
+      convertTypeInfoToGraphqlRef(
+        object({ ...declared('User', 'b'), text: 'Other' }, { id: text }),
+        ctx,
+      ),
+    ).toThrow(
+      'GraphQL type name conflict: User names both User (/src/User.ts:1:1) and Other (/src/User.ts:1:1)',
+    );
+  });
+
+  it('shows both identities when the two types are written alike', () => {
+    const ctx = createGraphqlTypeContext();
+    convertTypeInfoToGraphqlRef(object(declared('User', 'a'), { id: text }), ctx);
+
+    expect(() =>
+      convertTypeInfoToGraphqlRef(object(declared('User', 'b'), { id: text }), ctx),
+    ).toThrow(
+      'GraphQL type name conflict: User names two different types that are both written User (/src/User.ts:1:1). One resolves to a and the other to b.',
+    );
+  });
+
+  it('resolves a reference to a type that is defined under a scalar', () => {
+    const scalar: GraphqlOutputTypeInfo = {
+      kind: 'graphqlScalar',
+      name: 'Cents',
+      ref: { modulePath: '/src/cents.ts', exportName: 'Cents' },
+      scalar: { kind: 'zelt.graphql.scalar', name: 'Cents', codec: { serialize: () => 0 } },
+      replaces: object(box, { id: text }),
+    };
+    const result = typeInfoToGraphqlType(
+      holder({ price: scalar, owner: { kind: 'reference', name: box } }),
+    );
+    expect(result.definitions).toEqual([
+      'scalar Cents',
+      'type Holder {\n  price: Cents!\n  owner: BoxString!\n}',
+      'type BoxString {\n  id: String!\n}',
+    ]);
+  });
+
+  it('rejects a reference whose definition was never met', () => {
+    expect(() => typeInfoToGraphqlType({ kind: 'reference', name: user })).toThrow(
+      'GraphQL type User (/src/User.ts:1:1) at the output type is referenced but not defined',
+    );
   });
 });
