@@ -1057,3 +1057,7 @@ export class StatusResolver {
 ```
 
 戻り値の型から出力型を生成します。ネストしたオブジェクト・配列・nullable・Promise に対応し、`args(schema)` や `@QueryData('公開名')` も使えます。戻り値に `id` があっても model 参照には変換しません。同じ Resolver に model を解決する `@Query()` と併記できます。
+
+code-first の Query や Mutation では、Byethrow の `Result.Result<Account, AccountError>` や `Result.ResultAsync<Account, AccountError>` を戻り値の型に指定できます。`Result.succeed` や `Result.fail` の値をそのまま返すと、GraphQL union が生成されます。クエリでは成功・失敗それぞれの型のインラインフラグメントで、`value` や `error` を取得します。
+
+同期の `Result` を直接指定した場合、SDL の型名は `Result`、`Success`、`Failure` です。同じスキーマに異なる形の同期 Result がある場合は、`type AccountResult = Result.Result<Account, AccountError>` のように、それぞれに型パラメータを持たない別名を付けてください。カスタムスカラーを値に使う場合は、`GqlOutput<typeof AccountScalar>` を `Result` または `ResultAsync` の型引数に指定します。

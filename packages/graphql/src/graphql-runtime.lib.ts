@@ -40,6 +40,8 @@ export type GeneratedGraphqlBinding = GraphqlModelBinding;
 // GeneratedGraphqlRuntime is the runtime manifest consumed by the executor.
 // Code-first generation is one producer. Schema-first generation can produce
 // the same shape from SDL + resolver bindings.
+export type ResultMembers = { readonly Success: string; readonly Failure: string };
+
 export type GeneratedGraphqlRuntime = {
   readonly schemaSdl: string;
   readonly bindings: Record<string, Record<string, GeneratedGraphqlBinding>>;
@@ -51,6 +53,7 @@ export type GeneratedGraphqlRuntime = {
     { readonly modulePath: string; readonly exportName: string }
   >;
   readonly scalars?: Record<string, AnyGqlScalar>;
+  readonly resultUnions?: Readonly<Record<string, ResultMembers>>;
   readonly unions?: Record<string, Record<string, readonly string[]>>;
 };
 
@@ -290,6 +293,44 @@ const addOptionalRuntimeModels = (
   return manifest ? { ...runtime, ...manifest } : undefined;
 };
 
+const parseResultMembers = (
+  value: unknown,
+  names: NonNullable<GeneratedGraphqlRuntime['unions']>[string],
+): ResultMembers | undefined => {
+  const pair = toObject(value);
+  if (!pair) return undefined;
+  const Success = readProperty(pair, 'Success');
+  const Failure = readProperty(pair, 'Failure');
+  if (typeof Success !== 'string' || typeof Failure !== 'string' || Success === Failure)
+    return undefined;
+  if (!readOwnEntry(names, Success) || !readOwnEntry(names, Failure)) return undefined;
+  return { Success, Failure };
+};
+
+const addResultUnions = (
+  runtime: GeneratedGraphqlRuntime,
+  record: object,
+): GeneratedGraphqlRuntime | undefined => {
+  const value = readProperty(record, 'resultUnions');
+  if (value === undefined) return runtime;
+  const unions = toObject(value);
+  if (!unions) return undefined;
+  const entries = new Map<string, ResultMembers>();
+  for (const [name, pair] of Object.entries(unions)) {
+    const names = readOwnEntry(runtime.unions, name);
+    const members = names && parseResultMembers(pair, names);
+    if (!members) return undefined;
+    entries.set(name, members);
+  }
+  return { ...runtime, resultUnions: Object.fromEntries(entries) };
+};
+
+const parseRuntimeUnionFields = (runtime: GeneratedGraphqlRuntime, record: object) => {
+  const withUnions = addOptionalRuntimeUnions(runtime, record);
+  const withResults = withUnions && addResultUnions(withUnions, record);
+  return withResults && addOptionalRuntimeModels(withResults, record);
+};
+
 const parseGeneratedGraphqlRuntime = (value: unknown): GeneratedGraphqlRuntime | undefined => {
   const record = toObject(value);
   if (!record) return undefined;
@@ -301,9 +342,7 @@ const parseGeneratedGraphqlRuntime = (value: unknown): GeneratedGraphqlRuntime |
   if (!withScalarRefs) return undefined;
   const withScalars = addOptionalRuntimeScalars(withScalarRefs, record);
   if (!withScalars) return undefined;
-  const withUnions = addOptionalRuntimeUnions(withScalars, record);
-  if (!withUnions) return undefined;
-  return addOptionalRuntimeModels(withUnions, record);
+  return parseRuntimeUnionFields(withScalars, record);
 };
 
 export const parseGraphqlPrebuiltEntry = (value: unknown): GraphqlPrebuiltEntry | undefined => {
@@ -527,6 +566,12 @@ const attachUnionResolvers = (schema: GraphQLSchema, runtime: GeneratedGraphqlRu
       const record = toObject(value);
       if (!record) {
         throw new Error(`GraphQL union ${typeName} value must be an object`);
+      }
+      const resultMembers = readOwnEntry(runtime.resultUnions, typeName);
+      if (resultMembers) {
+        const tag = readProperty(record, 'type');
+        if (tag === 'Success' || tag === 'Failure') return resultMembers[tag];
+        throw new Error(`Invalid Result type for GraphQL union ${typeName}`);
       }
       const matches = Object.entries(members).filter(([, fields]) => hasAllFields(record, fields));
       if (matches.length !== 1) {
