@@ -40,6 +40,11 @@ export type GeneratedGraphqlBinding = GraphqlModelBinding;
 // GeneratedGraphqlRuntime is the runtime manifest consumed by the executor.
 // Code-first generation is one producer. Schema-first generation can produce
 // the same shape from SDL + resolver bindings.
+export type UnionDiscriminator = {
+  readonly field: string;
+  readonly members: Readonly<Record<string, string>>;
+};
+
 export type GeneratedGraphqlRuntime = {
   readonly schemaSdl: string;
   readonly bindings: Record<string, Record<string, GeneratedGraphqlBinding>>;
@@ -51,6 +56,7 @@ export type GeneratedGraphqlRuntime = {
     { readonly modulePath: string; readonly exportName: string }
   >;
   readonly scalars?: Record<string, AnyGqlScalar>;
+  readonly unionDiscriminators?: Readonly<Record<string, UnionDiscriminator>>;
   readonly unions?: Record<string, Record<string, readonly string[]>>;
 };
 
@@ -229,6 +235,58 @@ const parseRuntimeUnions = (
   return output;
 };
 
+const parseDiscriminatorMembers = (
+  entries: object,
+  union: NonNullable<GeneratedGraphqlRuntime['unions']>[string],
+): UnionDiscriminator['members'] | undefined => {
+  const mapping = new Map<string, string>();
+  const used = new Set<string>();
+  for (const [literal, member] of Object.entries(entries)) {
+    if (typeof member !== 'string' || !readOwnEntry(union, member) || used.has(member))
+      return undefined;
+    mapping.set(literal, member);
+    used.add(member);
+  }
+  return used.size === Object.keys(union).length ? Object.fromEntries(mapping) : undefined;
+};
+
+const parseDiscriminator = (
+  value: unknown,
+  union: NonNullable<GeneratedGraphqlRuntime['unions']>[string],
+): UnionDiscriminator | undefined => {
+  const record = toObject(value);
+  if (!record) return undefined;
+  const field = readProperty(record, 'field');
+  const entries = toObject(readProperty(record, 'members'));
+  if (typeof field !== 'string' || !field || !entries) return undefined;
+  const members = parseDiscriminatorMembers(entries, union);
+  return members ? { field, members } : undefined;
+};
+
+const addOptionalUnionDiscriminators = (
+  runtime: GeneratedGraphqlRuntime,
+  record: object,
+): GeneratedGraphqlRuntime | undefined => {
+  const value = readProperty(record, 'unionDiscriminators');
+  if (value === undefined) return runtime;
+  const config = toObject(value);
+  if (!config) return undefined;
+  const entries = new Map<string, UnionDiscriminator>();
+  for (const [name, configValue] of Object.entries(config)) {
+    const union = readOwnEntry(runtime.unions, name);
+    const discriminator = union && parseDiscriminator(configValue, union);
+    if (!discriminator) return undefined;
+    entries.set(name, discriminator);
+  }
+  return { ...runtime, unionDiscriminators: Object.fromEntries(entries) };
+};
+
+const parseRuntimeUnionAndModelFields = (runtime: GeneratedGraphqlRuntime, record: object) => {
+  const withUnions = addOptionalRuntimeUnions(runtime, record);
+  const withDiscriminators = withUnions && addOptionalUnionDiscriminators(withUnions, record);
+  return withDiscriminators && addOptionalRuntimeModels(withDiscriminators, record);
+};
+
 const parseGeneratedGraphqlRuntimeBase = (
   record: object,
 ): Pick<GeneratedGraphqlRuntime, 'bindings' | 'schemaSdl'> | undefined => {
@@ -301,9 +359,7 @@ const parseGeneratedGraphqlRuntime = (value: unknown): GeneratedGraphqlRuntime |
   if (!withScalarRefs) return undefined;
   const withScalars = addOptionalRuntimeScalars(withScalarRefs, record);
   if (!withScalars) return undefined;
-  const withUnions = addOptionalRuntimeUnions(withScalars, record);
-  if (!withUnions) return undefined;
-  return addOptionalRuntimeModels(withUnions, record);
+  return parseRuntimeUnionAndModelFields(withScalars, record);
 };
 
 export const parseGraphqlPrebuiltEntry = (value: unknown): GraphqlPrebuiltEntry | undefined => {
@@ -519,15 +575,35 @@ const hasAllFields = (value: object, fields: readonly string[]): boolean => {
   return fields.every((field) => keys.has(field));
 };
 
+/** @throws {Error} */
+const resolveDiscriminator = (
+  type: GraphQLUnionType,
+  record: object,
+  discriminator: UnionDiscriminator,
+): string => {
+  const literal = Object.getOwnPropertyDescriptor(record, discriminator.field)
+    ? readProperty(record, discriminator.field)
+    : undefined;
+  const member =
+    typeof literal === 'string' ? readOwnEntry(discriminator.members, literal) : undefined;
+  if (member && type.getTypes().some((candidate) => candidate.name === member)) return member;
+  throw new Error(
+    `GraphQL union ${type.name} could not resolve discriminator ${discriminator.field}`,
+  );
+};
+
 const attachUnionResolvers = (schema: GraphQLSchema, runtime: GeneratedGraphqlRuntime): void => {
   for (const [typeName, members] of Object.entries(runtime.unions ?? {})) {
     const type = schema.getType(typeName);
     if (!(type instanceof GraphQLUnionType)) continue;
+    const discriminator =
+      runtime.unionDiscriminators && readOwnEntry(runtime.unionDiscriminators, typeName);
     type.resolveType = (value) => {
       const record = toObject(value);
       if (!record) {
         throw new Error(`GraphQL union ${typeName} value must be an object`);
       }
+      if (discriminator) return resolveDiscriminator(type, record, discriminator);
       const matches = Object.entries(members).filter(([, fields]) => hasAllFields(record, fields));
       if (matches.length !== 1) {
         throw new Error(

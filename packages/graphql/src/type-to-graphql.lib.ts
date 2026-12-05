@@ -1,6 +1,7 @@
 import type { TypedPropertyInfo, TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { match } from 'ts-pattern';
 import type { AnyGqlScalar } from './gql-scalar.lib';
+import type { UnionDiscriminator } from './graphql-runtime.lib';
 
 type GraphqlTypeRef = {
   readonly type: string;
@@ -10,6 +11,7 @@ type GraphqlTypeRef = {
 type GraphqlObjectDefinition = {
   readonly name: string;
   readonly fields: Map<string, string>;
+  readonly outputFields: Set<string>;
 };
 
 type GraphqlEnumDefinition = {
@@ -61,12 +63,15 @@ type GraphqlObjectTypeInfo = {
 
 export type GraphqlNamedUnionMember = {
   readonly name: string;
-  readonly type: GraphqlOutputTypeInfo;
+  readonly identity: string;
+  readonly type: GraphqlObjectTypeInfo;
 };
 
 export type GraphqlNamedUnionTypeInfo = {
   kind: 'graphqlNamedUnion';
   readonly name: string;
+  readonly identity: string;
+  readonly useDiscriminator: boolean;
   readonly nullable: boolean;
   readonly members: readonly GraphqlNamedUnionMember[];
 };
@@ -99,6 +104,8 @@ export type GraphqlTypeContext = {
   readonly enums: Map<string, GraphqlEnumDefinition>;
   readonly scalars: Map<string, GraphqlScalarDefinition>;
   readonly unions: Map<string, GraphqlUnionDefinition>;
+  readonly namedIdentities: Map<string, string>;
+  readonly unionDiscriminators: Map<string, UnionDiscriminator>;
   readonly unionFields: Map<string, Map<string, readonly string[]>>;
   readonly enumFields: Map<string, Map<string, Readonly<Record<string, string>>>>;
   readonly referencedTypes: Set<string>;
@@ -133,6 +140,8 @@ export const createGraphqlTypeContext = (
   scalars: new Map(),
   unions: new Map(),
   unionFields: new Map(),
+  namedIdentities: new Map(),
+  unionDiscriminators: new Map(),
   enumFields: new Map(),
   referencedTypes: new Set(),
 });
@@ -231,7 +240,11 @@ const ensureObject = (ctx: GraphqlTypeContext, name: string): GraphqlObjectDefin
   const objectName = claimTypeName(ctx, 'object', name);
   const existing = ctx.objects.get(objectName);
   if (existing) return existing;
-  const created = { name: objectName, fields: new Map<string, string>() };
+  const created = {
+    name: objectName,
+    fields: new Map<string, string>(),
+    outputFields: new Set<string>(),
+  };
   ctx.objects.set(objectName, created);
   return created;
 };
@@ -302,6 +315,26 @@ const addEnumFieldMapping = (
 };
 
 /** @throws {Error} */
+const registerObjectOutputFields = (
+  ctx: GraphqlTypeContext,
+  object: GraphqlObjectDefinition,
+  type: GraphqlObjectTypeInfo,
+): void => {
+  const fields = type.properties
+    .map((prop) => prop.name)
+    .filter((name) => !isInternalBrandProperty(name));
+  const previous = object.outputFields;
+  if (
+    ctx.namedIdentities.has(object.name) &&
+    previous.size > 0 &&
+    (previous.size !== fields.length || !fields.every((field) => previous.has(field)))
+  ) {
+    throw new Error(`GraphQL type name conflict: ${object.name} has incompatible object fields`);
+  }
+  for (const field of fields) previous.add(field);
+};
+
+/** @throws {Error} */
 const convertObject = (
   type: GraphqlObjectTypeInfo,
   ctx: GraphqlTypeContext,
@@ -312,6 +345,7 @@ const convertObject = (
   }
 
   const object = ensureObject(ctx, nameHint);
+  registerObjectOutputFields(ctx, object, type);
   for (const prop of type.properties) {
     addGraphqlField(
       ctx,
@@ -355,13 +389,82 @@ const convertUnion = (
 };
 
 /** @throws {Error} */
+const claimIdentity = (ctx: GraphqlTypeContext, name: string, identity: string): void => {
+  const existing = ctx.namedIdentities.get(name);
+  if (existing !== undefined && existing !== identity)
+    throw new Error(
+      `GraphQL type name conflict: ${name} has incompatible declarations or type arguments`,
+    );
+  ctx.namedIdentities.set(name, identity);
+};
+
+const requiredStringLiteral = (
+  member: GraphqlNamedUnionMember,
+  field: string,
+): string | undefined => {
+  const prop = member.type.properties.find((candidate) => candidate.name === field);
+  if (!prop || prop.optional || prop.type.kind !== 'literal') return undefined;
+  return typeof prop.type.value === 'string' ? prop.type.value : undefined;
+};
+
+const discriminatorMapping = (
+  members: readonly GraphqlNamedUnionMember[],
+  field: string,
+): UnionDiscriminator['members'] | undefined => {
+  const mapping = new Map<string, string>();
+  for (const member of members) {
+    const literal = requiredStringLiteral(member, field);
+    if (literal === undefined || mapping.has(literal)) return undefined;
+    mapping.set(literal, toGraphqlTypeName(member.name));
+  }
+  return Object.fromEntries(mapping);
+};
+
+const findDiscriminator = (
+  members: readonly GraphqlNamedUnionMember[],
+): UnionDiscriminator | undefined => {
+  const [first] = members;
+  if (!first) return undefined;
+  for (const { name: field } of first.type.properties) {
+    const mapping = discriminatorMapping(members, field);
+    if (mapping) return { field, members: mapping };
+  }
+  return undefined;
+};
+
+/** @throws {Error} */
+const registerUnionDiscriminator = (
+  ctx: GraphqlTypeContext,
+  unionName: string,
+  projected: readonly GraphqlNamedUnionMember[],
+  members: readonly { readonly fields: readonly string[] }[],
+): void => {
+  const discriminator = findDiscriminator(projected);
+  if (discriminator) {
+    ctx.unionDiscriminators.set(unionName, discriminator);
+    return;
+  }
+  const ambiguous = members.some((member) =>
+    members.some(
+      (other) => member !== other && other.fields.every((field) => member.fields.includes(field)),
+    ),
+  );
+  if (ambiguous)
+    throw new Error(
+      `GraphQL union ${unionName} has ambiguous member fields and no unique string discriminator`,
+    );
+};
+
+/** @throws {Error} */
 const ensureNamedUnion = (
   type: GraphqlNamedUnionTypeInfo,
   ctx: GraphqlTypeContext,
 ): GraphqlTypeRef => {
   const unionName = claimTypeName(ctx, 'union', type.name);
+  claimIdentity(ctx, unionName, type.identity);
   const members = type.members.map((member) => {
     const objectName = toGraphqlTypeName(member.name);
+    claimIdentity(ctx, objectName, member.identity);
     const ref = convertTypeInfoToGraphqlRef(member.type, ctx, objectName);
     if (ref.type !== objectName || ref.nullable) {
       throw new Error(
@@ -387,6 +490,7 @@ const ensureNamedUnion = (
   }
   ctx.unions.set(unionName, { name: unionName, members: memberNames });
   ctx.unionFields.set(unionName, new Map(members.map((member) => [member.name, member.fields])));
+  if (type.useDiscriminator) registerUnionDiscriminator(ctx, unionName, type.members, members);
   return { type: unionName, nullable: type.nullable };
 };
 
