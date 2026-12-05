@@ -1,6 +1,7 @@
 import type { TypedPropertyInfo, TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { match } from 'ts-pattern';
 import type { AnyGqlScalar } from './gql-scalar.lib';
+import type { ResultMembers } from './graphql-runtime.lib';
 
 type GraphqlTypeRef = {
   readonly type: string;
@@ -67,6 +68,7 @@ export type GraphqlNamedUnionMember = {
 export type GraphqlNamedUnionTypeInfo = {
   kind: 'graphqlNamedUnion';
   readonly name: string;
+  readonly resultMembers?: ResultMembers;
   readonly nullable: boolean;
   readonly members: readonly GraphqlNamedUnionMember[];
 };
@@ -99,6 +101,8 @@ export type GraphqlTypeContext = {
   readonly enums: Map<string, GraphqlEnumDefinition>;
   readonly scalars: Map<string, GraphqlScalarDefinition>;
   readonly unions: Map<string, GraphqlUnionDefinition>;
+  readonly resultUnions: Map<string, ResultMembers>;
+  readonly resultMemberShapes: Map<string, string>;
   readonly unionFields: Map<string, Map<string, readonly string[]>>;
   readonly enumFields: Map<string, Map<string, Readonly<Record<string, string>>>>;
   readonly referencedTypes: Set<string>;
@@ -133,6 +137,8 @@ export const createGraphqlTypeContext = (
   scalars: new Map(),
   unions: new Map(),
   unionFields: new Map(),
+  resultUnions: new Map(),
+  resultMemberShapes: new Map(),
   enumFields: new Map(),
   referencedTypes: new Set(),
 });
@@ -311,6 +317,13 @@ const convertObject = (
     throw new Error('Anonymous object GraphQL output requires a name hint');
   }
 
+  const shape = ctx.resultMemberShapes.get(toGraphqlTypeName(nameHint));
+  if (shape !== undefined && shape !== outputShape(type)) {
+    throw new Error(
+      `Byethrow Result type name conflict: ${nameHint}. Use a distinct Result type alias.`,
+    );
+  }
+
   const object = ensureObject(ctx, nameHint);
   for (const prop of type.properties) {
     addGraphqlField(
@@ -354,14 +367,43 @@ const convertUnion = (
   throw new Error('GraphQL output union support is limited to nullable values and string enums');
 };
 
+const outputShape = (type: GraphqlOutputTypeInfo): string =>
+  JSON.stringify(type, (key, value: unknown) => (key === 'scalar' ? undefined : value));
+
+/** @throws {Error} */
+const claimResultMember = (
+  ctx: GraphqlTypeContext,
+  name: string,
+  type: GraphqlOutputTypeInfo,
+): void => {
+  const shape = outputShape(type);
+  const existing = ctx.resultMemberShapes.get(name);
+  if (existing === shape) return;
+  if (existing !== undefined || ctx.objects.has(name)) {
+    throw new Error(
+      `Byethrow Result type name conflict: ${name}. Use a distinct type alias for each Result.`,
+    );
+  }
+  ctx.resultMemberShapes.set(name, shape);
+};
+
 /** @throws {Error} */
 const ensureNamedUnion = (
   type: GraphqlNamedUnionTypeInfo,
   ctx: GraphqlTypeContext,
 ): GraphqlTypeRef => {
   const unionName = claimTypeName(ctx, 'union', type.name);
+  if (
+    ctx.unions.has(unionName) &&
+    Boolean(type.resultMembers) !== ctx.resultUnions.has(unionName)
+  ) {
+    throw new Error(
+      `Byethrow Result union name conflict: ${unionName}. Use a distinct Result type alias.`,
+    );
+  }
   const members = type.members.map((member) => {
     const objectName = toGraphqlTypeName(member.name);
+    if (type.resultMembers) claimResultMember(ctx, objectName, member.type);
     const ref = convertTypeInfoToGraphqlRef(member.type, ctx, objectName);
     if (ref.type !== objectName || ref.nullable) {
       throw new Error(
@@ -387,6 +429,12 @@ const ensureNamedUnion = (
   }
   ctx.unions.set(unionName, { name: unionName, members: memberNames });
   ctx.unionFields.set(unionName, new Map(members.map((member) => [member.name, member.fields])));
+  if (type.resultMembers) {
+    ctx.resultUnions.set(unionName, {
+      Success: toGraphqlTypeName(type.resultMembers.Success),
+      Failure: toGraphqlTypeName(type.resultMembers.Failure),
+    });
+  }
   return { type: unionName, nullable: type.nullable };
 };
 

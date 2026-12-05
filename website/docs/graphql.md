@@ -1047,3 +1047,7 @@ export class StatusResolver {
 ```
 
 The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@QueryData('fieldName')` for an explicit field name. An `id` property remains ordinary data. Direct data and model queries can share a resolver class.
+
+A code-first query or mutation can return a Byethrow `Result.Result<Account, AccountError>` or `Result.ResultAsync<Account, AccountError>`. Return the value from `Result.succeed` or `Result.fail` directly. Zelt generates a GraphQL union. Use inline fragments on the success and failure types to select `value` or `error`.
+
+A bare synchronous `Result` uses the SDL names `Result`, `Success`, and `Failure`. Use a distinct non-generic TypeScript alias, such as `type AccountResult = Result.Result<Account, AccountError>`, for each incompatible synchronous result shape in the same schema. To use a custom scalar as a payload, write `GqlOutput<typeof AccountScalar>` as a type argument of `Result` or `ResultAsync`.

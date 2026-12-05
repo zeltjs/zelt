@@ -6,7 +6,11 @@ import type {
   TypedPropertyInfo,
   TypeInfo,
 } from '@zeltjs/decorator-metadata/inspect';
-import { getOrCreateProgram, getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
+import {
+  createTypeExtractor,
+  getOrCreateProgram,
+  getTypeMetadata,
+} from '@zeltjs/decorator-metadata/inspect';
 import { assertName, specifiedScalarTypes } from 'graphql';
 import type { GqlSchemaResolver, GraphqlArgsSchemaRef } from './analyze-gql-args.lib';
 import { extractGraphqlArgsRef, resolveGraphqlArgs } from './analyze-gql-args.lib';
@@ -20,10 +24,15 @@ import {
   renderGraphqlModelValue,
 } from './graphql-model-shape.lib';
 import { readOwnEntry } from './graphql-record.lib';
+import { readResultVariants, readWrittenResult } from './graphql-result-output.lib';
 import type { GeneratedGraphqlRuntime } from './graphql-runtime.lib';
 import type { GraphqlSchemaAdapter } from './json-schema-to-graphql-args.lib';
 import { renderGraphqlArgs } from './json-schema-to-graphql-args.lib';
-import type { GraphqlOutputTypeInfo, GraphqlScalarRef } from './type-to-graphql.lib';
+import type {
+  GraphqlNamedUnionMember,
+  GraphqlOutputTypeInfo,
+  GraphqlScalarRef,
+} from './type-to-graphql.lib';
 import {
   addEnumFieldMappingForType,
   addGraphqlField,
@@ -687,6 +696,87 @@ const enrichUnionTypeInfo = async (
   return unionTypeNode ? enrichFallbackUnionTypeInfo(base, tsType, unionTypeNode, ctx) : base;
 };
 
+type ResultField = {
+  readonly parent: 'Query' | 'Mutation';
+  readonly name: string;
+};
+
+/** @throws {Error} */
+const projectResultPayload = async (
+  payload: TSType,
+  node: TSTypeNode | undefined,
+  ctx: EnrichTypeContext,
+): Promise<GraphqlOutputTypeInfo> => {
+  if ((payload.flags & ctx.ts.TypeFlags.Never) !== 0) {
+    throw new Error('Byethrow Result requires both payload types. Declare Result<T, E>.');
+  }
+  const sourceFile = node?.getSourceFile() ?? ctx.sourceFile;
+  if (getTypeReferenceName(node, ctx.ts) === 'GqlOutput') {
+    const scalar = resolveDirectGqlOutputScalarRef(node, sourceFile, ctx.ts);
+    if (!scalar) throw new Error('Byethrow GqlOutput must reference an exported scalar codec');
+    return resolveGraphqlScalarTypeInfo(scalar, ctx.options);
+  }
+  const { extractType } = createTypeExtractor(ctx.ts, ctx.checker, 'always');
+  return enrichGraphqlTypeInfo(extractType(payload), payload, node, { ...ctx, sourceFile });
+};
+
+const resultNames = (field: ResultField, written: ReturnType<typeof readWrittenResult>) => {
+  if (written?.legacy)
+    return { name: 'Result', members: { Success: 'Success', Failure: 'Failure' } };
+  const name =
+    written?.alias ??
+    `${field.parent}${field.name.charAt(0).toUpperCase()}${field.name.slice(1)}Result`;
+  return { name, members: { Success: `${name}Success`, Failure: `${name}Failure` } };
+};
+
+const resultMember = (
+  name: string,
+  tag: 'Success' | 'Failure',
+  payload: GraphqlOutputTypeInfo,
+): GraphqlNamedUnionMember => ({
+  name,
+  type: {
+    kind: 'object',
+    properties: [
+      { name: 'type', optional: false, type: { kind: 'literal', value: tag } },
+      { name: tag === 'Success' ? 'value' : 'error', optional: false, type: payload },
+    ],
+  },
+});
+
+/** @throws {Error} */
+const projectResultOutput = async (
+  type: TSType,
+  node: TSTypeNode | undefined,
+  field: ResultField,
+  ctx: EnrichTypeContext,
+): Promise<GraphqlOutputTypeInfo | undefined> => {
+  const variants = readResultVariants(type, ctx.checker);
+  if (!variants) return undefined;
+  const written = readWrittenResult(node, ctx.checker, ctx.ts);
+  if (node && !written) {
+    throw new Error(
+      `${field.parent}.${field.name}: declare Byethrow Result directly or use a non-generic type alias`,
+    );
+  }
+  const [valueNode, errorNode] = written?.reference.typeArguments ?? [];
+  const [value, error] = await Promise.all([
+    projectResultPayload(variants.success, valueNode, ctx),
+    projectResultPayload(variants.failure, errorNode, ctx),
+  ]);
+  const { name, members } = resultNames(field, written);
+  return {
+    kind: 'graphqlNamedUnion',
+    name,
+    resultMembers: members,
+    nullable: variants.nullable,
+    members: [
+      resultMember(members.Success, 'Success', value),
+      resultMember(members.Failure, 'Failure', error),
+    ],
+  };
+};
+
 /** @throws {Error} */
 const getMethodTypeNames = async (
   classNode: TSClassDeclaration,
@@ -695,6 +785,7 @@ const getMethodTypeNames = async (
   ts: TS,
   baseReturnType: TypeInfo,
   options: GenerateSdlOptions,
+  field: ResultField | undefined,
 ): Promise<MethodTypeNames> => {
   const methodNode = findMethodDeclaration(classNode, methodName, ts);
   const signature = methodNode ? checker.getSignatureFromDeclaration(methodNode) : undefined;
@@ -714,12 +805,10 @@ const getMethodTypeNames = async (
     ? getNamedTypeFromTsType(checker.getTypeOfSymbol(firstParam), checker, ts)
     : undefined;
   const argsSchemaRef = extractGraphqlArgsRef(methodNode, classNode.getSourceFile(), ts);
-  const returnType = await enrichGraphqlTypeInfo(baseReturnType, tsReturnType, methodNode.type, {
-    sourceFile: classNode.getSourceFile(),
-    checker,
-    ts,
-    options,
-  });
+  const ctx = { sourceFile: classNode.getSourceFile(), checker, ts, options };
+  const result = field && (await projectResultOutput(tsReturnType, methodNode.type, field, ctx));
+  const returnType =
+    result ?? (await enrichGraphqlTypeInfo(baseReturnType, tsReturnType, methodNode.type, ctx));
 
   return { returnTypeName, parentTypeName, argsSchemaRef, returnType };
 };
@@ -760,6 +849,15 @@ const findResolverClassNode = (
   return classNode ? { classNode, checker, ts } : undefined;
 };
 
+const getResultField = (method: MethodInfo, name: string): ResultField | undefined => {
+  const operation = getOperationMetadata(method);
+  if (operation?.kind !== 'query' && operation?.kind !== 'mutation') return undefined;
+  return {
+    parent: operation.kind === 'query' ? 'Query' : 'Mutation',
+    name: operation.fieldName ?? name,
+  };
+};
+
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
 const getResolverTypeNames = async (
   resolver: GraphqlResolverClass,
@@ -782,6 +880,7 @@ const getResolverTypeNames = async (
         found.ts,
         method.returnType,
         options,
+        getResultField(method, method.name),
       ),
     );
   }
@@ -873,6 +972,11 @@ const buildRuntimeScalars = (
   }
   return scalars;
 };
+
+const buildRuntimeResultUnions = (
+  ctx: ReturnType<typeof createGraphqlTypeContext>,
+): Pick<GeneratedGraphqlRuntime, 'resultUnions'> =>
+  ctx.resultUnions.size ? { resultUnions: Object.fromEntries(ctx.resultUnions) } : {};
 
 const buildRuntimeUnions = (
   ctx: ReturnType<typeof createGraphqlTypeContext>,
@@ -1254,10 +1358,8 @@ const analyzeResolvers = async (
     options,
     state,
   });
-  const schemaSdl = buildSdl(state.roots, [
-    ...renderGraphqlDefinitions(state.typeCtx),
-    ...modelDefinitions,
-  ]);
+  const definitions = [...renderGraphqlDefinitions(state.typeCtx), ...modelDefinitions];
+  const schemaSdl = buildSdl(state.roots, definitions);
   return {
     schemaSdl,
     runtime: {
@@ -1270,6 +1372,7 @@ const analyzeResolvers = async (
       scalarRefs: buildRuntimeScalarRefs(state.typeCtx),
       scalars: buildRuntimeScalars(state.typeCtx),
       unions: buildRuntimeUnions(state.typeCtx),
+      ...buildRuntimeResultUnions(state.typeCtx),
     },
   };
 };
