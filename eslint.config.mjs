@@ -426,6 +426,21 @@ export default tseslint.config(
       '@9wick/strict-type-rules/no-import-rename': 'off',
     },
   },
+  {
+    name: 'allow/graphql-return-type-contract-shapes',
+    // The return-type contract pins how GraphQL generation reads specific code
+    // shapes: a scalar reached through an import alias, and a Promise of a
+    // discriminated union named Result. Both rules protect application code;
+    // here the shapes are the input under test.
+    files: [
+      'packages/graphql/src/return-type-contract.test.ts',
+      'packages/graphql/src/test/fixtures/return-type-*.ts',
+    ],
+    rules: {
+      '@9wick/strict-type-rules/no-import-rename': 'off',
+      '@9wick/strict-type-rules/no-promise-result': 'off',
+    },
+  },
 
   // ═══════════════════════════════════════════════════════════════════════════
   // Debt — rule violations the implementation must be fixed to remove.
