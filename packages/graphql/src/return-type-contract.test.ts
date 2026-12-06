@@ -1077,6 +1077,30 @@ class RecursiveObject {
 }
 
 @Resolver()
+class RecursiveObjectList {
+  @Query()
+  f(): Category[] {
+    return [{ name: 'Furniture', children: [leafCategory] }];
+  }
+}
+
+declare const handleKey: unique symbol;
+type Handle = { readonly [handleKey]: string };
+
+@Resolver()
+class ResolveFieldOnlyField {
+  @Query()
+  f(): Handle {
+    return { [handleKey]: 'h' } as Handle;
+  }
+
+  @ResolveField()
+  label(_parent: Handle): string {
+    return 'label';
+  }
+}
+
+@Resolver()
 class RecursiveGeneric {
   @Query()
   f(): TreeNode<User> {
@@ -3173,6 +3197,33 @@ type Category {
 `,
   },
   {
+    label: 'list of a recursive object type',
+    resolvers: [RecursiveObjectList],
+    expected: `
+type Query {
+  f: [Category!]!
+}
+
+type Category {
+  name: String!
+  children: [Category!]!
+}
+`,
+  },
+  {
+    label: 'type whose only field is a @ResolveField',
+    resolvers: [ResolveFieldOnlyField],
+    expected: `
+type Query {
+  f: Handle!
+}
+
+type Handle {
+  label: String!
+}
+`,
+  },
+  {
     label: 'recursive generic type',
     resolvers: [RecursiveGeneric],
     expected: `
@@ -3605,7 +3656,7 @@ enum Stock {
     resolvers: [OnlyBrandProperty],
     expected: {
       error:
-        'GraphQL object type OnlyBrand at Query.f has no fields: OnlyBrand (return-type-contract.test.ts) declares no property that GraphQL can publish',
+        'GraphQL object type OnlyBrand at Query.f has no fields: OnlyBrand (return-type-contract.test.ts) declares no property that GraphQL can publish, and no @ResolveField adds one',
     },
   },
   {

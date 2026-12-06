@@ -16,6 +16,8 @@ export type DeclaredType = {
 
 export type ObjectOwner = {
   kind: 'object';
+  /** Where the type was first published, for a message about the type as a whole. */
+  readonly path: string;
   /** Absent for an inline object type, which is told apart by its property names instead. */
   readonly declared: DeclaredType | undefined;
   readonly properties: readonly string[];

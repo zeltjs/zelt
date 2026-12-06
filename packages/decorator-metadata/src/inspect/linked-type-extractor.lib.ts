@@ -396,7 +396,9 @@ const extractObject = (type: TSType, scope: Scope, ctx: Context): LinkedTypeInfo
   const name = declared && typeNameOf(type, declared, ctx);
   const define = (): LinkedTypeInfo => ({
     kind: 'object',
-    properties: props.map((prop) => extractProperty(prop, scope, ctx)),
+    // An object ends a chain of lists and promises: `children: Category[]` inside `Category[]`
+    // is the same list type again, reached through a type that is defined once.
+    properties: props.map((prop) => extractProperty(prop, { ...scope, wrapping: new Set() }, ctx)),
     ...(name ? { name } : {}),
   });
   return declared && name ? defineOnce(type, declared.symbol, name, scope, define) : define();

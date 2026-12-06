@@ -169,6 +169,13 @@ describe('declared types are defined once', () => {
     });
   });
 
+  it('closes a list of a recursive object type with a reference', () => {
+    const list = extract(['type Category = { name: string; children: Category[] };'], 'Category[]');
+    const category = list.kind === 'array' ? list.items : undefined;
+    const children = propertyOf(category, 'children');
+    expect(children?.kind === 'array' ? children.items.kind : children?.kind).toBe('reference');
+  });
+
   it('closes mutually recursive types with references', () => {
     const type = extract(
       [
