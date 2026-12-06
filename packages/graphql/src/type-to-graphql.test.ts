@@ -271,14 +271,14 @@ describe('declared types are defined once and referenced by identity', () => {
     );
   });
 
-  it('shows both identities when the two types are written alike', () => {
+  it('says why two types that are written alike are different', () => {
     const ctx = createGraphqlTypeContext();
     convertTypeInfoToGraphqlRef(object(declared('User', 'a'), { id: text }), ctx);
 
     expect(() =>
       convertTypeInfoToGraphqlRef(object(declared('User', 'b'), { id: text }), ctx),
     ).toThrow(
-      'GraphQL type name conflict: User names two different types that are both written User (/src/User.ts:1:1). One resolves to a and the other to b.',
+      'GraphQL type name conflict: User names two different types that are both written User (/src/User.ts:1:1). TypeScript treats them as two types:',
     );
   });
 

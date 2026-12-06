@@ -1091,6 +1091,30 @@ class RecursiveObject {
 }
 
 @Resolver()
+class RecursiveObjectList {
+  @Query()
+  f(): Category[] {
+    return [{ name: 'Furniture', children: [leafCategory] }];
+  }
+}
+
+declare const handleKey: unique symbol;
+type Handle = { readonly [handleKey]: string };
+
+@Resolver()
+class ResolveFieldOnlyField {
+  @Query()
+  f(): Handle {
+    return { [handleKey]: 'h' } as Handle;
+  }
+
+  @ResolveField()
+  label(_parent: Handle): string {
+    return 'label';
+  }
+}
+
+@Resolver()
 class RecursiveGeneric {
   @Query()
   f(): TreeNode<User> {
@@ -3764,7 +3788,7 @@ type User {
     resolvers: [SameNameArrayArguments],
     expected: {
       error:
-        'GraphQL type name conflict: BoxUserList names two different types that are both written Box<User[]> (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<Array<return-type-contract.test.ts<>>> and the other to return-type-contract.test.ts<Array<test/fixtures/return-type-other-module.types.ts<>>>. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+        'GraphQL type name conflict: BoxUserList names two different types that are both written Box<User[]> (return-type-contract.test.ts). TypeScript treats them as two types: a type argument comes from another declaration of the same name, or the type is declared inside a generic function or class and is instantiated with different types. Rename one of the types they refer to, or declare the type at module level and pass the type as a type argument.',
     },
   },
   {
@@ -3786,7 +3810,7 @@ type Flags {
     resolvers: [LocalAliasTwice],
     expected: {
       error:
-        'GraphQL type name conflict: Flags names two different types that are both written Flags (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<> = { id: false | true; name: false | true } and the other to return-type-contract.test.ts<> = { id: false | true; title: false | true }. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+        'GraphQL type name conflict: Flags names two different types that are both written Flags (return-type-contract.test.ts). TypeScript treats them as two types: a type argument comes from another declaration of the same name, or the type is declared inside a generic function or class and is instantiated with different types. Rename one of the types they refer to, or declare the type at module level and pass the type as a type argument.',
     },
   },
   {
@@ -3794,7 +3818,7 @@ type Flags {
     resolvers: [LocalAliasSameKeys],
     expected: {
       error:
-        'GraphQL type name conflict: Wrapped names two different types that are both written Wrapped (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<> = { value: return-type-contract.test.ts<> } and the other to return-type-contract.test.ts<> = { value: return-type-contract.test.ts<> }. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+        'GraphQL type name conflict: Wrapped names two different types that are both written Wrapped (return-type-contract.test.ts). TypeScript treats them as two types: a type argument comes from another declaration of the same name, or the type is declared inside a generic function or class and is instantiated with different types. Rename one of the types they refer to, or declare the type at module level and pass the type as a type argument.',
     },
   },
   {
@@ -3808,6 +3832,33 @@ type Query {
 type Category {
   name: String!
   children: [Category!]!
+}
+`,
+  },
+  {
+    label: 'list of a recursive object type',
+    resolvers: [RecursiveObjectList],
+    expected: `
+type Query {
+  f: [Category!]!
+}
+
+type Category {
+  name: String!
+  children: [Category!]!
+}
+`,
+  },
+  {
+    label: 'type whose only field is a @ResolveField',
+    resolvers: [ResolveFieldOnlyField],
+    expected: `
+type Query {
+  f: Handle!
+}
+
+type Handle {
+  label: String!
 }
 `,
   },
@@ -4242,7 +4293,7 @@ enum Stock {
     resolvers: [OnlyBrandProperty],
     expected: {
       error:
-        'GraphQL object type OnlyBrand at Query.f has no fields: OnlyBrand (return-type-contract.test.ts) declares no property that GraphQL can publish',
+        'GraphQL object type OnlyBrand at Query.f has no fields: OnlyBrand (return-type-contract.test.ts) declares no property that GraphQL can publish, and no @ResolveField adds one',
     },
   },
   {
@@ -4512,7 +4563,7 @@ type User {
     resolvers: [LocalKnotFirst, LocalChainAfterKnot],
     expected: {
       error:
-        'GraphQL type name conflict: Chain names two different types that are both written Chain (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<> = { knot: return-type-contract.test.ts<> = { chain: Chain | null; value: return-type-contract.test.ts<> } } and the other to return-type-contract.test.ts<> = { knot: return-type-contract.test.ts<> = { chain: Chain | null; value: return-type-contract.test.ts<> } }. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+        'GraphQL type name conflict: Chain names two different types that are both written Chain (return-type-contract.test.ts). TypeScript treats them as two types: a type argument comes from another declaration of the same name, or the type is declared inside a generic function or class and is instantiated with different types. Rename one of the types they refer to, or declare the type at module level and pass the type as a type argument.',
     },
   },
   {
@@ -4520,7 +4571,7 @@ type User {
     resolvers: [SameNamedEnumMembers],
     expected: {
       error:
-        'GraphQL type name conflict: LevelingLow names two different types that are both written Leveling<Level.Low> (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<return-type-contract.test.ts Level.Low> and the other to return-type-contract.test.ts<test/fixtures/return-type-other-module.types.ts Level.Low>. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+        'GraphQL type name conflict: LevelingLow names two different types that are both written Leveling<Level.Low> (return-type-contract.test.ts). TypeScript treats them as two types: a type argument comes from another declaration of the same name, or the type is declared inside a generic function or class and is instantiated with different types. Rename one of the types they refer to, or declare the type at module level and pass the type as a type argument.',
     },
   },
   {
@@ -4528,7 +4579,7 @@ type User {
     resolvers: [LocalTypeOptionality],
     expected: {
       error:
-        'GraphQL type name conflict: Kept names two different types that are both written Kept (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<> = { note?: string | undefined } and the other to return-type-contract.test.ts<> = { note: string | undefined }. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+        'GraphQL type name conflict: Kept names two different types that are both written Kept (return-type-contract.test.ts). TypeScript treats them as two types: a type argument comes from another declaration of the same name, or the type is declared inside a generic function or class and is instantiated with different types. Rename one of the types they refer to, or declare the type at module level and pass the type as a type argument.',
     },
   },
   {

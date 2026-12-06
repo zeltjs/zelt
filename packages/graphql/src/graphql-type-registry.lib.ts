@@ -10,6 +10,8 @@ export type DeclaredType = {
 
 export type ObjectOwner = {
   kind: 'object';
+  /** Where the type was first published, for a message about the type as a whole. */
+  readonly path: string;
   /** Absent for an inline object type, which is told apart by its property names instead. */
   readonly declared: DeclaredType | undefined;
   readonly properties: readonly string[];
@@ -70,10 +72,10 @@ const UNNAMED_OBJECT = 'an unnamed object type';
 
 // Two types can be written alike and still differ: a type argument may come from another
 // declaration of the same name, and a type declared inside a generic function or class is a
-// different type for every instantiation. The identities then show what the labels cannot.
+// different type for every instantiation.
 const differentTypes = (name: string, holder: DeclaredType, candidate: DeclaredType): string =>
   holder.label === candidate.label
-    ? `GraphQL type name conflict: ${name} names two different types that are both written ${holder.label}. One resolves to ${holder.identity} and the other to ${candidate.identity}. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.`
+    ? `GraphQL type name conflict: ${name} names two different types that are both written ${holder.label}. TypeScript treats them as two types: a type argument comes from another declaration of the same name, or the type is declared inside a generic function or class and is instantiated with different types. Rename one of the types they refer to, or declare the type at module level and pass the type as a type argument.`
     : `GraphQL type name conflict: ${name} names both ${holder.label} and ${candidate.label}`;
 
 const describeOwner = (owner: ObjectOwner | UnionOwner): string =>

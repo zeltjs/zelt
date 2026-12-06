@@ -12,6 +12,7 @@ import {
 import type {
   DeclaredType,
   EnumOwner,
+  GraphqlTypeOwners,
   GraphqlTypeRegistry,
   ObjectOwner,
   UnionOwner,
@@ -329,15 +330,11 @@ const defineFields = (
       path: `${path}.${prop.name}`,
     });
   }
-  if (owner.fields.size === 0) {
-    throw new Error(
-      `GraphQL object type ${objectName} at ${path} has no fields: ${owner.declared?.label ?? 'the object type'} declares no property that GraphQL can publish`,
-    );
-  }
 };
 
-const objectOwner = (type: GraphqlObjectTypeInfo): ObjectOwner => ({
+const objectOwner = (type: GraphqlObjectTypeInfo, path: string): ObjectOwner => ({
   kind: 'object',
+  path,
   declared: type.name && declaredType(type.name),
   properties: propertyNames(type),
   fields: new Map(),
@@ -369,7 +366,7 @@ const convertObject = (
   site: Site,
 ): GraphqlTypeRef => {
   const name = objectName(type, site);
-  const owner = claimObject(ctx, name, objectOwner(type));
+  const owner = claimObject(ctx, name, objectOwner(type, site.path));
   // A declared type is defined the first time its identity is met and never walked again.
   if (owner.created || !owner.object.declared) {
     defineFields(ctx, name, owner.object, type, site.path);
@@ -615,6 +612,7 @@ export const addGraphqlResolverField = (
   if (!ctx.registry.has(name)) return undefined;
   const owner = claimObject(ctx, name, {
     kind: 'object',
+    path: `${name}.${fieldName}`,
     declared: declaredType(parent),
     properties: [],
     fields: new Map(),
@@ -643,8 +641,22 @@ const printEnum = ([name, owner]: [string, EnumOwner]): string => {
 const printUnion = ([name, owner]: [string, UnionOwner]): string =>
   `union ${name} = ${[...owner.members.keys()].join(' | ')}`;
 
+// A @ResolveField can give a type its only field, so a type is known to be empty only once every
+// field method is attached.
+/** @throws {Error} */
+const assertObjectsHaveFields = (objects: GraphqlTypeOwners['objects']): void => {
+  for (const [name, owner] of objects) {
+    if (owner.fields.size > 0) continue;
+    throw new Error(
+      `GraphQL object type ${name} at ${owner.path} has no fields: ${owner.declared?.label ?? 'the object type'} declares no property that GraphQL can publish, and no @ResolveField adds one`,
+    );
+  }
+};
+
+/** @throws {Error} */
 export const renderGraphqlDefinitions = (ctx: GraphqlTypeContext): readonly string[] => {
   const owners = graphqlTypeOwners(ctx.registry);
+  assertObjectsHaveFields(owners.objects);
   return [
     ...owners.scalars.map(([name]) => `scalar ${name}`),
     ...owners.objects.map(printObject),

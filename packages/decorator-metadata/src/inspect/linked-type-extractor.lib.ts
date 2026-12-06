@@ -20,13 +20,8 @@ type TSDeclaration = import('typescript').Declaration;
 // other recursion returns to a type that is already expanded and becomes a reference.
 const UNBOUNDED_NESTING = 64;
 
-type Identities = {
-  readonly settled: Map<TSType, string>;
-  /** The types whose identity is being computed, outermost first. */
-  readonly open: TSType[];
-  /** For each open type, the outermost open type that its computation reached again. */
-  readonly reached: number[];
-};
+/** The number of each type and symbol the checker handed out, in the order they were met. */
+type Identities = Map<TSType | TSSymbol, number>;
 
 type Context = {
   readonly ts: TypeScriptModule;
@@ -34,6 +29,8 @@ type Context = {
   readonly readOpaque: OpaqueTypeReader | undefined;
   readonly names: Map<TSType, TypeName | undefined>;
   readonly identities: Identities;
+  /** The types whose identity is being composed, which a list of itself reaches again. */
+  readonly identifying: Set<TSType>;
   /** The types being described as a type argument, which a list of itself reaches again. */
   readonly describing: Set<TSType>;
 };
@@ -140,7 +137,7 @@ const elementOf = (type: TSType, ctx: Context): TSType | undefined =>
     : undefined;
 
 // A type declared where a type parameter is in scope is one declaration for every instantiation
-// of that scope, and an alias exposes no type argument for it.
+// of that scope, and neither an alias nor a reference exposes the outer type argument.
 const isDeclaredInGenericScope = (declaration: TSDeclaration, ctx: Context): boolean => {
   const { ts } = ctx;
   for (let node = declaration.parent; ts.isSourceFile(node) === false; node = node.parent) {
@@ -150,10 +147,16 @@ const isDeclaredInGenericScope = (declaration: TSDeclaration, ctx: Context): boo
   return false;
 };
 
-// A primitive also lists properties, those of its wrapper object, which say nothing about it.
-const isStructured = (type: TSType, ctx: Context): boolean =>
-  checkFlag(type.getFlags(), ctx.ts.TypeFlags.Object | ctx.ts.TypeFlags.Intersection) &&
-  type.getProperties().length > 0;
+// The checker hands out one object for one symbol, and one for a type that is not built from
+// others: a primitive, a literal, a type parameter, an unnamed object type. The number of that
+// object tells two of them apart without describing them.
+const numberOf = (key: TSType | TSSymbol, ctx: Context): string => {
+  const known = ctx.identities.get(key);
+  if (known !== undefined) return `#${known}`;
+  const next = ctx.identities.size;
+  ctx.identities.set(key, next);
+  return `#${next}`;
+};
 
 const sortedIdentities = (types: readonly TSType[], ctx: Context): string =>
   types
@@ -161,34 +164,14 @@ const sortedIdentities = (types: readonly TSType[], ctx: Context): string =>
     .sort()
     .join(' | ');
 
-const structureOf = (type: TSType, ctx: Context): string => {
-  if (type.isUnion()) return sortedIdentities(type.types, ctx);
-  const properties = type.getProperties().map((prop) => {
-    const optional = checkFlag(prop.flags, ctx.ts.SymbolFlags.Optional) ? '?' : '';
-    return `${prop.getName()}${optional}: ${identityOf(ctx.checker.getTypeOfSymbol(prop), ctx)}`;
-  });
-  return `{ ${properties.join('; ')} }`;
-};
-
-// An enum member, a type parameter and a unique symbol are spelled by a name that two
-// declarations can share.
-const spelledIdentity = (type: TSType, spelled: string, ctx: Context): string => {
-  const { Enum, EnumMember, TypeParameter, Variable } = ctx.ts.SymbolFlags;
-  const symbol = type.getSymbol();
-  const declaration =
-    symbol && checkFlag(symbol.flags, Enum | EnumMember | TypeParameter | Variable)
-      ? symbol.declarations?.[0]
-      : undefined;
-  return declaration ? `${positionOf(declaration)} ${spelled}` : spelled;
-};
-
+// A declared type is its declaration and its type arguments. Inside a generic scope that leaves
+// out the outer type argument, and there the checker's object for the instantiation stands in.
 const declaredIdentity = (type: TSType, declared: Declared, ctx: Context): string => {
-  const declaration = declared.symbol.declarations?.[0];
-  const origin = declaration ? positionOf(declaration) : declared.symbol.getName();
   const typeArguments = declared.typeArguments.map((argument) => identityOf(argument, ctx));
-  const base = `${origin}<${typeArguments.join(', ')}>`;
+  const base = `${numberOf(declared.symbol, ctx)}<${typeArguments.join(', ')}>`;
+  const declaration = declared.symbol.declarations?.[0];
   return declaration && isDeclaredInGenericScope(declaration, ctx)
-    ? `${base} = ${structureOf(type, ctx)}`
+    ? `${base}@${numberOf(type, ctx)}`
     : base;
 };
 
@@ -201,45 +184,23 @@ const unionIdentity = (type: TSUnionType, ctx: Context): string => {
     .join(' | ');
 };
 
-const computeIdentity = (type: TSType, spelled: string, ctx: Context): string => {
+const composedIdentity = (type: TSType, ctx: Context): string => {
   if (type.isUnion()) return unionIdentity(type, ctx);
   const element = elementOf(type, ctx);
-  if (element) return `${type.symbol.getName()}<${identityOf(element, ctx)}>`;
+  if (element) return `${numberOf(type.symbol, ctx)}<${identityOf(element, ctx)}>`;
   const declared = declaredOf(type, ctx);
-  if (declared) return declaredIdentity(type, declared, ctx);
-  return isStructured(type, ctx) ? structureOf(type, ctx) : spelledIdentity(type, spelled, ctx);
-};
-
-const reachBack = (reached: number[], outermost: number): void => {
-  const last = reached.length - 1;
-  if (last >= 0) reached[last] = Math.min(reached[last] ?? outermost, outermost);
+  return declared ? declaredIdentity(type, declared, ctx) : numberOf(type, ctx);
 };
 
 // Two types get the same identity exactly when they are the same declaration with the same type
-// arguments. The printed type cannot stand in for that: it truncates, and it spells two types of
-// one name from different modules alike.
+// arguments. The identity is compared and never shown: its numbers follow the order in which the
+// types were met, and it lists type arguments, never the properties of a type.
 function identityOf(type: TSType, ctx: Context): string {
-  const { settled, open, reached } = ctx.identities;
-  const known = settled.get(type);
-  if (known !== undefined) return known;
-  const spelled = spell(type, ctx);
-  // A recursive type reaches itself again while its identity is being computed, and is spelled
-  // there.
-  const back = open.indexOf(type);
-  if (back >= 0) {
-    reachBack(reached, back);
-    return spelled;
-  }
-  const depth = open.push(type) - 1;
-  reached.push(Number.POSITIVE_INFINITY);
-  const identity = computeIdentity(type, spelled, ctx);
-  open.pop();
-  const outermost = reached.pop() ?? depth;
-  // An identity that spells a type of a cycle depends on which type of the cycle the computation
-  // entered at. It is computed again wherever it is asked for and never kept, so the identity of
-  // a type is the same whichever type was met first.
-  if (outermost > depth) settled.set(type, identity);
-  if (outermost < depth) reachBack(reached, outermost);
+  // Only a list of itself (`type Matrix = Matrix[]`) is a type argument of itself.
+  if (ctx.identifying.has(type)) return numberOf(type, ctx);
+  ctx.identifying.add(type);
+  const identity = composedIdentity(type, ctx);
+  ctx.identifying.delete(type);
   return identity;
 }
 
@@ -364,7 +325,9 @@ const extractObject = (type: TSType, scope: Scope, ctx: Context): LinkedTypeInfo
   const name = declared && typeNameOf(type, declared, ctx);
   const define = (): LinkedTypeInfo => ({
     kind: 'object',
-    properties: props.map((prop) => extractProperty(prop, scope, ctx)),
+    // An object ends a chain of lists and promises: `children: Category[]` inside `Category[]`
+    // is the same list type again, reached through a type that is defined once.
+    properties: props.map((prop) => extractProperty(prop, { ...scope, wrapping: new Set() }, ctx)),
     ...(name ? { name } : {}),
   });
   return declared && name ? defineOnce(type, declared.symbol, name, scope, define) : define();
@@ -422,29 +385,41 @@ function extract(type: TSType, scope: Scope, ctx: Context): LinkedTypeInfo {
   return opaqueOf(type, ctx) ?? extractWrapper(type, scope, ctx) ?? extractObject(type, scope, ctx);
 }
 
-export type LinkedTypeExtractor = {
+export type LinkedTypeReader = {
   /** Each call is one extraction: a declared type is expanded at its first occurrence in it. */
   readonly extractType: (type: TSType) => LinkedTypeInfo;
+};
+
+export type LinkedTypeExtractor = LinkedTypeReader & {
+  /**
+   * A reader that keeps the types `readOpaque` claims opaque. It numbers types as the extractor
+   * does, so its identities compare with those of every other reader of the extractor.
+   */
+  readonly reading: (readOpaque: OpaqueTypeReader) => LinkedTypeReader;
 };
 
 export const createLinkedTypeExtractor = (
   ts: TypeScriptModule,
   checker: TSTypeChecker,
-  readOpaque?: OpaqueTypeReader,
 ): LinkedTypeExtractor => {
-  const ctx: Context = {
-    ts,
-    checker,
-    readOpaque,
-    names: new Map(),
-    identities: { settled: new Map(), open: [], reached: [] },
-    describing: new Set(),
-  };
+  const identities: Identities = new Map();
   const newScope = (): Scope => ({
     expanded: new Set(),
     nesting: new Map(),
     unbounded: new Set(),
     wrapping: new Set(),
   });
-  return { extractType: (type) => extract(type, newScope(), ctx) };
+  const reader = (readOpaque: OpaqueTypeReader | undefined): LinkedTypeReader => {
+    const ctx: Context = {
+      ts,
+      checker,
+      readOpaque,
+      names: new Map(),
+      identities,
+      identifying: new Set(),
+      describing: new Set(),
+    };
+    return { extractType: (type) => extract(type, newScope(), ctx) };
+  };
+  return { ...reader(undefined), reading: reader };
 };

@@ -118,22 +118,31 @@ describe('declared type identity', () => {
     expect(overUserAgain).toBe(overUser);
   });
 
-  it('is the same for mutually recursive local types whichever is met first', () => {
-    const declarations = [
+  it('stays short for local types of a generic function that share one another', () => {
+    const levels = Array.from(
+      { length: 12 },
+      (_, index) =>
+        `type L${index + 1} = { a: L${index}; b: L${index}; c: L${index}; d: L${index} };`,
+    );
+    const type = extractReturn([
+      ...MODELS,
+      `const build = <T,>(value: T) => { type L0 = { value: T }; ${levels.join(' ')} return null as unknown as L12; };`,
+      'declare const user: User;',
+      'export function subject() { return build(user); }',
+    ]);
+    expect(nameOf(type)?.identity.length).toBeLessThan(64);
+  });
+
+  it('is one identity for a mutually recursive local type reached twice', () => {
+    const type = extractReturn([
       ...MODELS,
       'const link = <T,>(value: T) => { type Chain = { knot: Knot }; type Knot = { chain: Chain | null; value: T }; const knot: Knot = { chain: null, value }; const chain: Chain = { knot }; return { chain, knot }; };',
       'declare const user: User;',
-    ];
-    const chainFirst = extractReturn([
-      ...declarations,
-      'export function subject() { return { chain: link(user).chain, knot: link(user).knot }; }',
+      'export function subject() { return { chain: link(user).chain, knot: link(user).knot, again: link(user).chain }; }',
     ]);
-    const knotFirst = extractReturn([
-      ...declarations,
-      'export function subject() { return { knot: link(user).knot, chain: link(user).chain }; }',
-    ]);
-    expect(identitiesOf(knotFirst)).toEqual(identitiesOf(chainFirst).toReversed());
-    expect(new Set(identitiesOf(chainFirst)).size).toBe(2);
+    const [chain, knot, again] = identitiesOf(type);
+    expect(again).toBe(chain);
+    expect(knot).not.toBe(chain);
   });
 });
 
@@ -167,6 +176,13 @@ describe('declared types are defined once', () => {
       kind: 'array',
       items: { kind: 'reference', name: nameOf(type) },
     });
+  });
+
+  it('closes a list of a recursive object type with a reference', () => {
+    const list = extract(['type Category = { name: string; children: Category[] };'], 'Category[]');
+    const category = list.kind === 'array' ? list.items : undefined;
+    const children = propertyOf(category, 'children');
+    expect(children?.kind === 'array' ? children.items.kind : children?.kind).toBe('reference');
   });
 
   it('closes mutually recursive types with references', () => {
@@ -371,7 +387,7 @@ describe('opaque types', () => {
     const { checker, returnType } = inspectSubject({
       'subject.ts': [...TAGGED, `export declare function subject(): ${returns};`].join('\n'),
     });
-    return createLinkedTypeExtractor(ts, checker, readTag(checker)).extractType(returnType);
+    return createLinkedTypeExtractor(ts, checker).reading(readTag(checker)).extractType(returnType);
   };
 
   const cents: LinkedTypeInfo = { kind: 'opaque', tag: 'Cents', variant: 0 };

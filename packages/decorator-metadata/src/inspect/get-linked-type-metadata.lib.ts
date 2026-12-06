@@ -15,7 +15,7 @@ import type {
   LinkedMethodInfo,
   OpaqueTypeReader,
 } from './inspect.types';
-import type { LinkedTypeExtractor } from './linked-type-extractor.lib';
+import type { LinkedTypeExtractor, LinkedTypeReader } from './linked-type-extractor.lib';
 import { createLinkedTypeExtractor } from './linked-type-extractor.lib';
 import { resolvePosition } from './position.lib';
 import type { CachedProgram } from './program-cache.lib';
@@ -24,7 +24,7 @@ type TSClassDeclaration = import('typescript').ClassDeclaration;
 
 type Reader = Pick<CachedProgram, 'checker' | 'ts'> & {
   readonly classNode: TSClassDeclaration;
-  readonly extractor: LinkedTypeExtractor;
+  readonly extractor: LinkedTypeReader;
 };
 
 type MethodTypes = Pick<LinkedMethodInfo, 'params' | 'returnType'>;
@@ -45,6 +45,18 @@ const readMethodTypes = (m: StoredMethodMeta, reader: Reader): MethodTypes => {
     })),
     returnType: extractor.extractType(signature.getReturnType()),
   };
+};
+
+// The identity of a type is the number its object got from one extractor, so every class read
+// from one program shares the extractor: two classes that return one type then agree on it.
+const extractors = new WeakMap<CachedProgram['checker'], LinkedTypeExtractor>();
+
+const extractorOf = (program: CachedProgram): LinkedTypeExtractor => {
+  const known = extractors.get(program.checker);
+  if (known) return known;
+  const extractor = createLinkedTypeExtractor(program.ts, program.checker);
+  extractors.set(program.checker, extractor);
+  return extractor;
 };
 
 /**
@@ -69,7 +81,7 @@ export const getLinkedTypeMetadata = <T extends object>(
     checker: program.checker,
     ts: program.ts,
     classNode: declaration.value.node,
-    extractor: createLinkedTypeExtractor(program.ts, program.checker, readOpaque),
+    extractor: readOpaque ? extractorOf(program).reading(readOpaque) : extractorOf(program),
   };
   return ok({
     name: cls.name,
