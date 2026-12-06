@@ -163,7 +163,8 @@ A GraphQL output type is named after the TypeScript type it comes from.
   reaches them (`Order.shipping` is `OrderShipping`).
 - Two different TypeScript types never share a GraphQL type. A name collision,
   such as two `User` types from different modules, is a build error that
-  reports both declarations.
+  reports both declarations. `Query`, `Mutation` and `Subscription` are
+  reserved for the root types.
 - A declared type is defined once and can refer to itself:
   `type Category = { children: Category[] }` publishes `[Category!]!`.
 

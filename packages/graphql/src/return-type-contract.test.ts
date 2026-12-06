@@ -9,6 +9,7 @@ import { Mutation, Query, ResolveField, Resolver } from './index';
 import type { Shipping } from './test/fixtures/return-type-barrel-import.types';
 import { DeclaredPromise } from './test/fixtures/return-type-declared-promise';
 import type {
+  Level as OtherLevel,
   Page as OtherPage,
   User as OtherUser,
   Priced,
@@ -244,6 +245,36 @@ const success: Success<User> = { type: 'Success', value: ada };
 const failure: Failure<AppError> = { type: 'Failure', error: { message: 'boom' } };
 const cat: Cat = { meow: 'meow' };
 const loadUser = (): Result<User, AppError> => success;
+
+type MaybePetHolder = { readonly pet?: MaybePet };
+
+const linkOf = <T>(value: T) => {
+  type Chain = { readonly knot: Knot };
+  type Knot = { readonly chain: Chain | null; readonly value: T };
+  const knot: Knot = { chain: null, value };
+  const chain: Chain = { knot };
+  return { chain, knot };
+};
+const postLinks = linkOf(post);
+
+type Leveling<T> = (T extends Level ? Alpha : Beta) | Gamma;
+
+const keepOf = <T extends object>(value: T) => {
+  type Kept = { readonly [K in keyof T]: T[K] };
+  const kept: Kept = value;
+  return kept;
+};
+type Sparse = { readonly note?: string | undefined };
+type Dense = { readonly note: string | undefined };
+
+type Matrix = Matrix[];
+type Cover = { readonly title: string; [stamp]: Deep<string> };
+type Sheet = { readonly cover: Cover; readonly owner: User };
+
+type Subscription = { readonly id: string };
+type Plan = Subscription;
+interface ExtendedPlan extends Subscription {}
+type Grid = { readonly cells: Matrix; readonly owner: User };
 
 @Resolver()
 class DirectResult {
@@ -1445,6 +1476,130 @@ class GenericMethodTypeArgument {
   @Query()
   f<T extends User>(): Page<T> {
     return { items: [], total: 0 };
+  }
+}
+
+@Resolver()
+class OptionalNullableUnionAlias {
+  @Query()
+  holder(): MaybePetHolder {
+    return {};
+  }
+
+  @Query()
+  direct(): MaybePet | undefined {
+    return undefined;
+  }
+
+  @Query()
+  promised(): Promise<MaybePet | undefined> {
+    return Promise.resolve(cat);
+  }
+}
+
+@Resolver()
+class OptionalTwoLevelNullableAlias {
+  @Query()
+  f(): NullablePet | undefined {
+    return undefined;
+  }
+}
+
+@Resolver()
+class LocalChainFirst {
+  @Query()
+  chain() {
+    return linkOf(ada).chain;
+  }
+}
+
+@Resolver()
+class LocalKnotFirst {
+  @Query()
+  knot() {
+    return linkOf(ada).knot;
+  }
+}
+
+@Resolver()
+class LocalChainAfterKnot {
+  @Query()
+  chain(_knot?: typeof postLinks.knot) {
+    return postLinks.chain;
+  }
+}
+
+@Resolver()
+class SameNamedEnumMembers {
+  @Query()
+  a(): Leveling<Level.Low> {
+    return { alpha: 'a' };
+  }
+
+  @Query()
+  b(): Leveling<OtherLevel.Low> {
+    return { beta: 'b' };
+  }
+}
+
+@Resolver()
+class LocalTypeOptionality {
+  @Query()
+  a() {
+    return keepOf<Sparse>({});
+  }
+
+  @Query()
+  b() {
+    return keepOf<Dense>({ note: undefined });
+  }
+}
+
+@Resolver()
+class UnboundedSibling {
+  @Query()
+  f(): Sheet {
+    return { cover: { title: 'Q1', [stamp]: { next: null } }, owner: ada };
+  }
+}
+
+@Resolver()
+class ListOfItself {
+  @Query()
+  f(): Grid {
+    return { cells: [], owner: ada };
+  }
+}
+
+@Resolver()
+class ListOfItselfArgument {
+  @Query()
+  f(): Box<Matrix> {
+    return { value: [] };
+  }
+}
+
+@Resolver()
+class RootNamedTypeExtended {
+  @Query()
+  f(): ExtendedPlan {
+    return { id: '1' };
+  }
+}
+
+@Resolver()
+class RootNamedType {
+  @Query()
+  f(): Subscription {
+    return { id: '1' };
+  }
+}
+
+@Resolver()
+class RootNamedTypeAlias {
+  @Query()
+  f(): Plan {
+    return { id: '1' };
   }
 }
 
@@ -3138,7 +3293,7 @@ type Low {
     resolvers: [UnboundedGeneric],
     expected: {
       error:
-        'GraphQL output type Deep<string[][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][]> at Query.f.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next is nested inside itself too deeply to expand: a generic type that passes a new type argument to itself produces a new type at every level. Return a type that refers back to itself instead.',
+        'GraphQL output type Deep<string[][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][]> at Query.f.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next contains itself without end: it is a list of itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return an object type that refers back to itself instead.',
     },
   },
   {
@@ -3645,6 +3800,168 @@ type AccountContact {
         'Cannot name the GraphQL type for Page<T>: its type argument T is a type parameter that is not resolved to a concrete type. Pass a concrete named type instead.',
     },
   },
+  {
+    label: 'nullable union alias with an optional property, | undefined and a Promise',
+    resolvers: [OptionalNullableUnionAlias],
+    expected: `
+type Query {
+  holder: MaybePetHolder!
+  direct: MaybePet
+  promised: MaybePet
+}
+
+type MaybePetHolder {
+  pet: MaybePet
+}
+
+type Cat {
+  meow: String!
+}
+
+type Dog {
+  bark: String!
+}
+
+union MaybePet = Cat | Dog
+# unions {"MaybePet":{"Cat":["meow"],"Dog":["bark"]}}
+`,
+  },
+  {
+    label: 'alias of a nullable union alias with | undefined',
+    resolvers: [OptionalTwoLevelNullableAlias],
+    expected: `
+type Query {
+  f: Pet
+}
+
+type Cat {
+  meow: String!
+}
+
+type Dog {
+  bark: String!
+}
+
+union Pet = Cat | Dog
+# unions {"Pet":{"Cat":["meow"],"Dog":["bark"]}}
+`,
+  },
+  {
+    label: 'mutually recursive local types of a generic function, entered from either type',
+    resolvers: [LocalChainFirst, LocalKnotFirst],
+    expected: `
+type Query {
+  chain: Chain!
+  knot: Knot!
+}
+
+type Chain {
+  knot: Knot!
+}
+
+type Knot {
+  chain: Chain
+  value: User!
+}
+
+type User {
+  id: String!
+  name: String!
+}
+`,
+  },
+  {
+    label: 'mutually recursive local types of a generic function over two types',
+    resolvers: [LocalKnotFirst, LocalChainAfterKnot],
+    expected: {
+      error:
+        'GraphQL type name conflict: Chain names two different types that are both written Chain (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<> = { knot: return-type-contract.test.ts<> = { chain: Chain | null; value: return-type-contract.test.ts<> } } and the other to return-type-contract.test.ts<> = { knot: return-type-contract.test.ts<> = { chain: Chain | null; value: return-type-contract.test.ts<> } }. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+    },
+  },
+  {
+    label: 'members of two enums of one name as type arguments',
+    resolvers: [SameNamedEnumMembers],
+    expected: {
+      error:
+        'GraphQL type name conflict: LevelingLow names two different types that are both written Leveling<Level.Low> (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<return-type-contract.test.ts Level.Low> and the other to return-type-contract.test.ts<test/fixtures/return-type-other-module.types.ts Level.Low>. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+    },
+  },
+  {
+    label: 'local type of a generic function with an optional and a required property',
+    resolvers: [LocalTypeOptionality],
+    expected: {
+      error:
+        'GraphQL type name conflict: Kept names two different types that are both written Kept (return-type-contract.test.ts). One resolves to return-type-contract.test.ts<> = { note?: string | undefined } and the other to return-type-contract.test.ts<> = { note: string | undefined }. Rename one of the types they refer to, or, when the type is declared inside a generic function or class, declare it at module level and pass the type as a type argument.',
+    },
+  },
+  {
+    label: 'a type next to an unpublished type that expands without end',
+    resolvers: [UnboundedSibling],
+    expected: `
+type Query {
+  f: Sheet!
+}
+
+type Sheet {
+  cover: Cover!
+  owner: User!
+}
+
+type Cover {
+  title: String!
+}
+
+type User {
+  id: String!
+  name: String!
+}
+`,
+  },
+  {
+    label: 'a list of itself',
+    resolvers: [ListOfItself],
+    expected: {
+      error:
+        'GraphQL output type Matrix at Query.f.cells contains itself without end: it is a list of itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return an object type that refers back to itself instead.',
+    },
+  },
+  {
+    label: 'a list of itself as a type argument',
+    resolvers: [ListOfItselfArgument],
+    expected: {
+      error:
+        'Cannot name the GraphQL type for Box<Matrix>: its type argument Matrix has no name. Declare a named type for the argument and pass that instead.',
+    },
+  },
+  {
+    label: 'a type named Subscription',
+    resolvers: [RootNamedType],
+    expected: {
+      error:
+        'GraphQL type name conflict: Subscription (return-type-contract.test.ts) cannot be published as Subscription. GraphQL reserves Query, Mutation and Subscription for the root operation types. Rename the type, or declare an interface of another name that extends it (interface Other extends Subscription {}) and return that.',
+    },
+  },
+  {
+    label: 'an alias of a type named Subscription',
+    resolvers: [RootNamedTypeAlias],
+    expected: {
+      error:
+        'GraphQL type name conflict: Subscription (return-type-contract.test.ts) cannot be published as Subscription. GraphQL reserves Query, Mutation and Subscription for the root operation types. Rename the type, or declare an interface of another name that extends it (interface Other extends Subscription {}) and return that.',
+    },
+  },
+  {
+    label: 'an interface extending a type named Subscription',
+    resolvers: [RootNamedTypeExtended],
+    expected: `
+type Query {
+  f: ExtendedPlan!
+}
+
+type ExtendedPlan {
+  id: String!
+}
+`,
+  },
 ];
 
 describe('return type to SDL contract', () => {
@@ -3695,6 +4012,8 @@ const fieldObjectSelection = '{ f { profile { name } } }';
 const chainedSelection = '{ f { latest { title words } } }';
 const refundSelection = '{ f { amount } }';
 const mutationSelection = 'mutation { rename { name } }';
+const nullableAliasSelection =
+  '{ direct { __typename } promised { __typename ... on Cat { meow } } }';
 type ExecutionRow = {
   readonly label: string;
   readonly resolvers: Resolvers;
@@ -3919,6 +4238,12 @@ const executionRows: readonly ExecutionRow[] = [
     expected: {
       error: 'Generated GraphQL schema is not valid:\nQuery root type must be provided.',
     },
+  },
+  {
+    label: 'a nullable union alias with | undefined',
+    resolvers: [OptionalNullableUnionAlias],
+    query: nullableAliasSelection,
+    expected: { data: { direct: null, promised: { __typename: 'Cat', meow: 'meow' } } },
   },
 ];
 

@@ -20,11 +20,21 @@ type TSTypeNode = import('typescript').TypeNode;
 // other recursion returns to a type that is already expanded and becomes a reference.
 const UNBOUNDED_NESTING = 64;
 
+type Identities = {
+  readonly settled: Map<TSType, string>;
+  /** The types whose identity is being computed, outermost first. */
+  readonly open: TSType[];
+  /** For each open type, the outermost open type that its computation reached again. */
+  readonly reached: number[];
+};
+
 type Context = {
   readonly ts: TypeScriptModule;
   readonly checker: TSTypeChecker;
   readonly names: Map<TSType, TypeName | undefined>;
-  readonly identities: Map<TSType, string>;
+  readonly identities: Identities;
+  /** The types being described as a type argument, which a list of itself reaches again. */
+  readonly describing: Set<TSType>;
 };
 
 type Declared = {
@@ -43,10 +53,12 @@ type Scope = {
   /** How many expansions of each declaration are in progress. */
   readonly nesting: Map<TSSymbol, number>;
   /**
-   * The types that nested past the limit. Once there is one the extraction has no usable result,
-   * and going on would expand every other branch of the same type to the limit as well.
+   * The declarations that nested past the limit. Expanding one again would take every other
+   * branch of it to the limit as well, while a type declared elsewhere is still read in full.
    */
-  readonly unbounded: string[];
+  readonly unbounded: Set<TSSymbol>;
+  /** The lists and promises being read, which `type Matrix = Matrix[]` reaches again. */
+  readonly wrapping: Set<TSType>;
 };
 
 const spell = (type: TSType, ctx: Context): string =>
@@ -102,17 +114,29 @@ const countMembers = (types: readonly TSType[], ctx: Context): number => {
   return types.length - booleans.length + (booleans.length > 0 ? 1 : 0);
 };
 
+// `X | undefined` keeps no alias when `X` already holds null: the non-nullable part drops the
+// null that belongs to `X`, and no public API removes undefined alone. The checker records the
+// unions a union was written from in `origin`, which is where `X` is still found.
+const writtenUnionOf = (type: TSUnionType, ctx: Context): TSUnionType | undefined => {
+  const { origin } = type as TSUnionType & { readonly origin?: TSType };
+  if (!origin?.isUnion()) return undefined;
+  const [written, ...rest] = splitNullish(origin, ctx).members;
+  return written?.isUnion() && rest.length === 0 ? written : undefined;
+};
+
 // An alias names a union only when what is left of it without null and undefined is still a
 // union: `type Users = User[]` in `Users | null` names an array. The alias of `X` survives on the
 // non-nullable part of `X | null`, which is where an optional property, a nullable return and a
 // type argument all leave it.
-const namedUnionOf = (type: TSUnionType, ctx: Context): NamedUnion | undefined => {
+function namedUnionOf(type: TSUnionType, ctx: Context): NamedUnion | undefined {
   if (countMembers(splitNullish(type, ctx).members, ctx) < 2) return undefined;
   const nonNullable = ctx.checker.getNonNullableType(type);
   const holder = [nonNullable, type].find((candidate) => candidate.aliasSymbol !== undefined);
   const declared = holder && declaredOf(holder, ctx);
-  return holder && declared ? { holder, declared } : undefined;
-};
+  if (holder && declared) return { holder, declared };
+  const written = writtenUnionOf(type, ctx);
+  return written && namedUnionOf(written, ctx);
+}
 
 const elementOf = (type: TSType, ctx: Context): TSType | undefined =>
   ctx.checker.isArrayType(type)
@@ -143,10 +167,23 @@ const sortedIdentities = (types: readonly TSType[], ctx: Context): string =>
 
 const structureOf = (type: TSType, ctx: Context): string => {
   if (type.isUnion()) return sortedIdentities(type.types, ctx);
-  const properties = type
-    .getProperties()
-    .map((prop) => `${prop.getName()}: ${identityOf(ctx.checker.getTypeOfSymbol(prop), ctx)}`);
+  const properties = type.getProperties().map((prop) => {
+    const optional = checkFlag(prop.flags, ctx.ts.SymbolFlags.Optional) ? '?' : '';
+    return `${prop.getName()}${optional}: ${identityOf(ctx.checker.getTypeOfSymbol(prop), ctx)}`;
+  });
   return `{ ${properties.join('; ')} }`;
+};
+
+// An enum member, a type parameter and a unique symbol are spelled by a name that two
+// declarations can share.
+const spelledIdentity = (type: TSType, spelled: string, ctx: Context): string => {
+  const { Enum, EnumMember, TypeParameter, Variable } = ctx.ts.SymbolFlags;
+  const symbol = type.getSymbol();
+  const declaration =
+    symbol && checkFlag(symbol.flags, Enum | EnumMember | TypeParameter | Variable)
+      ? symbol.declarations?.[0]
+      : undefined;
+  return declaration ? `${positionOf(declaration)} ${spelled}` : spelled;
 };
 
 const declaredIdentity = (type: TSType, declared: Declared, ctx: Context): string => {
@@ -174,20 +211,39 @@ const computeIdentity = (type: TSType, spelled: string, ctx: Context): string =>
   if (element) return `${type.symbol.getName()}<${identityOf(element, ctx)}>`;
   const declared = declaredOf(type, ctx);
   if (declared) return declaredIdentity(type, declared, ctx);
-  return isStructured(type, ctx) ? structureOf(type, ctx) : spelled;
+  return isStructured(type, ctx) ? structureOf(type, ctx) : spelledIdentity(type, spelled, ctx);
+};
+
+const reachBack = (reached: number[], outermost: number): void => {
+  const last = reached.length - 1;
+  if (last >= 0) reached[last] = Math.min(reached[last] ?? outermost, outermost);
 };
 
 // Two types get the same identity exactly when they are the same declaration with the same type
 // arguments. The printed type cannot stand in for that: it truncates, and it spells two types of
 // one name from different modules alike.
 function identityOf(type: TSType, ctx: Context): string {
-  const known = ctx.identities.get(type);
+  const { settled, open, reached } = ctx.identities;
+  const known = settled.get(type);
   if (known !== undefined) return known;
   const spelled = spell(type, ctx);
-  // A recursive type reaches itself again while its identity is being computed.
-  ctx.identities.set(type, spelled);
+  // A recursive type reaches itself again while its identity is being computed, and is spelled
+  // there.
+  const back = open.indexOf(type);
+  if (back >= 0) {
+    reachBack(reached, back);
+    return spelled;
+  }
+  const depth = open.push(type) - 1;
+  reached.push(Number.POSITIVE_INFINITY);
   const identity = computeIdentity(type, spelled, ctx);
-  ctx.identities.set(type, identity);
+  open.pop();
+  const outermost = reached.pop() ?? depth;
+  // An identity that spells a type of a cycle depends on which type of the cycle the computation
+  // entered at. It is computed again wherever it is asked for and never kept, so the identity of
+  // a type is the same whichever type was met first.
+  if (outermost > depth) settled.set(type, identity);
+  if (outermost < depth) reachBack(reached, outermost);
   return identity;
 }
 
@@ -226,9 +282,17 @@ const unionArgument = (type: TSUnionType, text: string, ctx: Context): TypeArgum
   return { kind: 'union', types, text };
 };
 
+const arrayArgument = (type: TSType, element: TSType, text: string, ctx: Context): TypeArgument => {
+  if (ctx.describing.has(type)) return { kind: 'other', text };
+  ctx.describing.add(type);
+  const items = argumentOf(element, ctx);
+  ctx.describing.delete(type);
+  return { kind: 'array', items, text };
+};
+
 const declaredArgument = (type: TSType, text: string, ctx: Context): TypeArgument => {
   const element = elementOf(type, ctx);
-  if (element) return { kind: 'array', items: argumentOf(element, ctx), text };
+  if (element) return arrayArgument(type, element, text, ctx);
   const declared = getPromisedType(type) ? undefined : declaredOf(type, ctx);
   return (declared && referenceTo(type, declared, ctx)) ?? { kind: 'other', text };
 };
@@ -251,10 +315,8 @@ const defineOnce = (
 ): LinkedTypeInfo => {
   if (scope.expanded.has(holder)) return { kind: 'reference', name };
   const nesting = scope.nesting.get(symbol) ?? 0;
-  if (nesting >= UNBOUNDED_NESTING) {
-    scope.unbounded.push(name.text);
-    return { kind: 'unbounded', text: name.text };
-  }
+  if (nesting >= UNBOUNDED_NESTING) scope.unbounded.add(symbol);
+  if (scope.unbounded.has(symbol)) return { kind: 'unbounded', text: name.text };
   scope.expanded.add(holder);
   scope.nesting.set(symbol, nesting + 1);
   const definition = define();
@@ -367,14 +429,16 @@ const extractUnion = (type: TSUnionType, scope: Scope, ctx: Context): LinkedType
 
 const extractWrapper = (type: TSType, scope: Scope, ctx: Context): LinkedTypeInfo | undefined => {
   const element = elementOf(type, ctx);
-  if (element) return { kind: 'array', items: extract(element, scope, ctx) };
-  const promised = getPromisedType(type);
-  return promised ? { kind: 'promise', inner: extract(promised, scope, ctx) } : undefined;
+  const wrapped = element ?? getPromisedType(type);
+  if (!wrapped) return undefined;
+  if (scope.wrapping.has(type)) return { kind: 'unbounded', text: spell(type, ctx) };
+  scope.wrapping.add(type);
+  const inner = extract(wrapped, scope, ctx);
+  scope.wrapping.delete(type);
+  return element ? { kind: 'array', items: inner } : { kind: 'promise', inner };
 };
 
 function extract(type: TSType, scope: Scope, ctx: Context): LinkedTypeInfo {
-  const [unbounded] = scope.unbounded;
-  if (unbounded !== undefined) return { kind: 'unbounded', text: unbounded };
   const flags = type.getFlags();
   const value = extractPrimitive(flags, ctx.ts) ?? extractLiteral(type, flags, ctx.ts);
   if (value) return value;
@@ -395,10 +459,21 @@ export const createLinkedTypeExtractor = (
   ts: TypeScriptModule,
   checker: TSTypeChecker,
 ): LinkedTypeExtractor => {
-  const ctx: Context = { ts, checker, names: new Map(), identities: new Map() };
+  const ctx: Context = {
+    ts,
+    checker,
+    names: new Map(),
+    identities: { settled: new Map(), open: [], reached: [] },
+    describing: new Set(),
+  };
+  const newScope = (): Scope => ({
+    expanded: new Set(),
+    nesting: new Map(),
+    unbounded: new Set(),
+    wrapping: new Set(),
+  });
   return {
-    extractType: (type) =>
-      extract(type, { expanded: new Set(), nesting: new Map(), unbounded: [] }, ctx),
+    extractType: (type) => extract(type, newScope(), ctx),
     denotes: (annotation, type) => denotes(annotation, type, false, ctx),
   };
 };

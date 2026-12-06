@@ -187,7 +187,7 @@ describe('typeInfoToGraphqlType internal error paths', () => {
       /type name conflict: Score/,
     );
     expect(() => convertTypeInfoToGraphqlRef(object, ctx, 'Query')).toThrow(
-      /type name conflict: Query/,
+      /cannot be published as Query\. GraphQL reserves Query, Mutation and Subscription/,
     );
   });
 

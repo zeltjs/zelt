@@ -117,6 +117,24 @@ describe('declared type identity', () => {
     expect(overPost).not.toBe(overUser);
     expect(overUserAgain).toBe(overUser);
   });
+
+  it('is the same for mutually recursive local types whichever is met first', () => {
+    const declarations = [
+      ...MODELS,
+      'const link = <T,>(value: T) => { type Chain = { knot: Knot }; type Knot = { chain: Chain | null; value: T }; const knot: Knot = { chain: null, value }; const chain: Chain = { knot }; return { chain, knot }; };',
+      'declare const user: User;',
+    ];
+    const chainFirst = extractReturn([
+      ...declarations,
+      'export function subject() { return { chain: link(user).chain, knot: link(user).knot }; }',
+    ]);
+    const knotFirst = extractReturn([
+      ...declarations,
+      'export function subject() { return { knot: link(user).knot, chain: link(user).chain }; }',
+    ]);
+    expect(identitiesOf(knotFirst)).toEqual(identitiesOf(chainFirst).toReversed());
+    expect(new Set(identitiesOf(chainFirst)).size).toBe(2);
+  });
 });
 
 describe('declared types are defined once', () => {
@@ -201,6 +219,26 @@ describe('declared types are defined once', () => {
     const type = extract(['type Deep<T> = { readonly next: Deep<T[]> };'], 'Deep<string>');
     const text = JSON.stringify(type);
     expect(text).toMatch(/"kind":"unbounded","text":"Deep<string(\[\])+>"/);
+  });
+
+  it('reads the types next to one that has no end in full', () => {
+    const type = extract(
+      [
+        ...MODELS,
+        'type Deep<T> = { readonly next: Deep<T[]> };',
+        'type Holder = { readonly deep: Deep<string>; readonly user: User };',
+      ],
+      'Holder',
+    );
+    expect(propertiesOf(propertyOf(type, 'user')).map((property) => property.name)).toEqual([
+      'id',
+      'name',
+    ]);
+  });
+
+  it('stops a list of itself', () => {
+    const type = extract(['type Matrix = Matrix[];'], 'Matrix');
+    expect(type).toEqual({ kind: 'array', items: { kind: 'unbounded', text: 'Matrix' } });
   });
 });
 

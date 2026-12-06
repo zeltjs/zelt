@@ -83,7 +83,7 @@ export type LinkedTypeInfo =
     }
   | { kind: 'reference'; readonly name: TypeName }
   | { kind: 'typeParameter'; readonly name: string }
-  /** A generic type that keeps instantiating itself with new type arguments. */
+  /** A list of itself, or a generic type that keeps instantiating itself with new type arguments. */
   | { kind: 'unbounded'; readonly text: string }
   | { kind: 'unknown' };
 

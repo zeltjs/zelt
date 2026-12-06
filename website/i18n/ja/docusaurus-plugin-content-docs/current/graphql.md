@@ -1080,9 +1080,9 @@ GraphQL の出力型の名前は、元になった TypeScript の型から決ま
 
 これ以外の型引数はビルドエラーです。インラインのオブジェクト、alias のないユニオン（`Record<'a' | 'b', T>`・`Pick<T, 'a' | 'b'>`・`Omit<T, 'a' | 'b'>` のキーを含む）、負の数や小数のリテラル、英数字を含まない文字列リテラル、ジェネリックなリゾルバクラスやメソッドの型パラメータが該当します。型引数に名前のある型を宣言して渡すか、具体化した型全体に alias を付けてください。`type Contact = Pick<Account, 'email' | 'plan'>` は `Contact` になります。
 
-異なる TypeScript の型が 1 つの GraphQL 型にまとめられることはありません。別々のモジュールで宣言した 2 つの `User` のように同じ名前になる場合は、両方の宣言位置を示してビルドが失敗します。どちらかの名前を変えてください。ジェネリックな関数やクラスの中で宣言した型は、具体化のたびに別の型になります。モジュールの直下で宣言し、型を型引数として渡してください。
+異なる TypeScript の型が 1 つの GraphQL 型にまとめられることはありません。別々のモジュールで宣言した 2 つの `User` のように同じ名前になる場合は、両方の宣言位置を示してビルドが失敗します。どちらかの名前を変えてください。ジェネリックな関数やクラスの中で宣言した型は、具体化のたびに別の型になります。モジュールの直下で宣言し、型を型引数として渡してください。`Query`、`Mutation`、`Subscription` という名前は GraphQL がルート型のために予約しているため、この名前の型もビルドエラーです。型の名前を変えるか、`interface Plan extends Subscription {}` を宣言してそちらを返してください。単なる alias（`type Plan = Subscription`）では名前が `Subscription` のままです。
 
-宣言された型は 1 回だけ定義され、直接でも別の型を経由しても自分自身を参照できます。`type Category = { name: string; children: Category[] }` は `children: [Category!]!` を公開します。`type Deep<T> = { next: Deep<T[]> }` のように、階層ごとに新しい型引数を自分自身へ渡すジェネリック型は終わりがないため、ビルドエラーです。
+宣言された型は 1 回だけ定義され、直接でも別の型を経由しても自分自身を参照できます。`type Category = { name: string; children: Category[] }` は `children: [Category!]!` を公開します。`type Deep<T> = { next: Deep<T[]> }` のように、階層ごとに新しい型引数を自分自身へ渡すジェネリック型は終わりがないため、ビルドエラーです。`type Matrix = Matrix[]` のように自分自身のリストである型も同じです。
 
 文字列リテラルのユニオンは enum になり、値はリテラルを大文字のスネークケースにしたものです。1 つの enum の 2 つのリテラルが同じ値になる場合（`'foo'` と `'Foo'` はどちらも `FOO`）、1 つの enum 名が異なるリテラルの集合を指す場合、enum がリストのリストの中にある場合は、ビルドが失敗します。
 
@@ -1138,7 +1138,7 @@ type NotFound {
 union ResultUserNotFound = FailureNotFound | SuccessUser
 ```
 
-名前は `Promise`、`Promise` の alias、`| null`、配列、省略可能なプロパティ、推論された戻り値の型を通しても保たれます。`type UserLookup = Result<User, NotFound>` のように具体化した型へ alias を付けると、union の名前は `UserLookup` になります。nullable な型は、`null` と `undefined` を除いた部分がそれ自体ユニオンであるときに限り、その部分の alias を名前に使います。`type MaybePet = Pet | null` は union `Pet` になり、さらに外側の alias である `type OptionalPet = MaybePet | undefined` は、別の union `OptionalPet` になります。union のメンバーはコードユニット順に並ぶため、大文字が小文字より先になります。
+名前は `Promise`、`Promise` の alias、`| null`、配列、省略可能なプロパティ、推論された戻り値の型を通しても保たれます。`type UserLookup = Result<User, NotFound>` のように具体化した型へ alias を付けると、union の名前は `UserLookup` になります。nullable な型は、`null` と `undefined` を除いた部分がそれ自体ユニオンであるときに限り、その部分の alias を名前に使います。`type MaybePet = Pet | null` は union `Pet` になり、さらに外側の alias である `type OptionalPet = MaybePet | undefined` は、別の union `OptionalPet` になります。`type NullablePet = Cat | Dog | null` のように alias 自身のメンバーに `null` がある場合は union `NullablePet` になり、そこへ `| undefined` や省略可能なプロパティが加わっても同じです。union のメンバーはコードユニット順に並ぶため、大文字が小文字より先になります。
 
 実行時は、識別用のフィールドがすべて戻り値自身のプロパティとして存在するメンバーを選びます。該当するメンバーがちょうど 1 つでなければ、リクエストは失敗します。メンバーの識別用フィールドは、getter ではない必須プロパティです。あるメンバーの値が別のメンバーにも該当しうる場合、ビルドが失敗します。別のメンバーの識別用フィールドがすべて、最初のメンバーが必須または省略可能として宣言するプロパティである場合です。`{ radius: number; side?: number } | { side: number }` は、`{ radius: 1, side: 2 }` が両方に該当するためビルドエラーになります。値が宣言された型のほかに持つプロパティは検査しません。`kind: 'paid'` のような判別用リテラルの値でメンバーを決める機能は未実装なので、そうしたリテラルだけが異なるメンバーはビルドエラーになります。
 

@@ -14,3 +14,11 @@ export type Priced = {
   readonly label: string;
   readonly amount: GqlOutput<typeof Cents>;
 };
+
+// One member more than the enum of the same name it is compared with, so neither is assignable
+// to the other.
+export enum Level {
+  Low = 'low',
+  High = 'high',
+  Peak = 'peak',
+}

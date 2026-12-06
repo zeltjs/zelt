@@ -1,4 +1,4 @@
-import { match } from 'ts-pattern';
+import { match, P } from 'ts-pattern';
 import type { AnyGqlScalar } from './gql-scalar.lib';
 
 export type GraphqlScalarRef = {
@@ -45,26 +45,25 @@ export type ScalarOwner = {
 
 type ClaimedOwner = ObjectOwner | UnionOwner | EnumOwner | ScalarOwner;
 
-type GraphqlTypeOwner = { kind: 'builtin' } | { kind: 'model' } | ClaimedOwner;
+type ReservedOwner = { kind: 'root' } | { kind: 'builtin' };
+
+type GraphqlTypeOwner = ReservedOwner | { kind: 'model' } | ClaimedOwner;
 
 /** Every GraphQL type kind shares one namespace, so one map says who owns each name. */
 export type GraphqlTypeRegistry = Map<string, GraphqlTypeOwner>;
 
-const BUILT_IN_TYPE_NAMES = [
-  'String',
-  'Float',
-  'Int',
-  'Boolean',
-  'ID',
-  'Query',
-  'Mutation',
-  'Subscription',
-];
+const ROOT_TYPE_NAMES = ['Query', 'Mutation', 'Subscription'];
+
+const BUILT_IN_SCALAR_NAMES = ['String', 'Float', 'Int', 'Boolean', 'ID'];
+
+const ownedBy = (names: readonly string[], owner: GraphqlTypeOwner): [string, GraphqlTypeOwner][] =>
+  names.map((name) => [name, owner]);
 
 export const createGraphqlTypeRegistry = (modelNames: ReadonlySet<string>): GraphqlTypeRegistry =>
   new Map<string, GraphqlTypeOwner>([
-    ...BUILT_IN_TYPE_NAMES.map((name): [string, GraphqlTypeOwner] => [name, { kind: 'builtin' }]),
-    ...[...modelNames].map((name): [string, GraphqlTypeOwner] => [name, { kind: 'model' }]),
+    ...ownedBy(BUILT_IN_SCALAR_NAMES, { kind: 'builtin' }),
+    ...ownedBy(ROOT_TYPE_NAMES, { kind: 'root' }),
+    ...ownedBy([...modelNames], { kind: 'model' }),
   ]);
 
 export const isSameSet = (left: readonly string[], right: readonly string[]): boolean => {
@@ -155,6 +154,25 @@ const scalarConflict = (
     ? undefined
     : `GraphQL scalar name conflict: ${name} names both ${describeScalar(holder)} and ${describeScalar(candidate)}`;
 
+const describeCandidate = (candidate: ClaimedOwner): string =>
+  candidate.kind === 'object' || candidate.kind === 'union'
+    ? describeOwner(candidate)
+    : `the ${candidate.kind}`;
+
+// The message has to say how to get out: the name comes from the TypeScript declaration, and an
+// alias of an object type keeps the name of the type it stands for.
+const reservedName = (name: string, holder: ReservedOwner, candidate: ClaimedOwner): string => {
+  const reason =
+    holder.kind === 'root'
+      ? 'GraphQL reserves Query, Mutation and Subscription for the root operation types'
+      : `${name} is a built-in GraphQL scalar`;
+  const advice =
+    candidate.kind === 'object' && candidate.declared
+      ? `Rename the type, or declare an interface of another name that extends it (interface Other extends ${name} {}) and return that.`
+      : 'Give it another name.';
+  return `GraphQL type name conflict: ${describeCandidate(candidate)} cannot be published as ${name}. ${reason}. ${advice}`;
+};
+
 // Decides whether a claim on a taken name comes from the same owner. Sameness is never decided
 // by the name: two TypeScript types that would share a GraphQL name are rejected instead of
 // having their fields merged.
@@ -175,6 +193,7 @@ const conflictBetween = (
     )
     .with([{ kind: 'enum' }, { kind: 'enum' }], ([h, c]) => enumConflict(name, h, c))
     .with([{ kind: 'scalar' }, { kind: 'scalar' }], ([h, c]) => scalarConflict(name, h, c))
+    .with([{ kind: 'root' }, P._], [{ kind: 'builtin' }, P._], ([h, c]) => reservedName(name, h, c))
     .otherwise(
       () =>
         `GraphQL type name conflict: ${name} is used as both ${holder.kind} and ${candidate.kind}`,
@@ -217,7 +236,7 @@ export const graphqlTypeOwners = (registry: GraphqlTypeRegistry): GraphqlTypeOwn
       .with({ kind: 'object' }, (object) => owners.objects.push([name, object]))
       .with({ kind: 'enum' }, (enumeration) => owners.enums.push([name, enumeration]))
       .with({ kind: 'union' }, (union) => owners.unions.push([name, union]))
-      .with({ kind: 'builtin' }, { kind: 'model' }, () => undefined)
+      .with({ kind: 'root' }, { kind: 'builtin' }, { kind: 'model' }, () => undefined)
       .exhaustive();
   }
   return owners;
