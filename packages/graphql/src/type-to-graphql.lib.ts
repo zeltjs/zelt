@@ -535,7 +535,7 @@ function convert(type: GraphqlOutputTypeInfo, ctx: GraphqlTypeContext, site: Sit
     })
     .with({ kind: 'unbounded' }, (t) => {
       throw new Error(
-        `GraphQL output type ${t.text} at ${site.path} contains itself without end: it is a list of itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return an object type that refers back to itself instead.`,
+        `GraphQL output type ${t.text} at ${site.path} contains itself without end: it is a list of itself, an object type without a name that holds itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return a declared object type that refers back to itself instead.`,
       );
     })
     .with({ kind: 'unknown' }, () => {

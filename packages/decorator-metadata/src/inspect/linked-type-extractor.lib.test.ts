@@ -185,6 +185,25 @@ describe('declared types are defined once', () => {
     expect(children?.kind === 'array' ? children.items.kind : children?.kind).toBe('reference');
   });
 
+  it('stops a list of an object without a name that holds the list', () => {
+    const list = extract(
+      ['interface Holder { node: { value: string; children: Holder["node"][] } }'],
+      'Holder["node"][]',
+    );
+    const node = list.kind === 'array' ? list.items : undefined;
+    expect(propertyOf(node, 'children')?.kind).toBe('unbounded');
+  });
+
+  it('stops an object without a name that holds itself', () => {
+    const node = extract(
+      ['interface Holder { node: { value: string; next: Holder["node"] | null } }'],
+      'Holder["node"]',
+    );
+    expect(withoutNullish(propertyOf(node, 'next')).map((member) => member.kind)).toEqual([
+      'unbounded',
+    ]);
+  });
+
   it('closes mutually recursive types with references', () => {
     const type = extract(
       [

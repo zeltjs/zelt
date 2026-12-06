@@ -1100,6 +1100,18 @@ class ResolveFieldOnlyField {
   }
 }
 
+interface NodeHolder {
+  node: { value: string; children: NodeHolder['node'][] };
+}
+
+@Resolver()
+class UnnamedRecursiveObject {
+  @Query()
+  f(): NodeHolder['node'][] {
+    return [];
+  }
+}
+
 @Resolver()
 class RecursiveGeneric {
   @Query()
@@ -3224,6 +3236,14 @@ type Handle {
 `,
   },
   {
+    label: 'list of an object without a name that holds the list',
+    resolvers: [UnnamedRecursiveObject],
+    expected: {
+      error:
+        'GraphQL output type { value: string; children: any[]; }[] at Query.f.children contains itself without end: it is a list of itself, an object type without a name that holds itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return a declared object type that refers back to itself instead.',
+    },
+  },
+  {
     label: 'recursive generic type',
     resolvers: [RecursiveGeneric],
     expected: `
@@ -3344,7 +3364,7 @@ type Low {
     resolvers: [UnboundedGeneric],
     expected: {
       error:
-        'GraphQL output type Deep<string[][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][]> at Query.f.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next contains itself without end: it is a list of itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return an object type that refers back to itself instead.',
+        'GraphQL output type Deep<string[][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][][]> at Query.f.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next contains itself without end: it is a list of itself, an object type without a name that holds itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return a declared object type that refers back to itself instead.',
     },
   },
   {
@@ -3973,7 +3993,7 @@ type User {
     resolvers: [ListOfItself],
     expected: {
       error:
-        'GraphQL output type Matrix at Query.f.cells contains itself without end: it is a list of itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return an object type that refers back to itself instead.',
+        'GraphQL output type Matrix at Query.f.cells contains itself without end: it is a list of itself, an object type without a name that holds itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return a declared object type that refers back to itself instead.',
     },
   },
   {
