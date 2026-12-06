@@ -1084,7 +1084,7 @@ GraphQL の出力型の名前は、元になった TypeScript の型から決ま
 
 宣言された型は 1 回だけ定義され、直接でも別の型を経由しても自分自身を参照できます。`type Category = { name: string; children: Category[] }` は `children: [Category!]!` を公開します。`type Deep<T> = { next: Deep<T[]> }` のように、階層ごとに新しい型引数を自分自身へ渡すジェネリック型は終わりがないため、ビルドエラーです。`type Matrix = Matrix[]` のように自分自身のリストである型も同じです。
 
-文字列リテラルのユニオンは enum になり、値はリテラルを大文字のスネークケースにしたものです。1 つの enum の 2 つのリテラルが同じ値になる場合（`'foo'` と `'Foo'` はどちらも `FOO`）、1 つの enum 名が異なるリテラルの集合を指す場合、enum がリストのリストの中にある場合は、ビルドが失敗します。
+文字列リテラルのユニオンは enum になり、値はリテラルを大文字のスネークケースにしたものです。値は、ユニオンを書いた順に関係なく、アルファベット順に並びます。1 つの enum の 2 つのリテラルが同じ値になる場合（`'foo'` と `'Foo'` はどちらも `FOO`）、1 つの enum 名が異なるリテラルの集合を指す場合、enum がリストのリストの中にある場合は、ビルドが失敗します。
 
 ビルドは、生成した SDL を GraphQL スキーマとして検証します。`Query` のフィールドがないスキーマと、名前が `__` で始まるプロパティはビルドエラーです。
 
@@ -1166,6 +1166,7 @@ model ではない `@ResolveField()` の親は、query・mutation・フィール
 - ネストした宣言済みの型は、経路からの名前を使わなくなりました。`OwnerUser` は `User` になります。ジェネリック型の中（`PageItems` は `User`）やインラインの戻り値の中（`FPayloadUser` は `User`）にネストした型も同じです。
 - ジェネリック型には型引数が付きます。`Page` は `PageUser` に、`Partial<User>` は `PartialUser` に、`Result` の union は `ResultUserNotFound`（メンバーは `SuccessUser` と `FailureNotFound`）になります。
 - 宣言された戻り値の型は、常に自分の名前を使います。基底クラスから継承したメソッドの戻り値は `<フィールド名>Payload` でしたが、宣言された名前になります。推論されたインラインオブジェクトの戻り値は `Object` でしたが、ルートでは `<フィールド名>Payload`、`@ResolveField()` では `<親の名前><フィールド名>` になります。
+- enum の値はアルファベット順に並ぶようになりました。以前はコンパイラがリテラルに出会った順で、ビルドごとに変わることがありました。
 - enum の名前は 3 か所で変わります。ルートフィールドが返す TypeScript の `enum` は最初のメンバーの名前でしたが、enum の名前になります。ルートの `State | null` は、直接書いても `type MaybeState = State | null` と書いても `State` になります。ジェネリック型の中の enum は、ジェネリック型の新しい名前に従います（`PageItems` は `PageStateItems`）。
 - union のメンバーはコードユニット順に並びます。
 - `GqlOutput<typeof Scalar>` は、上の節に挙げたすべての場所で認識されます。元のオブジェクト型（`PricedAmount`・`InvoiceLines`）を公開していたフィールドは、スカラーを公開します。

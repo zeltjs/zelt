@@ -194,8 +194,8 @@ schema without a `Query` field is a build error.
 Breaking renames: nested declared types drop their path name (`OwnerUser`
 becomes `User`), generic types gain their type arguments (`Page` becomes
 `PageUser`), a declared or inferred return type no longer falls back to
-`<Field>Payload` or `Object`, some enum names change, and union members are
-sorted. Inputs that used to be merged into one type are build errors. The
+`<Field>Payload` or `Object`, some enum names change, and union members and
+enum values are sorted. Inputs that used to be merged into one type are build errors. The
 [GraphQL guide](https://zeltjs.com/docs/graphql#output-type-names) lists every
 case and every place a scalar is read. Regenerate prebuilt output and update
 client operations after upgrading.

@@ -2991,13 +2991,13 @@ type Leveled {
 }
 
 enum Level {
-  LOW
   HIGH
+  LOW
 }
 
 enum LeveledLevel {
-  LOW
   HIGH
+  LOW
 }
 `,
   },
@@ -3536,7 +3536,7 @@ union Sighting = Sparrow | Trout
     resolvers: [QueryItemStatus, MutationItemStatus],
     expected: {
       error:
-        'Duplicate GraphQL enum with incompatible values: ItemPayloadStatus holds "in-stock" | "absent" in one place and "absent" | "in_stock" in another',
+        'Duplicate GraphQL enum with incompatible values: ItemPayloadStatus holds "absent" | "in-stock" in one place and "absent" | "in_stock" in another',
     },
   },
   {
@@ -3552,8 +3552,8 @@ type EnumPageStock {
 }
 
 enum EnumPageStockItems {
-  IN_STOCK
   ABSENT
+  IN_STOCK
 }
 `,
   },
@@ -3572,8 +3572,8 @@ type User {
 }
 
 enum Stock {
-  IN_STOCK
   ABSENT
+  IN_STOCK
 }
 `,
   },
@@ -3581,7 +3581,7 @@ enum Stock {
     label: 'enum literals that become one GraphQL value',
     resolvers: [EnumValueCollision],
     expected: {
-      error: 'GraphQL enum CasedValue cannot hold both "foo" and "Foo": both become the value FOO',
+      error: 'GraphQL enum CasedValue cannot hold both "Foo" and "foo": both become the value FOO',
     },
   },
   {
@@ -4196,7 +4196,7 @@ const executionRows: readonly ExecutionRow[] = [
     query: itemStatusSelection,
     expected: {
       error:
-        'Duplicate GraphQL enum with incompatible values: ItemPayloadStatus holds "in-stock" | "absent" in one place and "absent" | "in_stock" in another',
+        'Duplicate GraphQL enum with incompatible values: ItemPayloadStatus holds "absent" | "in-stock" in one place and "absent" | "in_stock" in another',
     },
   },
   {

@@ -1074,7 +1074,7 @@ Two different TypeScript types never share a GraphQL type. When two types would 
 
 A declared type is defined once and can refer to itself, directly or through other types: `type Category = { name: string; children: Category[] }` publishes `children: [Category!]!`. A generic type that passes a new type argument to itself at every level, such as `type Deep<T> = { next: Deep<T[]> }`, never ends and is a build error. So is a list of itself, such as `type Matrix = Matrix[]`.
 
-A string literal union becomes an enum whose values are the literals in upper snake case. The build fails when two literals of one enum become the same value (`'foo'` and `'Foo'` are both `FOO`), when one enum name stands for two different sets of literals, and when an enum sits in a list of lists.
+A string literal union becomes an enum whose values are the literals in upper snake case. The values are listed in alphabetical order, whatever order the union is written in. The build fails when two literals of one enum become the same value (`'foo'` and `'Foo'` are both `FOO`), when one enum name stands for two different sets of literals, and when an enum sits in a list of lists.
 
 The build validates the generated SDL as a GraphQL schema. A schema without a `Query` field and a property whose name starts with `__` are build errors.
 
@@ -1156,6 +1156,7 @@ Regenerate the prebuilt output and update client operations after upgrading.
 - Nested declared types are no longer named by path. `OwnerUser` becomes `User`. This includes types nested in a generic (`PageItems` becomes `User`) and in an inline return type (`FPayloadUser` becomes `User`).
 - Generic types gain their type arguments. `Page` becomes `PageUser`, `Partial<User>` becomes `PartialUser`, and a `Result` union becomes `ResultUserNotFound` with members `SuccessUser` and `FailureNotFound`.
 - A declared return type always takes its own name. A method inherited from a base class returned `<Field>Payload` and now returns the declared name. An inferred inline object return was `Object` and is now `<Field>Payload` at a root and `<Parent><Field>` on a `@ResolveField()`.
+- Enum values are now listed in alphabetical order. They used to follow the order in which the compiler met the literals, which could change between builds.
 - Enum names change in three places. A TypeScript `enum` returned from a root field was named after its first member and now uses the enum's name. `State | null` at a root, written inline or as `type MaybeState = State | null`, is named `State`. An enum inside a generic follows the generic's new name (`PageItems` becomes `PageStateItems`).
 - Union members are listed in code-unit order.
 - `GqlOutput<typeof Scalar>` is now recognized in every place the section above lists. Fields that published the underlying object type (`PricedAmount`, `InvoiceLines`) now publish the scalar.

@@ -217,8 +217,11 @@ export const declaredEnumName = (type: GraphqlOutputTypeInfo): string | undefine
 
 /** @throws {Error} */
 const enumValues = (name: string, literals: readonly string[]): ReadonlyMap<string, string> => {
+  // The checker orders the literals by when it first saw each one, which varies with what else
+  // the program checked. Sorting them keeps the enum and its messages stable.
+  const sorted = literals.toSorted(compareCodeUnits);
   const literalOf = new Map<string, string>();
-  for (const literal of literals) {
+  for (const literal of sorted) {
     const value = toEnumValue(literal);
     const taken = literalOf.get(value);
     if (taken !== undefined && taken !== literal) {
@@ -228,7 +231,11 @@ const enumValues = (name: string, literals: readonly string[]): ReadonlyMap<stri
     }
     literalOf.set(value, literal);
   }
-  return new Map(literals.map((literal) => [literal, toEnumValue(literal)]));
+  return new Map(
+    sorted
+      .map((literal): [string, string] => [literal, toEnumValue(literal)])
+      .toSorted(([, a], [, b]) => compareCodeUnits(a, b)),
+  );
 };
 
 /** @throws {Error} */
