@@ -101,8 +101,8 @@ type MoneyValue = {
   readonly cents: number;
 };
 
-export const MoneyScalar = gqlScalar<MoneyValue>('Money', {
-  serialize: (value) => value.cents,
+export const MoneyScalar = gqlScalar('Money', {
+  serialize: (value: MoneyValue) => value.cents,
 });
 
 type PricePublic = {
@@ -205,9 +205,10 @@ describe('generateSdlForResolvers', () => {
     });
   });
 
-  it('emits custom scalar SDL and runtime refs from GqlOutput scalar fields', async () => {
+  it('emits custom scalar SDL from GqlOutput scalar fields and keeps the codec out of the manifest', async () => {
     const runtime = await generateGraphqlRuntimeForResolvers([ScalarResolver], {
       tsconfig: resolve(__dirname, '../tsconfig.json'),
+      scalars: [MoneyScalar],
     });
 
     expect(runtime.schemaSdl).toContain('scalar Money');
@@ -218,10 +219,24 @@ describe('generateSdlForResolvers', () => {
   label: String!
   amount: Money!
 }`);
-    expect(runtime.scalarRefs).toEqual({
-      Money: { modulePath: __filename, exportName: 'MoneyScalar' },
-    });
-    expect(runtime.scalars?.['Money']?.codec.serialize).toBe(MoneyScalar.codec.serialize);
+    expect(JSON.parse(JSON.stringify(runtime))).toEqual(runtime);
+    expect(runtime).not.toHaveProperty('scalars');
+  });
+
+  it('fails when a type is marked as a scalar the endpoint does not register', async () => {
+    await expect(
+      generateSdlForResolvers([ScalarResolver], {
+        tsconfig: resolve(__dirname, '../tsconfig.json'),
+      }),
+    ).rejects.toThrow(
+      'GraphQL scalar Money at Query.price.amount is not registered: the type is marked as the scalar Money, and the endpoint registers no scalar of that name. Add the scalar to the endpoint: graphql({ scalars: [...] }).',
+    );
+  });
+
+  it('rejects, at compile time, a scalar named after the built-in ID', () => {
+    // @ts-expect-error `ID` is the marker of the built-in scalar, which no codec serves
+    const scalar = gqlScalar('ID', { serialize: (value: string) => value });
+    expect(scalar.name).toBe('ID');
   });
 
   it('emits named object union SDL and runtime member fields', async () => {

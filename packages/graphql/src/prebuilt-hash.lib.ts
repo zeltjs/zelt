@@ -1,4 +1,5 @@
 import { getClassMetadata } from '@zeltjs/decorator-metadata';
+import type { AnyGqlScalar } from './gql-scalar.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 
 const compareText = (left: string, right: string): number =>
@@ -37,15 +38,18 @@ const toHex = (bytes: ArrayBuffer): string =>
 // hash. This hash only detects staleness: it is embedded in the generated
 // entry and recomputed from the live resolvers at startup, so a mismatch
 // means the prebuilt module predates the current resolver declarations.
-// Erased TypeScript signatures are checked by codegen, not at runtime.
+// Erased TypeScript signatures are checked by codegen, not at runtime. The names of the
+// registered scalars are part of it: the build checked the schema's scalars against them.
 export const computeGraphqlPrebuiltHash = async (
   path: string,
   resolvers: readonly GraphqlResolverClass[],
+  scalars: readonly AnyGqlScalar[] = [],
 ): Promise<string> => {
   const declarations = resolvers
     .map(resolverDeclaration)
     .sort((a, b) => compareText(a.name, b.name));
-  const payload = JSON.stringify([path, declarations]);
+  const scalarNames = scalars.map((scalar) => scalar.name).sort(compareText);
+  const payload = JSON.stringify([path, declarations, scalarNames]);
   const digest = await globalThis.crypto.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(payload),

@@ -5,7 +5,6 @@ import type { LinkedMethodInfo, LinkedTypeInfo, TypeName } from '../inspect/inde
 import { getLinkedTypeMetadata, getOrCreateProgram } from '../inspect/index';
 import { InheritedNames, TypeNames } from './fixtures/type-names';
 
-const fixture = resolve(__dirname, 'fixtures/type-names.ts');
 const tsconfig = resolve(__dirname, '../../tsconfig.json');
 
 let methods: readonly LinkedMethodInfo[] = [];
@@ -110,13 +109,10 @@ describe('type names in linked type metadata', () => {
     expect(nameOf(type)?.typeArguments.map((argument) => argument.text)).toEqual(['User']);
   });
 
-  it('leaves an inline object unnamed and locates its property declarations', () => {
+  it('leaves an inline object unnamed', () => {
     const type = returnTypeOf('inline');
     expect(nameOf(type)).toBeUndefined();
     expect(spell(propertyOf(type, 'user'))).toBe('User');
-    expect(type.kind === 'object' ? type.properties.map((p) => p.source?.fileName) : []).toEqual([
-      fixture,
-    ]);
   });
 
   it('gives same-named types from different modules different identities', () => {
@@ -138,22 +134,7 @@ describe('type names in linked type metadata', () => {
   });
 });
 
-describe('method declarations in linked type metadata', () => {
-  it.each([
-    ['an annotated method', () => methodOf('generic'), true],
-    ['a method whose return type is inferred', () => methodOf('inferred'), false],
-    ['an inherited method', () => methodOf('inherited', inherited), true],
-    [
-      'an inherited method that returns a type parameter of its class',
-      () => methodOf('inheritedGeneric', inherited),
-      false,
-    ],
-  ])('locates %s and says whether its annotation states the return type', (_l, read, annotated) => {
-    const method = read();
-    expect(method.declaration?.fileName).toBe(fixture);
-    expect(method.returnAnnotated).toBe(annotated);
-  });
-
+describe('inherited methods in linked type metadata', () => {
   it('resolves an inherited generic signature against the subclass', () => {
     const method = methodOf('inheritedGeneric', inherited);
     expect(spell(method.returnType)).toBe('User');

@@ -42,7 +42,23 @@ const inheritedDeclaration = (fieldName: string) => {
   return NamedResolver;
 };
 
+const scalarNamed = (name: string) => ({
+  kind: 'zelt.graphql.scalar' as const,
+  name,
+  codec: { serialize: (value: unknown) => value },
+});
+
 describe('computeGraphqlPrebuiltHash', () => {
+  it('fingerprints the names of the registered scalars, in any order', async () => {
+    const [sku, cents] = [scalarNamed('Sku'), scalarNamed('Cents')];
+    const none = await computeGraphqlPrebuiltHash('/graphql', [ResolverA]);
+    expect(await computeGraphqlPrebuiltHash('/graphql', [ResolverA], [])).toBe(none);
+    expect(await computeGraphqlPrebuiltHash('/graphql', [ResolverA], [sku])).not.toBe(none);
+    expect(await computeGraphqlPrebuiltHash('/graphql', [ResolverA], [sku, cents])).toBe(
+      await computeGraphqlPrebuiltHash('/graphql', [ResolverA], [cents, sku]),
+    );
+  });
+
   it('fingerprints declarations on an undecorated abstract base', async () => {
     const first = inheritedDeclaration('first');
     const second = inheritedDeclaration('second');

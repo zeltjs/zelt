@@ -82,10 +82,36 @@ export type LinkedTypeInfo =
       readonly name?: TypeName;
     }
   | { kind: 'reference'; readonly name: TypeName }
+  | OpaqueTypeInfo
   | { kind: 'typeParameter'; readonly name: string }
   /** A list of itself, or a generic type that keeps instantiating itself with new type arguments. */
   | { kind: 'unbounded'; readonly text: string }
   | { kind: 'unknown' };
+
+/**
+ * What the caller of the extraction says about a type it claims: its own `tag` for the type, or
+ * the `problem` that keeps it from saying what the type stands for. A reader may give one tag to
+ * several types; `variant` then says which of them the claimed type is, so that the caller finds
+ * its own record of the type again from the metadata alone.
+ */
+export type OpaqueTypeClaim =
+  | { readonly tag: string; readonly variant: number }
+  | { readonly problem: string };
+
+/**
+ * A type the caller of the extraction claimed with an `OpaqueTypeReader`. It is not read any
+ * further, and carries what the reader returned for it.
+ */
+export type OpaqueTypeInfo = { kind: 'opaque' } & OpaqueTypeClaim;
+
+/**
+ * Decides, from the checker's own type, whether a type stands for something only the caller
+ * knows, and returns the caller's claim on it. Asked before a type is read as anything else, and
+ * for a union on the union without null and undefined before its members. Extraction only
+ * records the claim: a type is read wherever it is written, so a reader reports a type it cannot
+ * make sense of as a `problem` for whoever uses the type, and does not throw.
+ */
+export type OpaqueTypeReader = (type: import('typescript').Type) => OpaqueTypeClaim | undefined;
 
 /** A declared type as the checker resolved it. */
 export type TypeName = {
@@ -109,15 +135,10 @@ export type TypeArgument = { readonly text: string } & (
   | { kind: 'array'; readonly items: TypeArgument }
   | { kind: 'union'; readonly types: readonly TypeArgument[] }
   | { kind: 'reference'; readonly name: TypeName }
+  | OpaqueTypeInfo
   | { kind: 'typeParameter' }
   | { kind: 'other' }
 );
-
-export type DeclarationSource = {
-  readonly fileName: string;
-  /** Start offset of the declaration node in `fileName`. */
-  readonly start: number;
-};
 
 export type LinkedPropertyInfo = {
   readonly name: string;
@@ -125,8 +146,6 @@ export type LinkedPropertyInfo = {
   readonly optional: boolean;
   /** A getter, setter or auto-accessor lives on the prototype, so an instance does not own it. */
   readonly accessor: boolean;
-  /** A declaration whose type annotation denotes exactly this property's type. */
-  readonly source?: DeclarationSource;
 };
 
 export type LinkedParamInfo = {
@@ -142,10 +161,6 @@ export type LinkedMethodInfo = {
   readonly params: readonly LinkedParamInfo[];
   /** The return type as declared, so a Promise is still a `promise`. */
   readonly returnType: LinkedTypeInfo;
-  /** The declaration the signature was read from: the class's own or an inherited one. */
-  readonly declaration?: DeclarationSource;
-  /** Whether that declaration's return annotation denotes exactly `returnType`. */
-  readonly returnAnnotated: boolean;
 };
 
 export type LinkedClassMetadata = {

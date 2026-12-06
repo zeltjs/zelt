@@ -3,7 +3,11 @@ import { createApp, http } from '@zeltjs/core';
 import * as v from 'valibot';
 import { describe, expect, it, vi } from 'vitest';
 import type { GeneratedGraphqlRuntime } from './graphql-runtime.lib';
-import { createGraphqlExecutor, executeGraphqlRequest } from './graphql-runtime.lib';
+import {
+  createGraphqlExecutor,
+  executeGraphqlRequest,
+  parseGraphqlPrebuiltEntry,
+} from './graphql-runtime.lib';
 import {
   args,
   computeGraphqlPrebuiltHash,
@@ -258,8 +262,8 @@ enum StockStatus {
   });
 });
 
-const RuntimeMoneyScalar = gqlScalar<{ readonly cents: number }>('Money', {
-  serialize: (value) => value.cents,
+const RuntimeMoneyScalar = gqlScalar('Money', {
+  serialize: (value: { readonly cents: number }) => value.cents,
 });
 
 type RuntimeSearchResult =
@@ -284,9 +288,7 @@ type PricePublic {
           price: { resolver: 'ScalarRuntimeResolver', method: 'price' },
         },
       },
-      scalars: {
-        Money: RuntimeMoneyScalar,
-      },
+      scalarNames: ['Money'],
     } satisfies GeneratedGraphqlRuntime;
 
     @Resolver()
@@ -300,11 +302,84 @@ type PricePublic {
     const result = await executeGraphqlRequest({
       runtime: scalarRuntime,
       resolvers: [ScalarRuntimeResolver],
+      scalars: [RuntimeMoneyScalar],
       resolveResolver: (resolver) => new resolver() as object,
       request: { query: '{ price { amount } }' },
     });
 
     expect(result).toEqual({ data: { price: { amount: 1299 } } });
+  });
+
+  const moneySchema = {
+    schemaSdl: 'scalar Money\n\ntype Query {\n  price: Money!\n}\n',
+    bindings: {},
+    scalarNames: ['Money'],
+  } satisfies GeneratedGraphqlRuntime;
+
+  it.each([
+    ['left out', {}],
+    ['empty', { scalars: [] }],
+  ])('refuses a manifest that lists a scalar when the scalars are %s', (_label, registration) => {
+    expect(() =>
+      createGraphqlExecutor({
+        runtime: moneySchema,
+        resolvers: [],
+        resolveResolver: (resolver) => new resolver() as object,
+        ...registration,
+      }),
+    ).toThrow(
+      'GraphQL scalar Money is in the schema and is not registered. Add the scalar to the endpoint, graphql({ scalars: [...] }), and run `zelt build` again.',
+    );
+  });
+
+  it('refuses two registered scalars of one name', () => {
+    expect(() =>
+      createGraphqlExecutor({
+        runtime: moneySchema,
+        resolvers: [],
+        scalars: [RuntimeMoneyScalar, gqlScalar('money', { serialize: (value: number) => value })],
+        resolveResolver: (resolver) => new resolver() as object,
+      }),
+    ).toThrow(
+      'GraphQL scalar Money is registered twice (Money and money). A schema holds one scalar of a name: register one of them in graphql({ scalars: [...] }).',
+    );
+  });
+
+  it.each([
+    ['left out', {}],
+    ['empty', { scalars: [] }],
+    ['given', { scalars: [RuntimeMoneyScalar] }],
+  ])(
+    'leaves a scalar the manifest does not list as the SDL declares it when the scalars are %s',
+    async (_label, registration) => {
+      class DeclaredScalarResolver {
+        price(): { readonly cents: number } {
+          return { cents: 1299 };
+        }
+      }
+      const execute = createGraphqlExecutor({
+        runtime: {
+          schemaSdl: moneySchema.schemaSdl,
+          bindings: { Query: { price: { resolver: 'DeclaredScalarResolver', method: 'price' } } },
+        },
+        resolvers: [DeclaredScalarResolver],
+        resolveResolver: (resolver) => new resolver() as object,
+        ...registration,
+      });
+
+      expect(await execute({ query: '{ price }' })).toEqual({ data: { price: { cents: 1299 } } });
+    },
+  );
+
+  it('ignores a registered scalar the schema does not publish', async () => {
+    const execute = createGraphqlExecutor({
+      runtime: { schemaSdl: 'type Query {\n  ok: Boolean\n}\n', bindings: {} },
+      resolvers: [],
+      scalars: [RuntimeMoneyScalar],
+      resolveResolver: (resolver) => new resolver() as object,
+    });
+
+    expect(await execute({ query: '{ ok }' })).toEqual({ data: { ok: null } });
   });
 
   it('resolves named object unions from object field sets without requiring __typename', async () => {
@@ -583,4 +658,30 @@ describe('graphql HTTP runtime', () => {
     await expect(querySeq(second)).resolves.toBe(2);
     await expect(querySeq(first)).resolves.toBe(1);
   });
+});
+
+describe('the scalars a prebuilt manifest lists', () => {
+  const entry = (runtime: object): unknown => ({
+    runtime: { schemaSdl: '', bindings: {}, ...runtime },
+    resolversHash: 'hash',
+  });
+
+  it('are kept through the prebuilt boundary', () => {
+    const parsed = parseGraphqlPrebuiltEntry(entry({ scalarNames: ['Cents', 'Sku'] }));
+
+    expect(parsed?.runtime.scalarNames).toEqual(['Cents', 'Sku']);
+  });
+
+  it('are none for a manifest without the list', () => {
+    const parsed = parseGraphqlPrebuiltEntry(entry({}));
+
+    expect(parsed?.runtime).toEqual({ schemaSdl: '', bindings: {} });
+  });
+
+  it.each([[{ Cents: true }], [['Cents', 1]], ['Cents']])(
+    'reject a manifest whose list is %j',
+    (scalarNames) => {
+      expect(parseGraphqlPrebuiltEntry(entry({ scalarNames }))).toBeUndefined();
+    },
+  );
 });

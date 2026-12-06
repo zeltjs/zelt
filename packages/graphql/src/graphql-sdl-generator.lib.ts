@@ -16,6 +16,8 @@ import {
 } from 'graphql';
 import type { GqlSchemaResolver, GraphqlArgsSchemaRef } from './analyze-gql-args.lib';
 import { extractGraphqlArgsRef, resolveGraphqlArgs } from './analyze-gql-args.lib';
+import type { AnyGqlScalar } from './gql-scalar.lib';
+import { indexGqlScalars } from './gql-scalar.lib';
 import type { GraphqlOperationMetadata, GraphqlResolverClass } from './graphql-metadata.lib';
 import { readDirectOperationKind } from './graphql-metadata.lib';
 import { analyzeGraphqlModels } from './graphql-model-analysis.lib';
@@ -24,14 +26,13 @@ import {
   renderGraphqlModelResult,
   renderGraphqlModelValue,
 } from './graphql-model-shape.lib';
-import type { OutputAnnotationContext } from './graphql-output-annotation.lib';
-import { findGraphqlDeclaration, readGraphqlOutputType } from './graphql-output-annotation.lib';
 import { readOwnEntry } from './graphql-record.lib';
 import type { GeneratedGraphqlRuntime } from './graphql-runtime.lib';
+import type { GraphqlScalarUses } from './graphql-scalar-use.lib';
+import { createGraphqlScalarUses } from './graphql-scalar-use.lib';
 import { nameGraphqlType } from './graphql-type-name.lib';
 import type { GraphqlSchemaAdapter } from './json-schema-to-graphql-args.lib';
 import { renderGraphqlArgs } from './json-schema-to-graphql-args.lib';
-import type { GraphqlOutputTypeInfo } from './type-to-graphql.lib';
 import {
   addGraphqlResolverField,
   buildGraphqlRuntimeTypes,
@@ -52,7 +53,8 @@ export type GenerateSdlOptions = {
   readonly tsconfig?: string;
   readonly schemaAdapter?: GraphqlSchemaAdapter;
   readonly schemaResolver?: GqlSchemaResolver;
-  readonly scalarResolver?: GqlSchemaResolver;
+  /** The scalars the endpoint registers: graphql({ scalars }). */
+  readonly scalars?: readonly AnyGqlScalar[];
 };
 
 type OperationKind = 'query' | 'mutation' | 'resolveField';
@@ -75,7 +77,7 @@ type AnalyzeResolversResult = {
 /** What a resolver method contributes to the schema: its arguments and its output type. */
 type MethodSchemaTypes = {
   readonly argsSchemaRef: GraphqlArgsSchemaRef | undefined;
-  readonly returnType: GraphqlOutputTypeInfo;
+  readonly returnType: LinkedTypeInfo;
 };
 
 function toInspectableClass(cls: GraphqlResolverClass): new (...args: unknown[]) => object;
@@ -129,35 +131,34 @@ type ResolverClassNode = {
   readonly ts: TS;
 };
 
-const annotationContext = (
-  program: CachedProgram,
-  options: GenerateSdlOptions,
-): OutputAnnotationContext => ({
-  ...program,
-  scalarResolver: options.scalarResolver ?? options.schemaResolver,
-});
+type ResolverInput = import('./graphql-model-analysis.lib').ModelResolverInput;
 
-// The method is read where metadata found its signature, which for an inherited method is the
-// base class. Its annotation is used only when metadata confirmed that it states the return type.
+// The declaration the class's method resolves to, which for an inherited method is the base
+// class's. `args()` is written in its parameter list.
+const findMethodNode = (
+  classNode: TSClassDeclaration,
+  methodName: string,
+  { checker, ts }: CachedProgram,
+): import('typescript').MethodDeclaration | undefined => {
+  const classSymbol = classNode.name && checker.getSymbolAtLocation(classNode.name);
+  const member =
+    classSymbol && checker.getDeclaredTypeOfSymbol(classSymbol).getProperty(methodName);
+  const methods = (member?.declarations ?? []).filter(ts.isMethodDeclaration);
+  return methods.find((method) => method.body !== undefined) ?? methods[0];
+};
+
 /** @throws {Error} */
-const readMethodSchemaTypes = async (
+const readMethodSchemaTypes = (
   method: LinkedMethodInfo & { readonly name: string },
+  classNode: TSClassDeclaration,
   program: CachedProgram,
-  options: GenerateSdlOptions,
-): Promise<MethodSchemaTypes> => {
-  const ctx = annotationContext(program, options);
-  const declaration = findGraphqlDeclaration(method.declaration, method.name, ctx);
-  const methodNode =
-    declaration && program.ts.isMethodDeclaration(declaration) ? declaration : undefined;
+): MethodSchemaTypes => {
+  const methodNode = findMethodNode(classNode, method.name, program);
   return {
     argsSchemaRef: methodNode
       ? extractGraphqlArgsRef(methodNode, methodNode.getSourceFile(), program.ts)
       : undefined,
-    returnType: await readGraphqlOutputType(
-      method.returnType,
-      method.returnAnnotated ? methodNode?.type : undefined,
-      ctx,
-    ),
+    returnType: method.returnType,
   };
 };
 
@@ -185,18 +186,17 @@ const findResolverClassNode = (
   return classNode ? { classNode, checker, ts } : undefined;
 };
 
-/** @throws {Error | UnsupportedTypeScriptVersionError} */
-const readResolverSchemaTypes = async (
-  metadata: LinkedClassMetadata,
+/** @throws {Error} */
+const readResolverSchemaTypes = (
+  { metadata, classNode }: ResolverInput,
   program: CachedProgram,
-  options: GenerateSdlOptions,
-): Promise<Map<string, MethodSchemaTypes>> => {
+): Map<string, MethodSchemaTypes> => {
   const result = new Map<string, MethodSchemaTypes>();
   for (const method of metadata.methods) {
     if (typeof method.name !== 'string') continue;
     result.set(
       method.name,
-      await readMethodSchemaTypes({ ...method, name: method.name }, program, options),
+      readMethodSchemaTypes({ ...method, name: method.name }, classNode, program),
     );
   }
   return result;
@@ -254,7 +254,7 @@ type FieldMethod = {
   readonly resolverName: string;
   readonly methodName: string;
   readonly fieldName: string;
-  readonly returnType: GraphqlOutputTypeInfo;
+  readonly returnType: LinkedTypeInfo;
   readonly parent: TypeName;
 };
 
@@ -274,7 +274,7 @@ const registerRootMethod = (
   resolverName: string,
   methodName: string,
   fieldName: string,
-  returnType: GraphqlOutputTypeInfo,
+  returnType: LinkedTypeInfo,
   kind: 'query' | 'mutation',
   argsRendered: string,
 ): void => {
@@ -304,7 +304,7 @@ const registerFieldMethod = (
   resolverName: string,
   methodName: string,
   fieldName: string,
-  returnType: GraphqlOutputTypeInfo,
+  returnType: LinkedTypeInfo,
   parentType: LinkedTypeInfo | undefined,
 ): void => {
   const parent = parentType ? declaredObjectName(parentType) : undefined;
@@ -360,7 +360,7 @@ const registerResolverMethod = (
   resolverName: string,
   methodName: string,
   fieldName: string,
-  returnType: GraphqlOutputTypeInfo,
+  returnType: LinkedTypeInfo,
   kind: OperationKind,
   parentType: LinkedTypeInfo | undefined,
   argsRendered: string,
@@ -448,8 +448,11 @@ const registerAnalyzedMethod = async (
 const inspectResolver = (
   resolver: GraphqlResolverClass,
   program: CachedProgram,
+  scalars: GraphqlScalarUses,
 ): LinkedClassMetadata => {
-  const result = getLinkedTypeMetadata(toInspectableClass(resolver), program);
+  // A type marked as a scalar is published as that scalar, so it is claimed before type metadata
+  // reads it as the value type underneath.
+  const result = getLinkedTypeMetadata(toInspectableClass(resolver), program, scalars.readOpaque);
   if (result.isErr()) {
     throw new Error(`Failed to inspect GraphQL resolver ${resolver.name}: ${result.error.message}`);
   }
@@ -458,23 +461,22 @@ const inspectResolver = (
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
 const analyzeResolver = async (
-  resolver: GraphqlResolverClass,
-  metadata: LinkedClassMetadata,
+  input: ResolverInput,
   state: AnalysisState,
   program: CachedProgram,
   options: GenerateSdlOptions,
   dataOnly: boolean,
 ): Promise<void> => {
-  const schemaTypes = await readResolverSchemaTypes(metadata, program, options);
+  const schemaTypes = readResolverSchemaTypes(input, program);
 
-  for (const method of metadata.methods) {
+  for (const method of input.metadata.methods) {
     if (dataOnly && !isQueryData(method)) continue;
-    await registerAnalyzedMethod(method, resolver.name, state, schemaTypes, options);
+    await registerAnalyzedMethod(method, input.resolver, state, schemaTypes, options);
   }
 };
 
 type ModelRenderContext = {
-  readonly inputs: readonly import('./graphql-model-analysis.lib').ModelResolverInput[];
+  readonly inputs: readonly ResolverInput[];
   readonly analysis: ReturnType<typeof analyzeGraphqlModels>;
   readonly program: CachedProgram;
   readonly options: GenerateSdlOptions;
@@ -502,13 +504,13 @@ const assertModelNameAvailable = (name: string, state: AnalysisState): void => {
  * @throws {Error} from graphql-sdl-generator.lib.ts:readModelSchemaTypes
  * @throws {UnsupportedTypeScriptVersionError} from resolve-typescript.lib.ts:resolveTypeScript
  */
-const readModelSchemaTypes = async (
+const readModelSchemaTypes = (
   context: ModelRenderContext,
   resolverName: string,
-): Promise<ReadonlyMap<string, MethodSchemaTypes>> => {
+): ReadonlyMap<string, MethodSchemaTypes> => {
   const input = context.inputs.find((item) => item.resolver === resolverName);
   if (!input) throw new Error(`Missing resolver ${resolverName}`);
-  return readResolverSchemaTypes(input.metadata, context.program, context.options);
+  return readResolverSchemaTypes(input, context.program);
 };
 
 /**
@@ -578,7 +580,7 @@ const registerModelQueries = async (context: ModelRenderContext): Promise<void> 
   for (const input of context.inputs.filter((item) =>
     context.analysis.modelResolvers.has(item.resolver),
   )) {
-    const schemaTypes = await readModelSchemaTypes(context, input.resolver);
+    const schemaTypes = readModelSchemaTypes(context, input.resolver);
     for (const method of input.metadata.methods.filter((method) => !isQueryData(method))) {
       const operation = getOperationMetadata(method);
       if (typeof method.name !== 'string' || operation?.kind !== 'query') continue;
@@ -610,8 +612,12 @@ const renderModels = async (context: ModelRenderContext): Promise<string[]> => {
 };
 
 /** @throws {Error} */
-const inspectModelResolver = (resolver: GraphqlResolverClass, program: CachedProgram) => {
-  const metadata = inspectResolver(resolver, program);
+const inspectModelResolver = (
+  resolver: GraphqlResolverClass,
+  program: CachedProgram,
+  scalars: GraphqlScalarUses,
+) => {
+  const metadata = inspectResolver(resolver, program, scalars);
   const found = findResolverClassNode(resolver, metadata, program);
   if (!found) throw new Error(`Cannot inspect GraphQL resolver ${resolver.name}`);
   return { resolver: resolver.name, metadata, ...found };
@@ -623,27 +629,27 @@ const analyzeResolvers = async (
   options: GenerateSdlOptions = {},
 ): Promise<AnalyzeResolversResult> => {
   const program = await loadResolverProgram(options);
-  const inputs = resolvers.map((resolver) => inspectModelResolver(resolver, program));
+  const registered = indexGqlScalars(options.scalars ?? []);
+  const scalars = createGraphqlScalarUses(program, new Set(registered.keys()));
+  const inputs = resolvers.map((resolver) => inspectModelResolver(resolver, program, scalars));
   const analysis = analyzeGraphqlModels(inputs);
   const state: AnalysisState = {
-    typeCtx: createGraphqlTypeContext(new Set(Object.keys(analysis.models))),
+    typeCtx: createGraphqlTypeContext(new Set(Object.keys(analysis.models)), scalars.publish),
     roots: { query: new Map(), mutation: new Map() },
     bindings: {},
     fieldMethods: [],
   };
-  for (const [index, resolver] of resolvers.entries()) {
-    const input = inputs[index];
-    if (!input) continue;
+  for (const input of inputs) {
     await analyzeResolver(
-      resolver,
-      input.metadata,
+      input,
       state,
       program,
       options,
-      analysis.modelResolvers.has(resolver.name),
+      analysis.modelResolvers.has(input.resolver),
     );
   }
   attachFieldMethods(state);
+  scalars.assertOneValueTypePerName();
   const modelDefinitions = await renderModels({ inputs, analysis, program, options, state });
   const schemaSdl = buildSdl(state.roots, [
     ...renderGraphqlDefinitions(state.typeCtx),

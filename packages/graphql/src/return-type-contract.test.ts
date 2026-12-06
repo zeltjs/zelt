@@ -2,10 +2,10 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { executeGraphqlRequest } from './graphql-runtime.lib';
+import { createGraphqlExecutor, executeGraphqlRequest } from './graphql-runtime.lib';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
-import type { GqlOutput } from './index';
-import { Mutation, Query, ResolveField, Resolver } from './index';
+import type { GqlOutput, ID } from './index';
+import { gqlScalar, Mutation, Query, ResolveField, Resolver } from './index';
 import type { Shipping } from './test/fixtures/return-type-barrel-import.types';
 import { DeclaredPromise } from './test/fixtures/return-type-declared-promise';
 import type {
@@ -14,7 +14,21 @@ import type {
   User as OtherUser,
   Priced,
 } from './test/fixtures/return-type-other-module.types';
-import type { CentsScalar, OtherCentsScalar } from './test/fixtures/return-type-scalar';
+import type { Hidden, WidenedScalar } from './test/fixtures/return-type-scalar';
+import {
+  CentsScalar,
+  DoubledScalar,
+  FlagScalar,
+  JsonScalar,
+  MixedScalar,
+  MoneyObjScalar,
+  NoteScalar,
+  OtherCentsScalar,
+  ShadowedScalar,
+  SharedCodecScalar,
+  SkuScalar,
+} from './test/fixtures/return-type-scalar';
+import { SkuScalar as TwinSkuScalar } from './test/fixtures/return-type-twin-scalars';
 
 type Success<T> = { type: 'Success'; readonly value: T };
 type Failure<E> = { type: 'Failure'; readonly error: E };
@@ -1603,7 +1617,614 @@ class RootNamedTypeAlias {
   }
 }
 
+type Sku = GqlOutput<typeof SkuScalar>;
+type MaybeSku = Sku | null;
+type Nil = null;
+type Flag = GqlOutput<typeof FlagScalar>;
+type NoteText = GqlOutput<typeof NoteScalar>;
+type Stocked = { readonly sku: Sku; readonly price: CentsAlias };
+type Prefixed = { readonly [K in keyof Stocked as `item${Capitalize<K>}`]: Stocked[K] };
+type SkuTag = { readonly sku: Sku };
+type PriceTag = { readonly price: CentsAlias };
+type SkuAndPrice = SkuTag & PriceTag;
+type Shelf = { readonly first?: MaybeSku; readonly second: MaybeSku | undefined };
+type Switches = { readonly on: Flag; readonly maybe: Flag | null; readonly note: NoteText };
+type UserId = string & { __userId: true };
+type Membership = {
+  readonly id: ID;
+  readonly owner: ID<UserId>;
+  readonly referrer: ID | null;
+  readonly friends: readonly ID[];
+};
+type Unmarked = { readonly cast: string; readonly joined: string; readonly spelled: string };
+
+const firstSku: Sku = 'a';
+
+@Resolver()
+class ScalarObjectTypeArgument {
+  @Query()
+  f(): Page<Sku> {
+    return { items: ['a', 'b'], total: 2 };
+  }
+
+  @Query()
+  nullable(): Box<Sku | null> {
+    return { value: null };
+  }
+}
+
+@Resolver()
+class NullableScalarAliasBesideUndefined {
+  @Query()
+  f(): Shelf {
+    return { second: 'b' };
+  }
+
+  @Query()
+  promised(): Promise<MaybeSku | undefined> {
+    return Promise.resolve('c');
+  }
+}
+
+@Resolver()
+class ScalarBesideNullAlias {
+  @Query()
+  f(): Sku | Nil {
+    return 'a';
+  }
+}
+
+@Resolver()
+class ScalarUnderKeyRemapping {
+  @Query()
+  f(): Prefixed {
+    return { itemSku: 'a', itemPrice: { cents: 1299 } };
+  }
+}
+
+@Resolver()
+class ScalarInIntersection {
+  @Query()
+  g(): SkuAndPrice {
+    return { sku: 'a', price: { cents: 1299 } };
+  }
+}
+
+@Resolver()
+class ScalarInInferredReturn {
+  @Query()
+  f() {
+    return { sku: firstSku, all: [firstSku], maybe: firstSku.length > 5 ? firstSku : null };
+  }
+
+  @Query()
+  root() {
+    return firstSku;
+  }
+}
+
+@Resolver()
+class ScalarOverBooleanAndNull {
+  @Query()
+  f(): Switches {
+    return { on: true, maybe: false, note: null };
+  }
+
+  @Query()
+  note(): NoteText {
+    return 'hello';
+  }
+}
+
+type Json = GqlOutput<typeof JsonScalar>;
+type Settings = { readonly theme: Json; readonly flags: Json; readonly empty: Json };
+
+@Resolver()
+class ScalarOverJsonUnion {
+  @Query()
+  f(): Settings {
+    return { theme: { dark: true, sizes: [1, 2] }, flags: ['a', 1, false], empty: null };
+  }
+}
+
+@Resolver()
+class ScalarDeclaredThroughFunction {
+  @Query()
+  f(): GqlOutput<typeof DoubledScalar> {
+    return 21;
+  }
+}
+
+@Resolver()
+class UnionOfTwoScalars {
+  @Query()
+  f(): Sku | CentsAlias {
+    return 'a';
+  }
+}
+
+@Resolver()
+class UnionOfScalarAndPlainValue {
+  @Query()
+  f(): Sku | number {
+    return 'a';
+  }
+}
+
+@Resolver()
+class WidenedScalarName {
+  @Query()
+  f(): GqlOutput<typeof WidenedScalar> {
+    return 'a';
+  }
+}
+
+@Resolver()
+class UnregisteredScalar {
+  @Query()
+  f(): Hidden {
+    return 'a';
+  }
+}
+
+@Resolver()
+class IdInReturnTypes {
+  @Query()
+  f(): Membership {
+    return { id: '1', owner: '2' as UserId, referrer: null, friends: ['3'] };
+  }
+
+  @Query()
+  root(): ID {
+    return '1';
+  }
+
+  @Query()
+  branded(): Promise<ID<UserId> | null> {
+    return Promise.resolve('2' as UserId);
+  }
+}
+
+@Resolver()
+class ScalarMadePlainByTypeScript {
+  @Query()
+  f(): Unmarked {
+    return { cast: firstSku as string, joined: `${firstSku}-1`, spelled: firstSku.toUpperCase() };
+  }
+
+  @Query()
+  inferred() {
+    return { cast: firstSku as string, joined: firstSku + firstSku };
+  }
+}
+
+// Not exported: only this module can register it.
+const LocalShadowedScalar = gqlScalar('Shadowed', {
+  serialize: (value: number) => `LOCAL:${value}`,
+});
+
+@Resolver()
+class UnexportedScalar {
+  @Query()
+  f(): GqlOutput<typeof LocalShadowedScalar> {
+    return 5;
+  }
+}
+
+@Resolver()
+class OneNameForTwoValueTypes {
+  @Query()
+  text(): GqlOutput<typeof ShadowedScalar> {
+    return 'a';
+  }
+
+  @Query()
+  count(): GqlOutput<typeof LocalShadowedScalar> {
+    return 5;
+  }
+}
+
+const makeNested = () => {
+  const LocalNested = gqlScalar('Nested', { serialize: (value: number) => `LOCAL:${value}` });
+  return LocalNested;
+};
+const NestedScalar = makeNested();
+
+@Resolver()
+class ScalarDeclaredInFunction {
+  @Query()
+  f(): GqlOutput<typeof NestedScalar> {
+    return 5;
+  }
+}
+
+type MoneyObj = GqlOutput<typeof MoneyObjScalar>;
+type MoneyPlus = MoneyObj & { readonly currency: string };
+interface MoneyIface extends MoneyObj {
+  readonly currency: string;
+}
+type MoneyNoted = MoneyObj & { readonly note?: string };
+type Mixed = GqlOutput<typeof MixedScalar>;
+type MixedBranded = Mixed & { __brand: true };
+type SkuBranded = Sku & { __brand: true };
+type MoneyHolder = { readonly price: MoneyObj; readonly prices: readonly MoneyObj[] };
+type DeepReadonly<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends object
+    ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+    : T;
+type DeepReadonlyOfFunctions<T> = T extends object
+  ? { readonly [K in keyof T]: DeepReadonlyOfFunctions<T[K]> }
+  : T;
+type DeepPartial<T> = T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T;
+type SkuHolder = { readonly sku: Sku; readonly skus: readonly Sku[] };
+
+const money: MoneyObj = { cents: 500 };
+
+@Resolver()
+class SpreadOverObjectScalar {
+  @Query()
+  f() {
+    return { ...money, extra: 1 };
+  }
+}
+
+@Resolver()
+class IntersectionOverObjectScalar {
+  @Query()
+  f(): MoneyPlus {
+    return { cents: 500, currency: 'JPY' };
+  }
+}
+
+@Resolver()
+class InterfaceOverObjectScalar {
+  @Query()
+  f(): MoneyIface {
+    return { cents: 500, currency: 'JPY' };
+  }
+}
+
+@Resolver()
+class PartialOverObjectScalar {
+  @Query()
+  f(): Partial<MoneyObj> {
+    return {};
+  }
+}
+
+@Resolver()
+class OmitOverObjectScalar {
+  @Query()
+  f(): Omit<MoneyObj, 'cents'> {
+    return {};
+  }
+}
+
+@Resolver()
+class OmitOverObjectScalarInProperty {
+  @Query()
+  f(): { readonly rest: Omit<MoneyObj, 'cents'> } {
+    return { rest: {} };
+  }
+}
+
+@Resolver()
+class OptionalPropertyOverObjectScalar {
+  @Query()
+  f(): MoneyNoted {
+    return { cents: 500, note: 'gift' };
+  }
+}
+
+@Resolver()
+class ObjectScalarKeptWhole {
+  @Query()
+  f(): Readonly<MoneyObj> {
+    return money;
+  }
+
+  @Query()
+  holder(): Readonly<MoneyHolder> {
+    return { price: money, prices: [money] };
+  }
+}
+
+@Resolver()
+class ObjectScalarUnderDeepMappedType {
+  @Query()
+  f(): DeepReadonly<MoneyHolder> {
+    return { price: money, prices: [money] };
+  }
+}
+
+@Resolver()
+class ObjectScalarUnderDeepMappedTypeOverFunctions {
+  @Query()
+  f(): DeepReadonlyOfFunctions<MoneyHolder> {
+    return { price: money, prices: [money] };
+  }
+}
+
+@Resolver()
+class ObjectScalarUnderDeepPartial {
+  @Query()
+  f(): DeepPartial<MoneyHolder> {
+    return {};
+  }
+}
+
+@Resolver()
+class PrimitiveScalarUnderDeepMappedType {
+  @Query()
+  f(): DeepReadonly<SkuHolder> {
+    return { sku: 'a', skus: ['b'] };
+  }
+}
+
+@Resolver()
+class PrimitiveScalarUnderDeepMappedTypeOverFunctions {
+  @Query()
+  f(): DeepReadonlyOfFunctions<SkuHolder> {
+    return { sku: 'a', skus: ['b'] };
+  }
+}
+
+@Resolver()
+class PrimitiveScalarUnderDeepPartial {
+  @Query()
+  f(): DeepPartial<SkuHolder> {
+    return { sku: 'a' };
+  }
+}
+
+const UnknownValueScalar = gqlScalar('UnknownValue', { serialize: (value: unknown) => value });
+// `JSON.parse` returns `any`, which is the value type under test.
+const AnyValueScalar = gqlScalar('AnyValue', {
+  serialize: (value: ReturnType<typeof JSON.parse>) => value,
+});
+
+@Resolver()
+class ScalarOverUnknown {
+  @Query()
+  f(): GqlOutput<typeof UnknownValueScalar> {
+    return {};
+  }
+}
+
+@Resolver()
+class ScalarOverAny {
+  @Query()
+  f(): GqlOutput<typeof AnyValueScalar> {
+    return 'a';
+  }
+}
+
+@Resolver()
+class IdUnderDeepMappedType {
+  @Query()
+  f(): DeepReadonly<Membership> {
+    return { id: '1', owner: '2' as UserId, referrer: null, friends: ['3'] };
+  }
+}
+
+@Resolver()
+class MappedTypeReplacingObjectScalar {
+  @Query()
+  f(): Stringify<MoneyObj> {
+    return { cents: '500' };
+  }
+}
+
+@Resolver()
+class IdOverScalar {
+  @Query()
+  f(): ID<Sku> {
+    return 'a';
+  }
+}
+
+@Resolver()
+class IntersectionOfTwoScalars {
+  @Query()
+  f(): Sku & NoteText {
+    return 'a';
+  }
+}
+
+@Resolver()
+class ScalarOverPrimitiveOrObject {
+  @Query()
+  f(): { readonly text: Mixed; readonly amount: Mixed } {
+    return { text: 'free', amount: { cents: 500 } };
+  }
+}
+
+@Resolver()
+class BrandOverPrimitiveOrObjectScalar {
+  @Query()
+  f(): MixedBranded {
+    return 'free' as MixedBranded;
+  }
+}
+
+@Resolver()
+class BrandOverPrimitiveScalar {
+  @Query()
+  f(): SkuBranded {
+    return 'a' as SkuBranded;
+  }
+}
+
+type TwinSku = GqlOutput<typeof TwinSkuScalar>;
+
+@Resolver()
+class TwinScalarsTogether {
+  @Query()
+  first(): Sku {
+    return 'a';
+  }
+
+  @Query()
+  second(): TwinSku {
+    return 'b';
+  }
+}
+
+@Resolver()
+class ScalarWithCodecInVariable {
+  @Query()
+  f(): GqlOutput<typeof SharedCodecScalar> {
+    return 'a';
+  }
+}
+
+@Resolver()
+class UnionOfBooleanScalarAndScalar {
+  @Query()
+  f(): Flag | Sku {
+    return 'a';
+  }
+}
+
+type ValueA = { readonly a: string };
+type ValueB = { readonly a: string; readonly b?: number };
+type ValueC = { readonly a: string; readonly b?: string };
+// ValueA is assignable both ways with ValueB and with ValueC, which are not with each other.
+const MoneyAScalar = gqlScalar('Money', { serialize: (value: ValueA) => value.a });
+const MoneyBScalar = gqlScalar('Money', { serialize: (value: ValueB) => value.a });
+const MoneyCScalar = gqlScalar('Money', { serialize: (value: ValueC) => value.a });
+type MoneyA = GqlOutput<typeof MoneyAScalar>;
+type MoneyB = GqlOutput<typeof MoneyBScalar>;
+type MoneyC = GqlOutput<typeof MoneyCScalar>;
+type HolderABC = { readonly x: MoneyA; readonly y: MoneyB; readonly z: MoneyC };
+type HolderBCA = { readonly y: MoneyB; readonly z: MoneyC; readonly x: MoneyA };
+type HolderAB = { readonly x: MoneyA; readonly y: MoneyB };
+
+@Resolver()
+class ThreeValueTypesOfOneNameABC {
+  @Query()
+  f(): HolderABC {
+    return { x: { a: 'x' }, y: { a: 'y' }, z: { a: 'z' } };
+  }
+}
+
+@Resolver()
+class ThreeValueTypesOfOneNameBCA {
+  @Query()
+  f(): HolderBCA {
+    return { x: { a: 'x' }, y: { a: 'y' }, z: { a: 'z' } };
+  }
+}
+
+@Resolver()
+class TwoInterchangeableValueTypesOfOneName {
+  @Query()
+  f(): HolderAB {
+    return { x: { a: 'x' }, y: { a: 'y' } };
+  }
+}
+
+@Resolver()
+class ConflictingValueTypeOnlyInParameter {
+  @Query()
+  f(): { readonly y: MoneyB } {
+    return { y: { a: 'y' } };
+  }
+
+  @Query()
+  g(_unused?: MoneyC): string {
+    return 'g';
+  }
+}
+
+@Resolver()
+class ConflictingValueTypeInParameterMetFirst {
+  @Query()
+  f(_unused?: MoneyC): { readonly y: MoneyB } {
+    return { y: { a: 'y' } };
+  }
+}
+
+const loadSetting = (): Json => 'dark';
+const loadMixed = (): Mixed => ({ cents: 500 });
+
+@Resolver()
+class ScalarUnionNarrowedToPrimitive {
+  @Query()
+  f() {
+    const setting = loadSetting();
+    return typeof setting === 'string' ? setting : null;
+  }
+
+  @Query()
+  extracted(): Extract<Json, number | string> {
+    return 1;
+  }
+}
+
+@Resolver()
+class ScalarUnionNarrowedToObject {
+  @Query()
+  object(): Exclude<Json, boolean | number | string | null> {
+    return { dark: true };
+  }
+
+  @Query()
+  mixed() {
+    const mixed = loadMixed();
+    return typeof mixed === 'string' ? null : mixed;
+  }
+}
+
+type Email = string & { __brand: 'Email' };
+const EmailScalar = gqlScalar('Email', { serialize: (value: Email) => value.toLowerCase() });
+type VerifiedEmail = GqlOutput<typeof EmailScalar> & { __verified: true };
+
+@Resolver()
+class BrandOverBrandedPrimitiveScalar {
+  @Query()
+  f(): VerifiedEmail {
+    return 'Ada@Example.com' as VerifiedEmail;
+  }
+}
+
+@Resolver()
+class BrokenMarkerInUnpublishedParameter {
+  @Query()
+  f(): SkuHolder {
+    return { sku: 'a', skus: ['b'] };
+  }
+
+  @ResolveField()
+  extra(_parent: SkuHolder, _unused?: DeepReadonlyOfFunctions<SkuHolder>): string {
+    return 'extra';
+  }
+}
+
+@Resolver()
+class BrokenMarkerAsTypeArgument {
+  @Query()
+  f(): Box<DeepReadonlyOfFunctions<Sku>> {
+    return { value: 'a' };
+  }
+}
+
 type Resolvers = Parameters<typeof generateGraphqlRuntimeForResolvers>[0];
+type Scalars = NonNullable<Parameters<typeof executeGraphqlRequest>[0]['scalars']>;
+
+// What the endpoint of a row registers, unless the row says otherwise: one scalar of each name.
+const registeredScalars: Scalars = [
+  CentsScalar,
+  DoubledScalar,
+  FlagScalar,
+  JsonScalar,
+  MixedScalar,
+  MoneyObjScalar,
+  NoteScalar,
+  SharedCodecScalar,
+  SkuScalar,
+];
 type Failed = { readonly error: string };
 
 const tsconfig = resolve(__dirname, '../tsconfig.json');
@@ -1615,9 +2236,12 @@ const toFailed = (error: unknown): Failed => ({
   error: error instanceof Error ? normalizeMessage(error.message) : String(error),
 });
 
-const observeSchema = async (resolvers: Resolvers): Promise<string | Failed> => {
+const observeSchema = async (
+  resolvers: Resolvers,
+  scalars: Scalars = registeredScalars,
+): Promise<string | Failed> => {
   try {
-    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig, scalars });
     const unions = runtime.unions ?? {};
     const manifest = Object.keys(unions).length > 0 ? `# unions ${JSON.stringify(unions)}\n` : '';
     return `\n${runtime.schemaSdl}${manifest}`;
@@ -1626,12 +2250,17 @@ const observeSchema = async (resolvers: Resolvers): Promise<string | Failed> => 
   }
 };
 
-const observeExecution = async (resolvers: Resolvers, query: string): Promise<unknown> => {
+const observeExecution = async (
+  resolvers: Resolvers,
+  query: string,
+  scalars: Scalars = registeredScalars,
+): Promise<unknown> => {
   try {
-    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig, scalars });
     const result = await executeGraphqlRequest({
       runtime,
       resolvers,
+      scalars,
       resolveResolver: (resolver) => new resolver() as object,
       request: { query },
     });
@@ -1644,6 +2273,7 @@ const observeExecution = async (resolvers: Resolvers, query: string): Promise<un
 type SchemaRow = {
   readonly label: string;
   readonly resolvers: Resolvers;
+  readonly scalars?: Scalars;
   readonly expected: string | Failed;
 };
 
@@ -2539,8 +3169,10 @@ type Priced {
     resolvers: [ScalarTypeArgument],
     expected: `
 type Query {
-  f: ResultCentsValueAppError!
+  f: ResultCentsAppError!
 }
+
+scalar Cents
 
 type FailureAppError {
   type: String!
@@ -2551,17 +3183,13 @@ type AppError {
   message: String!
 }
 
-type SuccessCentsValue {
+type SuccessCents {
   type: String!
-  value: CentsValue!
+  value: Cents!
 }
 
-type CentsValue {
-  cents: Float!
-}
-
-union ResultCentsValueAppError = FailureAppError | SuccessCentsValue
-# unions {"ResultCentsValueAppError":{"FailureAppError":["type","error"],"SuccessCentsValue":["type","value"]}}
+union ResultCentsAppError = FailureAppError | SuccessCents
+# unions {"ResultCentsAppError":{"FailureAppError":["type","error"],"SuccessCents":["type","value"]}}
 `,
   },
   {
@@ -2952,12 +3580,25 @@ type Shipping {
 `,
   },
   {
-    label: 'two scalars with one GraphQL name',
+    label: 'two scalar declarations of one name and value type',
     resolvers: [ScalarNameCollision],
-    expected: {
-      error:
-        'GraphQL scalar name conflict: Cents names both CentsScalar (test/fixtures/return-type-scalar.ts) and OtherCentsScalar (test/fixtures/return-type-scalar.ts)',
-    },
+    expected: `
+type Query {
+  a: Invoice!
+  b: Rival!
+}
+
+scalar Cents
+
+type Invoice {
+  total: Cents!
+  lines: [Cents!]
+}
+
+type Rival {
+  fee: Cents!
+}
+`,
   },
   {
     label: 'boolean and nullable boolean type arguments',
@@ -3070,12 +3711,10 @@ type ReadonlyUser {
     resolvers: [ScalarThroughPromiseAlias],
     expected: `
 type Query {
-  f: CentsValue!
+  f: Cents!
 }
 
-type CentsValue {
-  cents: Float!
-}
+scalar Cents
 `,
   },
   {
@@ -3331,15 +3970,13 @@ type LabelsInterface {
     resolvers: [DeclaredPromise],
     expected: `
 type Query {
-  f: PromiseCentsValue!
+  f: PromiseCents!
 }
 
-type PromiseCentsValue {
-  payload: CentsValue!
-}
+scalar Cents
 
-type CentsValue {
-  cents: Float!
+type PromiseCents {
+  payload: Cents!
 }
 `,
   },
@@ -3962,11 +4599,688 @@ type ExtendedPlan {
 }
 `,
   },
+  {
+    label: 'scalar passed as a type argument of a generic object',
+    resolvers: [ScalarObjectTypeArgument],
+    expected: `
+type Query {
+  f: PageSku!
+  nullable: BoxSkuOrNull!
+}
+
+scalar Sku
+
+type PageSku {
+  items: [Sku!]!
+  total: Float!
+}
+
+type BoxSkuOrNull {
+  value: Sku
+}
+`,
+  },
+  {
+    label: 'alias of a nullable scalar beside undefined and on an optional property',
+    resolvers: [NullableScalarAliasBesideUndefined],
+    expected: `
+type Query {
+  f: Shelf!
+  promised: Sku
+}
+
+scalar Sku
+
+type Shelf {
+  first: Sku
+  second: Sku
+}
+`,
+  },
+  {
+    label: 'scalar in a union with an alias of null',
+    resolvers: [ScalarBesideNullAlias],
+    expected: `
+type Query {
+  f: Sku
+}
+
+scalar Sku
+`,
+  },
+  {
+    label: 'scalar under a mapped type that renames keys',
+    resolvers: [ScalarUnderKeyRemapping],
+    expected: `
+type Query {
+  f: Prefixed!
+}
+
+scalar Sku
+
+scalar Cents
+
+type Prefixed {
+  itemSku: Sku!
+  itemPrice: Cents!
+}
+`,
+  },
+  {
+    label: 'scalars in an intersection of two object types',
+    resolvers: [ScalarInIntersection],
+    expected: `
+type Query {
+  g: SkuAndPrice!
+}
+
+scalar Sku
+
+scalar Cents
+
+type SkuAndPrice {
+  sku: Sku!
+  price: Cents!
+}
+`,
+  },
+  {
+    label: 'scalar in an inferred return type',
+    resolvers: [ScalarInInferredReturn],
+    expected: `
+type Query {
+  f: FPayload!
+  root: Sku!
+}
+
+scalar Sku
+
+type FPayload {
+  sku: Sku!
+  all: [Sku!]!
+  maybe: Sku
+}
+`,
+  },
+  {
+    label: 'scalars whose value type is boolean or includes null',
+    resolvers: [ScalarOverBooleanAndNull],
+    expected: `
+type Query {
+  f: Switches!
+  note: Note
+}
+
+scalar Flag
+
+scalar Note
+
+type Switches {
+  on: Flag!
+  maybe: Flag
+  note: Note
+}
+`,
+  },
+  {
+    label: 'scalar over a recursive union of JSON values',
+    resolvers: [ScalarOverJsonUnion],
+    expected: `
+type Query {
+  f: Settings!
+}
+
+scalar Json
+
+type Settings {
+  theme: Json
+  flags: Json
+  empty: Json
+}
+`,
+  },
+  {
+    label: 'scalar made by a helper function',
+    resolvers: [ScalarDeclaredThroughFunction],
+    expected: `
+type Query {
+  f: Doubled!
+}
+
+scalar Doubled
+`,
+  },
+  {
+    label: 'union of two different scalars',
+    resolvers: [UnionOfTwoScalars],
+    expected: {
+      error:
+        'GraphQL output type at Query.f is a union with the scalar Cents and Sku as a member. GraphQL has no union of scalars, so a value is published as one scalar or as none: give every member the same scalar type.',
+    },
+  },
+  {
+    label: 'union of a scalar and a plain value type',
+    resolvers: [UnionOfScalarAndPlainValue],
+    expected: {
+      error:
+        'GraphQL output type at Query.f is a union with the scalar Sku as a member. GraphQL has no union of scalars, so a value is published as one scalar or as none: give every member the same scalar type.',
+    },
+  },
+  {
+    label: 'scalar declared with the name widened to string',
+    resolvers: [WidenedScalarName],
+    expected: {
+      error:
+        "GraphQL scalar has no name: the marker of string & { __zeltGraphqlScalar?: GqlScalarMark<string, string>; } is GqlScalarMark<string, string>. Declare the scalar with a literal name, gqlScalar('Name', { ... }), so that GqlOutput<typeof scalar> carries it. The type is published at Query.f.",
+    },
+  },
+  {
+    label: 'scalar that is not registered',
+    resolvers: [UnregisteredScalar],
+    expected: {
+      error:
+        'GraphQL scalar Hidden at Query.f is not registered: the type is marked as the scalar Hidden, and the endpoint registers no scalar of that name. Add the scalar to the endpoint: graphql({ scalars: [...] }).',
+    },
+  },
+  {
+    label: 'ID and branded ID in resolver return types',
+    resolvers: [IdInReturnTypes],
+    expected: `
+type Query {
+  f: Membership!
+  root: ID!
+  branded: ID
+}
+
+type Membership {
+  id: ID!
+  owner: ID!
+  referrer: ID
+  friends: [ID!]!
+}
+`,
+  },
+  {
+    label: 'scalar that TypeScript turns into its plain value type',
+    resolvers: [ScalarMadePlainByTypeScript],
+    expected: `
+type Query {
+  f: Unmarked!
+  inferred: InferredPayload!
+}
+
+type Unmarked {
+  cast: String!
+  joined: String!
+  spelled: String!
+}
+
+type InferredPayload {
+  cast: String!
+  joined: String!
+}
+`,
+  },
+  {
+    label: 'scalar that is not exported',
+    resolvers: [UnexportedScalar],
+    scalars: [LocalShadowedScalar],
+    expected: `
+type Query {
+  f: Shadowed!
+}
+
+scalar Shadowed
+`,
+  },
+  {
+    label: 'scalar declared inside a function',
+    resolvers: [ScalarDeclaredInFunction],
+    scalars: [NestedScalar],
+    expected: `
+type Query {
+  f: Nested!
+}
+
+scalar Nested
+`,
+  },
+  {
+    label: 'object spread over the value of an object scalar',
+    resolvers: [SpreadOverObjectScalar],
+    expected: {
+      error:
+        'GraphQL scalar MoneyObj cannot publish { extra: number; cents: number; __zeltGraphqlScalar?: GqlScalarMark<"MoneyObj", { readonly cents: number; }>; }: the type is marked as the scalar MoneyObj and declares extra, which the scalar\'s value type { readonly cents: number; } does not. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.',
+    },
+  },
+  {
+    label: 'intersection that adds a property to the value of an object scalar',
+    resolvers: [IntersectionOverObjectScalar],
+    expected: {
+      error:
+        "GraphQL scalar MoneyObj cannot publish MoneyPlus: the type is marked as the scalar MoneyObj and declares currency, which the scalar's value type { readonly cents: number; } does not. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.",
+    },
+  },
+  {
+    label: 'interface that extends the value of an object scalar',
+    resolvers: [InterfaceOverObjectScalar],
+    expected: {
+      error:
+        "GraphQL scalar MoneyObj cannot publish MoneyIface: the type is marked as the scalar MoneyObj and declares currency, which the scalar's value type { readonly cents: number; } does not. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.",
+    },
+  },
+  {
+    label: 'Partial over the value of an object scalar',
+    resolvers: [PartialOverObjectScalar],
+    expected: {
+      error:
+        'GraphQL scalar MoneyObj cannot publish Partial<{ readonly cents: number; } & { __zeltGraphqlScalar?: GqlScalarMark<"MoneyObj", { readonly cents: number; }>; }>: the type is marked as the scalar MoneyObj but is not assignable to the scalar\'s value type { readonly cents: number; }, so it is published neither as MoneyObj nor as its plain type. A type operation changed the value: make it leave the MoneyObj value as it is, or keep the value out of it. The type is published at Query.f.',
+    },
+  },
+  {
+    label: 'Omit over the value of an object scalar',
+    resolvers: [OmitOverObjectScalar],
+    expected: {
+      error:
+        'OmitOverObjectScalar.f: must return Pick<Model, \'id\'>, an array of it, or a nullable form; got Omit<{ readonly cents: number; } & { __zeltGraphqlScalar?: GqlScalarMark<"MoneyObj", { readonly cents: number; }>; }, "cents">',
+    },
+  },
+  {
+    label: 'Omit over the value of an object scalar, held in a property',
+    resolvers: [OmitOverObjectScalarInProperty],
+    expected: {
+      error:
+        'GraphQL scalar MoneyObj cannot publish Omit<{ readonly cents: number; } & { __zeltGraphqlScalar?: GqlScalarMark<"MoneyObj", { readonly cents: number; }>; }, "cents">: the type is marked as the scalar MoneyObj but is not assignable to the scalar\'s value type { readonly cents: number; }, so it is published neither as MoneyObj nor as its plain type. A type operation changed the value: make it leave the MoneyObj value as it is, or keep the value out of it. The type is published at Query.f.rest.',
+    },
+  },
+  {
+    label: 'intersection that adds an optional property to the value of an object scalar',
+    resolvers: [OptionalPropertyOverObjectScalar],
+    expected: {
+      error:
+        "GraphQL scalar MoneyObj cannot publish MoneyNoted: the type is marked as the scalar MoneyObj and declares note, which the scalar's value type { readonly cents: number; } does not. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.",
+    },
+  },
+  {
+    label: 'object scalar under Readonly, and held in a property',
+    resolvers: [ObjectScalarKeptWhole],
+    expected: `
+type Query {
+  f: MoneyObj!
+  holder: ReadonlyMoneyHolder!
+}
+
+scalar MoneyObj
+
+type ReadonlyMoneyHolder {
+  price: MoneyObj!
+  prices: [MoneyObj!]!
+}
+`,
+  },
+  {
+    label: 'mapped type that replaces the property types of an object scalar',
+    resolvers: [MappedTypeReplacingObjectScalar],
+    expected: `
+type Query {
+  f: StringifyMoneyObj!
+}
+
+type StringifyMoneyObj {
+  cents: String!
+}
+`,
+  },
+  {
+    label: 'ID over the value of a scalar',
+    resolvers: [IdOverScalar],
+    expected: {
+      error:
+        'GraphQL scalar marker conflict: ID<string & { __zeltGraphqlScalar?: GqlScalarMark<"Sku", string>; }> carries the markers of two scalars (GqlScalarMark<"Sku", string> & "ID"). A value is published as one scalar: do not intersect the value types of two scalars, and do not pass the value type of a scalar to ID. The type is published at Query.f.',
+    },
+  },
+  {
+    label: 'intersection of the values of two scalars',
+    resolvers: [IntersectionOfTwoScalars],
+    expected: {
+      error:
+        'GraphQL scalar marker conflict: string & { __zeltGraphqlScalar?: GqlScalarMark<"Sku", string>; } & { __zeltGraphqlScalar?: GqlScalarMark<"Note", string | null>; } carries the markers of two scalars (never). A value is published as one scalar: do not intersect the value types of two scalars, and do not pass the value type of a scalar to ID. The type is published at Query.f.',
+    },
+  },
+  {
+    label: 'scalar whose value is a primitive or an object',
+    resolvers: [ScalarOverPrimitiveOrObject],
+    expected: `
+type Query {
+  f: FPayload!
+}
+
+scalar Mixed
+
+type FPayload {
+  text: Mixed!
+  amount: Mixed!
+}
+`,
+  },
+  {
+    label: 'brand on a scalar whose value is a primitive or an object',
+    resolvers: [BrandOverPrimitiveOrObjectScalar],
+    expected: {
+      error:
+        "GraphQL scalar Mixed cannot publish MixedBranded: the type is marked as the scalar Mixed and declares __brand, which the scalar's value type string | { readonly cents: number; } does not. The scalar serializes its value type and would drop what the type adds, so it is published neither as Mixed nor as an object type. Declare a type that holds the Mixed value in a property. The type is published at Query.f.",
+    },
+  },
+  {
+    label: 'brand on a scalar whose value is a primitive',
+    resolvers: [BrandOverPrimitiveScalar],
+    expected: `
+type Query {
+  f: Sku!
+}
+
+scalar Sku
+`,
+  },
+  {
+    label: 'scalars of one name and value type declared in two modules',
+    resolvers: [TwinScalarsTogether],
+    expected: `
+type Query {
+  first: Sku!
+  second: Sku!
+}
+
+scalar Sku
+`,
+  },
+  {
+    label: 'scalar whose codec is passed in a variable',
+    resolvers: [ScalarWithCodecInVariable],
+    expected: `
+type Query {
+  f: SharedCodec!
+}
+
+scalar SharedCodec
+`,
+  },
+  {
+    label: 'union of a boolean scalar and another scalar',
+    resolvers: [UnionOfBooleanScalarAndScalar],
+    expected: {
+      error:
+        'GraphQL output type at Query.f is a union with the scalar Flag and Sku as a member. GraphQL has no union of scalars, so a value is published as one scalar or as none: give every member the same scalar type.',
+    },
+  },
+  {
+    label: 'object scalar under a deep mapped type that keeps functions',
+    resolvers: [ObjectScalarUnderDeepMappedType],
+    expected: `
+type Query {
+  f: FPayload!
+}
+
+scalar MoneyObj
+
+type FPayload {
+  price: MoneyObj!
+  prices: [MoneyObj!]!
+}
+`,
+  },
+  {
+    label: 'object scalar under a deep mapped type that maps functions too',
+    resolvers: [ObjectScalarUnderDeepMappedTypeOverFunctions],
+    expected: {
+      error:
+        'GraphQL scalar marker is broken: a type operation rewrote the marker of { readonly cents: number; readonly __zeltGraphqlScalar?: { readonly name: "MoneyObj"; readonly value: {}; }; } to { readonly name: "MoneyObj"; readonly value: {}; }, which no longer states the scalar\'s name and value type, so the type is published neither as a scalar nor as an object type. Keep functions as they are in a mapped type that is applied to nested properties, or keep the scalar value out of it. The type is published at Query.f.price.',
+    },
+  },
+  {
+    label: 'object scalar under a deep Partial',
+    resolvers: [ObjectScalarUnderDeepPartial],
+    expected: {
+      error:
+        'GraphQL scalar marker is broken: a type operation rewrote the marker of { readonly cents?: number; __zeltGraphqlScalar?: { readonly name?: "MoneyObj"; readonly value?: {}; }; } to { readonly name?: "MoneyObj"; readonly value?: {}; }, which no longer states the scalar\'s name and value type, so the type is published neither as a scalar nor as an object type. Keep functions as they are in a mapped type that is applied to nested properties, or keep the scalar value out of it. The type is published at Query.f.price.',
+    },
+  },
+  {
+    label: 'primitive scalar under a deep mapped type that keeps functions',
+    resolvers: [PrimitiveScalarUnderDeepMappedType],
+    expected: {
+      error:
+        "GraphQL scalar Sku cannot publish { readonly [x: number]: string; readonly toString: () => string; readonly charAt: (pos: number) => string; readonly charCodeAt: (index: number) => number; readonly concat: (...strings: string[]) => string; ... 48 more ...; readonly __zeltGraphqlScalar?: { ...; }; }: the type is marked as the scalar Sku but is not assignable to the scalar's value type string, so it is published neither as Sku nor as its plain type. A type operation changed the value: make it leave the Sku value as it is, or keep the value out of it. The type is published at Query.f.sku.",
+    },
+  },
+  {
+    label: 'primitive scalar under a deep mapped type that maps functions too',
+    resolvers: [PrimitiveScalarUnderDeepMappedTypeOverFunctions],
+    expected: {
+      error:
+        'GraphQL scalar marker is broken: a type operation rewrote the marker of { readonly [x: number]: string; readonly toString: {}; readonly charAt: {}; readonly charCodeAt: {}; readonly concat: {}; readonly indexOf: {}; readonly lastIndexOf: {}; readonly localeCompare: {}; ... 45 more ...; readonly __zeltGraphqlScalar?: { ...; }; } to { readonly name: "Sku"; readonly value: {}; }, which no longer states the scalar\'s name and value type, so the type is published neither as a scalar nor as an object type. Keep functions as they are in a mapped type that is applied to nested properties, or keep the scalar value out of it. The type is published at Query.f.sku.',
+    },
+  },
+  {
+    label: 'primitive scalar under a deep Partial',
+    resolvers: [PrimitiveScalarUnderDeepPartial],
+    expected: {
+      error:
+        'GraphQL scalar marker is broken: a type operation rewrote the marker of { readonly [x: number]: string | undefined; toString?: {}; charAt?: {}; charCodeAt?: {}; concat?: {}; indexOf?: {}; lastIndexOf?: {}; localeCompare?: {}; match?: {}; replace?: {}; search?: {}; slice?: {}; split?: {}; substring?: {}; ... 39 more ...; __zeltGraphqlScalar?: { ...; }; } to { readonly name?: "Sku"; readonly value?: {}; }, which no longer states the scalar\'s name and value type, so the type is published neither as a scalar nor as an object type. Keep functions as they are in a mapped type that is applied to nested properties, or keep the scalar value out of it. The type is published at Query.f.sku.',
+    },
+  },
+  {
+    label: 'ID under a deep mapped type that keeps functions',
+    resolvers: [IdUnderDeepMappedType],
+    expected: {
+      error:
+        'GraphQL scalar ID cannot publish { readonly [x: number]: string; readonly toString: () => string; readonly charAt: (pos: number) => string; readonly charCodeAt: (index: number) => number; readonly concat: (...strings: string[]) => string; ... 48 more ...; readonly __zeltGraphqlScalar?: "ID"; }: the type is marked as the scalar ID but is not assignable to the scalar\'s value type string, so it is published neither as ID nor as its plain type. A type operation changed the value: make it leave the ID value as it is, or keep the value out of it. The type is published at Query.f.id.',
+    },
+  },
+  {
+    label: 'scalar whose value type is unknown',
+    resolvers: [ScalarOverUnknown],
+    scalars: [UnknownValueScalar],
+    expected: `
+type Query {
+  f: UnknownValue!
+}
+
+scalar UnknownValue
+`,
+  },
+  {
+    label: 'scalar whose value type is any',
+    resolvers: [ScalarOverAny],
+    scalars: [AnyValueScalar],
+    expected: { error: 'Unsupported GraphQL unknown output type at Query.f' },
+  },
+  {
+    label: 'two scalars of one name registered',
+    resolvers: [BrandOverPrimitiveScalar],
+    scalars: [SkuScalar, TwinSkuScalar],
+    expected: {
+      error:
+        'GraphQL scalar Sku is registered twice. A schema holds one scalar of a name: register one of them in graphql({ scalars: [...] }).',
+    },
+  },
+  {
+    label: 'values of two scalars of one name with different value types',
+    resolvers: [OneNameForTwoValueTypes],
+    scalars: [ShadowedScalar],
+    expected: {
+      error:
+        'GraphQL scalar name conflict: values of the types number, string are marked as the scalar Shadowed, and they are not one value type. A schema holds one scalar of a name, serialized by the one codec the endpoint registers for it: mark the values with one scalar, or rename one of the scalars.',
+    },
+  },
+  {
+    label: 'three value types of one scalar name, two of them not interchangeable',
+    resolvers: [ThreeValueTypesOfOneNameABC],
+    scalars: [MoneyAScalar],
+    expected: {
+      error:
+        'GraphQL scalar name conflict: values of the types ValueA, ValueB, ValueC are marked as the scalar Money, and they are not one value type. A schema holds one scalar of a name, serialized by the one codec the endpoint registers for it: mark the values with one scalar, or rename one of the scalars.',
+    },
+  },
+  {
+    label: 'three value types of one scalar name, met in another order',
+    resolvers: [ThreeValueTypesOfOneNameBCA],
+    scalars: [MoneyCScalar],
+    expected: {
+      error:
+        'GraphQL scalar name conflict: values of the types ValueA, ValueB, ValueC are marked as the scalar Money, and they are not one value type. A schema holds one scalar of a name, serialized by the one codec the endpoint registers for it: mark the values with one scalar, or rename one of the scalars.',
+    },
+  },
+  {
+    label: 'two interchangeable value types of one scalar name',
+    resolvers: [TwoInterchangeableValueTypesOfOneName],
+    scalars: [MoneyAScalar],
+    expected: `
+type Query {
+  f: HolderAB!
+}
+
+scalar Money
+
+type HolderAB {
+  x: Money!
+  y: Money!
+}
+`,
+  },
+  {
+    label: 'value type of a published scalar name that only a parameter disagrees with',
+    resolvers: [ConflictingValueTypeOnlyInParameter],
+    scalars: [MoneyBScalar],
+    expected: `
+type Query {
+  f: FPayload!
+  g: String!
+}
+
+scalar Money
+
+type FPayload {
+  y: Money!
+}
+`,
+  },
+  {
+    label: 'value type of a published scalar name that a parameter read before it disagrees with',
+    resolvers: [ConflictingValueTypeInParameterMetFirst],
+    scalars: [MoneyBScalar],
+    expected: `
+type Query {
+  f: FPayload!
+}
+
+scalar Money
+
+type FPayload {
+  y: Money!
+}
+`,
+  },
+  {
+    label: 'scalar over a union narrowed to its primitive members',
+    resolvers: [ScalarUnionNarrowedToPrimitive],
+    expected: `
+type Query {
+  f: Json
+  extracted: Json!
+}
+
+scalar Json
+`,
+  },
+  {
+    label: 'scalar over a union narrowed to its object members',
+    resolvers: [ScalarUnionNarrowedToObject],
+    expected: `
+type Query {
+  object: Json!
+  mixed: Mixed
+}
+
+scalar Json
+
+scalar Mixed
+`,
+  },
+  {
+    label: 'brand on a scalar whose value is a branded primitive',
+    resolvers: [BrandOverBrandedPrimitiveScalar],
+    scalars: [EmailScalar],
+    expected: `
+type Query {
+  f: Email!
+}
+
+scalar Email
+`,
+  },
+  {
+    label: 'broken marker in a parameter that is not published',
+    resolvers: [BrokenMarkerInUnpublishedParameter],
+    expected: `
+type Query {
+  f: SkuHolder!
+}
+
+scalar Sku
+
+type SkuHolder {
+  sku: Sku!
+  skus: [Sku!]!
+  extra: String!
+}
+`,
+  },
+  {
+    label: 'broken marker passed as a type argument of a generic object',
+    resolvers: [BrokenMarkerAsTypeArgument],
+    expected: {
+      error:
+        'GraphQL scalar marker is broken: a type operation rewrote the marker of { readonly [x: number]: string; readonly toString: {}; readonly charAt: {}; readonly charCodeAt: {}; readonly concat: {}; readonly indexOf: {}; readonly lastIndexOf: {}; readonly localeCompare: {}; ... 45 more ...; readonly __zeltGraphqlScalar?: { ...; }; } to { readonly name: "Sku"; readonly value: {}; }, which no longer states the scalar\'s name and value type, so the type is published neither as a scalar nor as an object type. Keep functions as they are in a mapped type that is applied to nested properties, or keep the scalar value out of it. The type is a type argument of Box, which the name of the GraphQL type spells.',
+    },
+  },
+  {
+    label: 'registered scalar that no type uses',
+    resolvers: [DirectResult],
+    scalars: [SkuScalar, OtherCentsScalar],
+    expected: `
+type Query {
+  f: ResultUserAppError!
+}
+
+type FailureAppError {
+  type: String!
+  error: AppError!
+}
+
+type AppError {
+  message: String!
+}
+
+type SuccessUser {
+  type: String!
+  value: User!
+}
+
+type User {
+  id: String!
+  name: String!
+}
+
+union ResultUserAppError = FailureAppError | SuccessUser
+# unions {"ResultUserAppError":{"FailureAppError":["type","error"],"SuccessUser":["type","value"]}}
+`,
+  },
 ];
 
 describe('return type to SDL contract', () => {
-  it.each(schemaRows)('$label', async ({ resolvers, expected }) => {
-    expect(await observeSchema(resolvers)).toEqual(expected);
+  it.each(schemaRows)('$label', async ({ resolvers, scalars, expected }) => {
+    expect(await observeSchema(resolvers, scalars)).toEqual(expected);
   });
 });
 
@@ -3993,7 +5307,7 @@ const deepSelection = `{
   }
 }`;
 const labelsSelection = '{ f { total extra } }';
-const declaredPromiseSelection = '{ f { payload { cents } } }';
+const declaredPromiseSelection = '{ f { payload } }';
 const inheritedScalarSelection = '{ price }';
 const ledgerSelection = '{ f { entries generic paren } }';
 const getterSelection = '{ f { label total } }';
@@ -4014,9 +5328,18 @@ const refundSelection = '{ f { amount } }';
 const mutationSelection = 'mutation { rename { name } }';
 const nullableAliasSelection =
   '{ direct { __typename } promised { __typename ... on Cat { meow } } }';
+const scalarArgumentSelection = '{ f { items total } nullable { value } }';
+const inferredScalarSelection = '{ f { sku all maybe } root }';
+const remappedScalarSelection = '{ f { itemSku itemPrice } g { sku price } }';
+const switchesSelection = '{ f { on maybe note } note }';
+const idSelection = '{ f { id owner referrer friends } root branded }';
+const shelfSelection = '{ f { first second } promised }';
+const rootSelection = '{ f }';
+const settingsSelection = '{ f { theme flags empty } }';
 type ExecutionRow = {
   readonly label: string;
   readonly resolvers: Resolvers;
+  readonly scalars?: Scalars;
   readonly query: string;
   readonly expected: unknown;
 };
@@ -4124,7 +5447,7 @@ const executionRows: readonly ExecutionRow[] = [
     label: 'a Promise declared in the same file',
     resolvers: [DeclaredPromise],
     query: declaredPromiseSelection,
-    expected: { data: { f: { payload: { cents: 1299 } } } },
+    expected: { data: { f: { payload: 1299 } } },
   },
   {
     label: 'a scalar returned by an inherited method',
@@ -4245,10 +5568,175 @@ const executionRows: readonly ExecutionRow[] = [
     query: nullableAliasSelection,
     expected: { data: { direct: null, promised: { __typename: 'Cat', meow: 'meow' } } },
   },
+  {
+    label: 'a scalar passed as a type argument',
+    resolvers: [ScalarObjectTypeArgument],
+    query: scalarArgumentSelection,
+    expected: { data: { f: { items: ['sku:a', 'sku:b'], total: 2 }, nullable: { value: null } } },
+  },
+  {
+    label: 'a scalar in an inferred return type',
+    resolvers: [ScalarInInferredReturn],
+    query: inferredScalarSelection,
+    expected: { data: { f: { sku: 'sku:a', all: ['sku:a'], maybe: null }, root: 'sku:a' } },
+  },
+  {
+    label: 'scalars under a mapped type that renames keys and in an intersection',
+    resolvers: [ScalarUnderKeyRemapping, ScalarInIntersection],
+    query: remappedScalarSelection,
+    expected: {
+      data: { f: { itemSku: 'sku:a', itemPrice: 1299 }, g: { sku: 'sku:a', price: 1299 } },
+    },
+  },
+  {
+    label: 'scalars whose value type is boolean or includes null',
+    resolvers: [ScalarOverBooleanAndNull],
+    query: switchesSelection,
+    expected: { data: { f: { on: 'on', maybe: 'off', note: null }, note: 'hello' } },
+  },
+  {
+    label: 'a scalar over a recursive union of JSON values',
+    resolvers: [ScalarOverJsonUnion],
+    query: settingsSelection,
+    expected: {
+      data: { f: { theme: { dark: true, sizes: [1, 2] }, flags: ['a', 1, false], empty: null } },
+    },
+  },
+  {
+    label: 'ID and branded ID values',
+    resolvers: [IdInReturnTypes],
+    query: idSelection,
+    expected: {
+      data: { f: { id: '1', owner: '2', referrer: null, friends: ['3'] }, root: '1', branded: '2' },
+    },
+  },
+  {
+    label: 'the alias of a nullable scalar beside undefined',
+    resolvers: [NullableScalarAliasBesideUndefined],
+    query: shelfSelection,
+    expected: { data: { f: { first: null, second: 'sku:b' }, promised: 'sku:c' } },
+  },
+  {
+    label: 'an object scalar under Readonly, and held in a property',
+    resolvers: [ObjectScalarKeptWhole],
+    query: '{ f holder { price prices } }',
+    expected: { data: { f: 500, holder: { price: 500, prices: [500] } } },
+  },
+  {
+    label: 'a scalar whose value is a primitive or an object',
+    resolvers: [ScalarOverPrimitiveOrObject],
+    query: '{ f { text amount } }',
+    expected: { data: { f: { text: 'free', amount: 500 } } },
+  },
+  {
+    label: 'a brand on a scalar whose value is a primitive',
+    resolvers: [BrandOverPrimitiveScalar],
+    query: rootSelection,
+    expected: { data: { f: 'sku:a' } },
+  },
+  {
+    label: 'scalars of one name and value type declared in two modules, by the registered one',
+    resolvers: [TwinScalarsTogether],
+    query: '{ first second }',
+    expected: { data: { first: 'sku:a', second: 'sku:b' } },
+  },
+  {
+    label: 'an object scalar under a deep mapped type that keeps functions',
+    resolvers: [ObjectScalarUnderDeepMappedType],
+    query: '{ f { price prices } }',
+    expected: { data: { f: { price: 500, prices: [500] } } },
+  },
+  {
+    label: 'a scalar made by a helper function',
+    resolvers: [ScalarDeclaredThroughFunction],
+    query: rootSelection,
+    expected: { data: { f: 42 } },
+  },
+  {
+    label: 'a scalar whose codec is passed in a variable',
+    resolvers: [ScalarWithCodecInVariable],
+    query: rootSelection,
+    expected: { data: { f: 'shared:a' } },
+  },
+  {
+    label: 'a scalar that is not exported',
+    resolvers: [UnexportedScalar],
+    scalars: [LocalShadowedScalar],
+    query: rootSelection,
+    expected: { data: { f: 'LOCAL:5' } },
+  },
+  {
+    label: 'a scalar declared inside a function',
+    resolvers: [ScalarDeclaredInFunction],
+    scalars: [NestedScalar],
+    query: rootSelection,
+    expected: { data: { f: 'LOCAL:5' } },
+  },
+  {
+    label: 'a scalar over a union narrowed to its primitive or its object members',
+    resolvers: [ScalarUnionNarrowedToPrimitive, ScalarUnionNarrowedToObject],
+    query: '{ f extracted object mixed }',
+    expected: { data: { f: 'dark', extracted: 1, object: { dark: true }, mixed: 500 } },
+  },
+  {
+    label: 'a brand on a scalar whose value is a branded primitive',
+    resolvers: [BrandOverBrandedPrimitiveScalar],
+    scalars: [EmailScalar],
+    query: rootSelection,
+    expected: { data: { f: 'ada@example.com' } },
+  },
+  {
+    label: 'two interchangeable value types of one scalar name, by the registered one',
+    resolvers: [TwoInterchangeableValueTypesOfOneName],
+    scalars: [MoneyAScalar],
+    query: '{ f { x y } }',
+    expected: { data: { f: { x: 'x', y: 'y' } } },
+  },
 ];
 
 describe('return type contract through the generated runtime', () => {
-  it.each(executionRows)('resolves $label', async ({ resolvers, query, expected }) => {
-    expect(await observeExecution(resolvers, query)).toEqual(expected);
+  it.each(executionRows)('resolves $label', async ({ resolvers, scalars, query, expected }) => {
+    expect(await observeExecution(resolvers, query, scalars)).toEqual(expected);
+  });
+});
+
+@Resolver()
+class TwoScalarsInOneType {
+  @Query()
+  f(): { readonly sku: GqlOutput<typeof SkuScalar>; readonly cents: CentsAlias } {
+    return { sku: 'a', cents: { cents: 5 } };
+  }
+}
+
+describe('the scalars a code-first manifest lists', () => {
+  const generate = () =>
+    generateGraphqlRuntimeForResolvers([TwoScalarsInOneType], {
+      tsconfig,
+      scalars: registeredScalars,
+    });
+
+  it('are the published custom scalars by GraphQL name, sorted', async () => {
+    const runtime = await generate();
+
+    expect(runtime.schemaSdl).toContain('scalar Sku\n\nscalar Cents');
+    expect(runtime.scalarNames).toEqual(['Cents', 'Sku']);
+  });
+
+  it.each<readonly [string, { readonly scalars?: Scalars }, string]>([
+    ['leaves the scalars out', {}, 'Cents'],
+    ['registers only some of them', { scalars: [CentsScalar] }, 'Sku'],
+  ])('refuse an executor that %s', async (_label, registration, missing) => {
+    const runtime = await generate();
+
+    expect(() =>
+      createGraphqlExecutor({
+        runtime,
+        resolvers: [TwoScalarsInOneType],
+        resolveResolver: (resolver) => new resolver() as object,
+        ...registration,
+      }),
+    ).toThrow(
+      `GraphQL scalar ${missing} is in the schema and is not registered. Add the scalar to the endpoint, graphql({ scalars: [...] }), and run \`zelt build\` again.`,
+    );
   });
 });

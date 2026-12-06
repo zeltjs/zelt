@@ -1,10 +1,4 @@
 import { match, P } from 'ts-pattern';
-import type { AnyGqlScalar } from './gql-scalar.lib';
-
-export type GraphqlScalarRef = {
-  readonly modulePath: string;
-  readonly exportName: string;
-};
 
 /** A TypeScript type that carries a name of its own. */
 export type DeclaredType = {
@@ -37,10 +31,8 @@ export type EnumOwner = {
 
 export type ScalarOwner = {
   kind: 'scalar';
-  readonly ref: GraphqlScalarRef;
-  readonly scalar: AnyGqlScalar;
-  /** The variable that declares the scalar, when the annotation resolves to one. */
-  readonly declaration: string | undefined;
+  /** The scalar's own name, which the GraphQL name is derived from. */
+  readonly name: string;
 };
 
 type ClaimedOwner = ObjectOwner | UnionOwner | EnumOwner | ScalarOwner;
@@ -135,24 +127,15 @@ const enumConflict = (name: string, holder: EnumOwner, candidate: EnumOwner): st
     ? undefined
     : `Duplicate GraphQL enum with incompatible values: ${name} holds ${describeLiterals(holder)} in one place and ${describeLiterals(candidate)} in another`;
 
-// Sameness is decided by the declaring variable. The import path stands in for it only when an
-// annotation could not be resolved to a declaration.
-const isSameScalar = (left: ScalarOwner, right: ScalarOwner): boolean =>
-  left.declaration !== undefined && right.declaration !== undefined
-    ? left.declaration === right.declaration
-    : left.ref.modulePath === right.ref.modulePath && left.ref.exportName === right.ref.exportName;
-
-const describeScalar = (scalar: ScalarOwner): string =>
-  scalar.declaration ?? `${scalar.ref.exportName} (${scalar.ref.modulePath})`;
-
+// A scalar is its name. Two scalar names that become one GraphQL name are two scalars.
 const scalarConflict = (
   name: string,
   holder: ScalarOwner,
   candidate: ScalarOwner,
 ): string | undefined =>
-  isSameScalar(holder, candidate)
+  holder.name === candidate.name
     ? undefined
-    : `GraphQL scalar name conflict: ${name} names both ${describeScalar(holder)} and ${describeScalar(candidate)}`;
+    : `GraphQL scalar name conflict: ${name} names both the scalar ${holder.name} and the scalar ${candidate.name}. A schema holds one scalar of a name: rename one of the two.`;
 
 const describeCandidate = (candidate: ClaimedOwner): string =>
   candidate.kind === 'object' || candidate.kind === 'union'

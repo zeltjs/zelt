@@ -1,18 +1,17 @@
 import type { LinkedTypeInfo, TypeName } from '@zeltjs/decorator-metadata/inspect';
-import { match } from 'ts-pattern';
-import type { AnyGqlScalar } from './gql-scalar.lib';
+import { match, P } from 'ts-pattern';
+import { toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
+import { isGraphqlScalarMarkerProperty } from './graphql-scalar-marker.lib';
+import type { PublishGraphqlScalar } from './graphql-scalar-use.lib';
 import {
   GRAPHQL_PRIMITIVE_NAMES,
   isBooleanLiterals,
   isNullish,
   nameGraphqlType,
-  toGraphqlTypeName,
-  toPascalCase,
 } from './graphql-type-name.lib';
 import type {
   DeclaredType,
   EnumOwner,
-  GraphqlScalarRef,
   GraphqlTypeRegistry,
   ObjectOwner,
   UnionOwner,
@@ -25,29 +24,11 @@ import {
   isSameSet,
 } from './graphql-type-registry.lib';
 
-export type { GraphqlScalarRef } from './graphql-type-registry.lib';
-
 export type GraphqlTypeRef = {
   readonly type: string;
   readonly nullable: boolean;
   /** The enum the type holds, directly or as the items of one list. */
   readonly enum?: { readonly name: string; readonly listed: boolean };
-};
-
-export type GraphqlScalarTypeInfo = {
-  kind: 'graphqlScalar';
-  readonly name: string;
-  /** Where the runtime imports the scalar from, as written at the annotation site. */
-  readonly ref: GraphqlScalarRef;
-  readonly scalar: AnyGqlScalar;
-  /**
-   * The variable that declares the scalar, spelled with its location. The same scalar imported
-   * directly and through a re-export has one declaration. Absent when the annotation does not
-   * resolve to a variable.
-   */
-  readonly declaration?: string;
-  /** The type the scalar stands for. A type declared inside it may be referenced elsewhere. */
-  readonly replaces?: GraphqlOutputTypeInfo;
 };
 
 type GraphqlPropertyInfo = {
@@ -75,13 +56,13 @@ type GraphqlLeafTypeInfo = Exclude<
   { kind: 'array' } | { kind: 'promise' } | { kind: 'union' } | { kind: 'object' }
 >;
 
+/** What type metadata reads, with the facts only type metadata knows left optional. */
 export type GraphqlOutputTypeInfo =
   | GraphqlLeafTypeInfo
   | { kind: 'array'; readonly items: GraphqlOutputTypeInfo }
   | { kind: 'promise'; readonly inner: GraphqlOutputTypeInfo }
   | GraphqlUnionTypeInfo
-  | GraphqlObjectTypeInfo
-  | GraphqlScalarTypeInfo;
+  | GraphqlObjectTypeInfo;
 
 type GraphqlDefinition = GraphqlObjectTypeInfo | GraphqlUnionTypeInfo;
 
@@ -91,6 +72,7 @@ export type GraphqlTypeContext = {
   readonly definitions: Map<string, GraphqlDefinition>;
   /** The enum each field holds, by object name and field name. */
   readonly enumFields: Map<string, Map<string, string>>;
+  readonly publishScalar: PublishGraphqlScalar;
 };
 
 export type GraphqlTypeResult = {
@@ -105,15 +87,26 @@ type Site = {
   readonly path: string;
 };
 
+/** @throws {Error} */
+const noScalars: PublishGraphqlScalar = (name, _variant, path) => {
+  throw new Error(
+    `GraphQL scalar ${name} at ${path} cannot be published: scalars are read from the types of a TypeScript program, and none was given`,
+  );
+};
+
 export const createGraphqlTypeContext = (
   modelNames: ReadonlySet<string> = new Set(),
+  publishScalar: PublishGraphqlScalar = noScalars,
 ): GraphqlTypeContext => ({
   registry: createGraphqlTypeRegistry(modelNames),
   definitions: new Map(),
   enumFields: new Map(),
+  publishScalar,
 });
 
-const isInternalBrandProperty = (name: string): boolean => name.startsWith('__@');
+// A symbol-keyed brand and the scalar marker are facts about the type that no value carries.
+const isInternalBrandProperty = (name: string): boolean =>
+  name.startsWith('__@') || isGraphqlScalarMarkerProperty(name);
 
 const toEnumValue = (value: string): string => {
   const normalized = value
@@ -161,7 +154,6 @@ const partsOf = (type: GraphqlOutputTypeInfo): readonly GraphqlOutputTypeInfo[] 
     .with({ kind: 'promise' }, (t) => [t.inner])
     .with({ kind: 'union' }, (t) => t.types)
     .with({ kind: 'object' }, (t) => t.properties.map((prop) => prop.type))
-    .with({ kind: 'graphqlScalar' }, (t) => (t.replaces ? [t.replaces] : []))
     .otherwise(() => []);
 
 /**
@@ -249,15 +241,34 @@ const convertEnum = (
   return { type: name, nullable: false, enum: { name, listed: false } };
 };
 
+type GraphqlOpaqueTypeInfo = GraphqlLeafTypeInfo & { kind: 'opaque' };
+
+type GraphqlScalarClaim = { readonly name: string; readonly variant: number };
+
+// Type metadata records a marker it could not read wherever the type is written. The marker
+// matters only here, where the type would enter the schema.
 /** @throws {Error} */
-const convertScalar = (type: GraphqlScalarTypeInfo, ctx: GraphqlTypeContext): GraphqlTypeRef => {
-  const name = toGraphqlTypeName(type.name);
-  claimGraphqlTypeName(ctx.registry, name, {
-    kind: 'scalar',
-    ref: type.ref,
-    scalar: type.scalar,
-    declaration: type.declaration,
-  });
+const scalarClaimOf = (type: GraphqlOpaqueTypeInfo, site: Site): GraphqlScalarClaim =>
+  match(type)
+    .with({ tag: P.string }, ({ tag, variant }) => ({ name: tag, variant }))
+    .with({ problem: P.string }, ({ problem }) => {
+      throw new Error(`${problem} The type is published at ${site.path}.`);
+    })
+    .exhaustive();
+
+// `ID` is the built-in scalar. Every other name is a scalar the endpoint has to register, and a
+// type marked with a scalar that is not registered is never published as its plain value type.
+/** @throws {Error} */
+const convertOpaque = (
+  type: GraphqlOpaqueTypeInfo,
+  ctx: GraphqlTypeContext,
+  site: Site,
+): GraphqlTypeRef => {
+  const scalar = scalarClaimOf(type, site);
+  if (scalar.name === 'ID') return { type: 'ID', nullable: false };
+  ctx.publishScalar(scalar.name, scalar.variant, site.path);
+  const name = toGraphqlTypeName(scalar.name);
+  claimGraphqlTypeName(ctx.registry, name, { kind: 'scalar', name: scalar.name });
   return { type: name, nullable: false };
 };
 
@@ -481,6 +492,19 @@ const convertUnionMembers = (
   const [single] = members;
   if (!single) throw new Error(`Bare null GraphQL output type at ${site.path} is not supported`);
   if (members.length === 1) return convert(single, ctx, site);
+  // `boolean` is two members, so a scalar over it is met twice.
+  const scalars = [
+    ...new Set(
+      members.flatMap((member) =>
+        member.kind === 'opaque' ? [scalarClaimOf(member, site).name] : [],
+      ),
+    ),
+  ].toSorted(compareCodeUnits);
+  if (scalars.length > 0) {
+    throw new Error(
+      `GraphQL output type at ${site.path} is a union with the scalar ${scalars.join(' and ')} as a member. GraphQL has no union of scalars, so a value is published as one scalar or as none: give every member the same scalar type.`,
+    );
+  }
   return convertObjectUnion(type, members, ctx, site.path);
 };
 
@@ -523,7 +547,7 @@ const convertReference = (name: TypeName, ctx: GraphqlTypeContext, site: Site): 
 /** @throws {Error} */
 function convert(type: GraphqlOutputTypeInfo, ctx: GraphqlTypeContext, site: Site): GraphqlTypeRef {
   return match(type)
-    .with({ kind: 'graphqlScalar' }, (t) => convertScalar(t, ctx))
+    .with({ kind: 'opaque' }, (t) => convertOpaque(t, ctx, site))
     .with({ kind: 'primitive' }, convertPrimitive)
     .with({ kind: 'literal' }, convertLiteral)
     .with({ kind: 'array' }, (t) => convertArray(t, ctx, site))
@@ -631,9 +655,9 @@ export const renderGraphqlDefinitions = (ctx: GraphqlTypeContext): readonly stri
 
 type GraphqlRuntimeTypes = {
   readonly enumFields: Record<string, Record<string, Readonly<Record<string, string>>>>;
-  readonly scalarRefs: Record<string, GraphqlScalarRef>;
-  readonly scalars: Record<string, AnyGqlScalar>;
   readonly unions: Record<string, Record<string, string[]>>;
+  /** Sorted, so the list does not follow the order the scalars were published in. */
+  readonly scalarNames: string[];
 };
 
 /** What the generated runtime needs to know about the types, read from the same registry. */
@@ -652,14 +676,13 @@ export const buildGraphqlRuntimeTypes = (ctx: GraphqlTypeContext): GraphqlRuntim
         ),
       ]),
     ),
-    scalarRefs: Object.fromEntries(owners.scalars.map(([name, owner]) => [name, owner.ref])),
-    scalars: Object.fromEntries(owners.scalars.map(([name, owner]) => [name, owner.scalar])),
     unions: Object.fromEntries(
       owners.unions.map(([name, owner]) => [
         name,
         Object.fromEntries([...owner.members].map(([member, fields]) => [member, [...fields]])),
       ]),
     ),
+    scalarNames: owners.scalars.map(([name]) => name).toSorted(compareCodeUnits),
   };
 };
 

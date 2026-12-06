@@ -1134,20 +1134,55 @@ At runtime the member is the one whose identifying fields are all own properties
 
 A `@ResolveField()` parent that is not a model must be an object type that a query, mutation, or field returns, written as that field writes it. `Page<User>` and `type UserPage = Page<User>` are two GraphQL types, so a parent of `Page<User>` does not add a field to `UserPage`. A union cannot be a parent.
 
-### Where custom scalars are read
+### Custom scalars
 
-`GqlOutput<typeof Scalar>` is read on the annotation that spells it, in these places:
+A custom scalar takes three steps: declare it, derive its type with `GqlOutput`, and register it on the endpoint.
 
-- The return annotation of a resolver method, declared on the resolver class or inherited from a base class.
-- The declaration of a property: a property of a type alias or interface, a class property, a constructor parameter property, or a getter.
+```ts
+import type { GqlOutput } from '@zeltjs/graphql';
+import { gqlScalar, graphql, Query, Resolver } from '@zeltjs/graphql';
 
-Around the scalar, the annotation can use `Promise<T>`, `T[]`, `readonly T[]`, `Array<T>`, `ReadonlyArray<T>`, `T | null`, `T | undefined`, an optional `?`, parentheses, and an alias without type parameters, such as `type Price = GqlOutput<typeof Money>` or `type MaybePrice = Price | null`.
+export const MoneyScalar = gqlScalar('Money', {
+  serialize: (value: { readonly cents: number }) => value.cents,
+});
 
-A property keeps its scalar wherever its type stays the same: under `Readonly`, `Partial`, `Required`, `Pick`, and `Omit`, in an intersection, and in an interface that extends the declaring one. A mapped type that changes the property type, such as `{ [K in keyof T]: string }`, publishes the mapped type.
+export type Money = GqlOutput<typeof MoneyScalar>;
 
-The scalar is not carried through a type argument or through a generic alias. `Result<GqlOutput<typeof Money>, NotFound>`, a `Box<GqlOutput<typeof Money>>` whose property is declared as `value: T`, and `Later<GqlOutput<typeof Money>>` with `type Later<T> = Promise<T>` publish the scalar's underlying value type. Put the scalar on a property of a declared type and pass that type instead.
+@Resolver()
+class StorefrontResolver {
+  @Query()
+  subtotal(): Money {
+    return { cents: 1299 };
+  }
+}
 
-A scalar is identified by the variable that declares it, so importing it directly in one file and through a re-export in another gives one scalar. Two different scalars with the same GraphQL name are a build error.
+graphql({ path: '/graphql', resolvers: [StorefrontResolver], scalars: [MoneyScalar] });
+```
+
+There are two rules.
+
+- **A field is published as the scalar wherever its TypeScript type is still `GqlOutput<typeof Scalar>`.** It does not matter how the type got there: a return annotation or an inferred return type, a property, an alias of an alias, `Money | null`, a type argument (`Page<Money>`, `Result<Money, NotFound>`), a mapped type, or an intersection. Where TypeScript itself yields the plain value type, such as `price as string`, a string concatenation, or a mapped type that replaces the property types, the field is published as the plain type.
+- **Every scalar the types use is registered in `scalars`.** A scalar that is missing there is a build error that names the field and the scalar. The type says which scalar a value is, and the endpoint holds the codec that serializes it, the same way it holds the resolvers.
+
+`GqlOutput` is the scalar's value type with an optional marker property that carries the scalar's name and value type. Editors show `Money` as `{ readonly cents: number; } & { __zeltGraphqlScalar?: GqlScalarMark<"Money", { readonly cents: number; }>; }`. The build reads the marker from the type TypeScript resolves. The marker property itself is never published.
+
+- The marker is optional, so a plain value of the value type is assignable to `Money`. The values of two scalars of different names are not assignable to each other.
+- A scalar is whatever `gqlScalar` returns. It can be made by a helper function, take its codec from a variable, stay unexported, or come from a package: import it and register it.
+- `scalars` holds one scalar of a name, and registering two of one name is an error. A registered scalar that no type uses is not published and is not an error.
+- A scalar is its name: the values of a name are serialized by the scalar registered under that name. The value type in the marker only tells whether two different scalars were given one name. When the value types that the published types mark with one name are not all assignable to one another in both directions, the build fails and lists them, because one codec cannot serve them all. Value types that are assignable to one another count as one. Only the types the schema publishes are compared.
+- A scalar named like a built-in scalar, an object type, an enum or a union of the schema is a build error.
+- A marked type is published as the scalar while it is still a value the scalar serializes: it is assignable to the scalar's value type, and its object members declare no property that the value type does not. A part of a union value type is such a value, for example a JSON value narrowed with `typeof value === 'string'`, and so is `Readonly<Money>`.
+- A type that adds a property to an object value, through an object spread, an intersection, or an interface, still carries the marker, but the scalar would drop the added property. It is a build error: declare a type that holds the scalar value in a property. A type that is no longer assignable to the value type, such as `Partial<Money>` or `Omit<Money, 'cents'>`, is a build error as well.
+- A mapped type that is applied to nested properties, such as a deep-readonly utility, reaches the scalar value as well. An object value stays the scalar when the utility leaves functions as they are (`T extends (...args: never[]) => unknown ? T : ...`); a utility that maps functions too, or a deep `Partial`, rewrites the marker and is a build error. A primitive value, and `ID`, is a build error under a utility that tests `T extends object`, because TypeScript then maps over the marked primitive as an object: make the utility leave primitive values as they are, or keep the scalar value out of it.
+- A primitive value keeps its brands, whatever the scalar's value type is: `Sku & { __brand: true }` is `Sku`, and a scalar whose value type is itself a branded string takes a further brand. A primitive holds no property at runtime, so a brand adds nothing the scalar could drop.
+- A marker that cannot be read is a build error where the type is published, and the error names the field. A type that is only written in a place the schema does not publish, such as an unused parameter, has no effect: it raises no error for its marker, and its value type is not compared with the others of its name.
+- One value has one scalar. `ID<Sku>`, and an intersection of the values of two scalars, are build errors.
+- A union of two different scalars, or of a scalar and another type, is a build error. `Money | null` is a nullable `Money`. A scalar whose value type includes `null` is nullable as well.
+- The value type must be a concrete type. `any` absorbs the marker, which is a build error, and the marked form of `unknown` accepts objects only. Declare the value type, for example a JSON value union.
+- `ID` is read the same way. `ID` and `ID<UserId>` are published as `ID` in resolver return types as well as in models. `ID` is built in and is not registered.
+- The build writes the names of the scalars the schema took from marked types into the manifest, as `scalarNames`. At startup the registered codecs are attached to exactly those scalars, and a listed scalar that is not registered fails the startup, whether `scalars` was passed or left out. A prebuilt entry is stale once the names of the registered scalars change.
+- A schema-first endpoint does not support custom scalars: passing both `schema` and `scalars` is an error. Its manifest lists no scalar, so a scalar its SDL declares stays as declared, without a codec, and is not checked against a registration.
+- The build functions of `@zeltjs/graphql/codegen` that take resolvers take the scalars in their options: `generateSdlForResolvers(resolvers, { scalars })`.
 
 ### Migrating names
 
@@ -1159,7 +1194,14 @@ Regenerate the prebuilt output and update client operations after upgrading.
 - Enum values are now listed in alphabetical order. They used to follow the order in which the compiler met the literals, which could change between builds.
 - Enum names change in three places. A TypeScript `enum` returned from a root field was named after its first member and now uses the enum's name. `State | null` at a root, written inline or as `type MaybeState = State | null`, is named `State`. An enum inside a generic follows the generic's new name (`PageItems` becomes `PageStateItems`).
 - Union members are listed in code-unit order.
-- `GqlOutput<typeof Scalar>` is now recognized in every place the section above lists. Fields that published the underlying object type (`PricedAmount`, `InvoiceLines`) now publish the scalar.
+- Custom scalars are read from the type instead of from the annotation, and are registered on the endpoint. Declare the scalar as `gqlScalar('ProductId', { serialize: (value: string) => value })`: the name is inferred as a literal type, and the value type moves from the type argument to the codec's parameter. The previous `gqlScalar<string>('ProductId', ...)` no longer compiles. `GqlScalar` takes the name and the value type: `GqlScalar<'ProductId', string>`.
+- Pass every scalar the types use to the endpoint: `graphql({ path, resolvers, scalars: [ProductIdScalar] })`. The build no longer looks for the module that declares a scalar, and a scalar that is not registered is a build error. `generateSdlForResolvers`, `generateGraphqlRuntimeForResolvers`, `createGraphqlExecutor` and `executeGraphqlRequest` take `scalars` in their options, and `computeGraphqlPrebuiltHash` takes them as its third argument. The executor requires every scalar the manifest lists in `scalarNames` to be among `scalars`, and leaving the option out registers none. A code-first manifest lists the custom scalars it publishes; a schema-first manifest lists none, so the scalars of its SDL stay as they are.
+- `GqlOutput<typeof Scalar>` is now `string & { __zeltGraphqlScalar?: GqlScalarMark<"ProductId", string>; }`, which is what editors show. Plain values stay assignable; a value of one scalar is no longer assignable to a scalar of another name.
+- A scalar whose value type is `any` is a build error, and one whose value type is `unknown` accepts objects only: declare the value type.
+- The `scalarResolver` option of `graphqlPlugin()` and of the build functions is removed. The generated runtime module is plain data: it no longer imports application modules, and the manifest no longer has `scalarRefs` and `scalars`. It lists the names of the published custom scalars in `scalarNames` instead. Every prebuilt entry generated before this change is stale: run `zelt build` again.
+- Fields that published the scalar's underlying type now publish the scalar: through a type argument (`ResultCentsValueNotFound` becomes `ResultCentsNotFound`), a generic alias, a mapped type that renames keys, an inferred return type, and every other place the type is kept. Fields that published the underlying object type (`PricedAmount`, `InvoiceLines`) publish the scalar as well.
+- `id: ID` in a resolver return type was `String!` and is now `ID!`.
+- A type that adds a property to the object value of a scalar, or that is no longer assignable to the scalar's value type, is a build error, and so are values of one scalar name whose value types are not assignable to one another.
 - Recursive types, and types nested more than ten levels deep, were build errors and now build.
 - A property typed `Pick<T, 'a' | 'b'>` or `Omit<T, 'a' | 'b'>` was named by its path and is now a build error, because the key union has no name. Give the type an alias. `Record<'a' | 'b', T>` behaves the same way.
 - These are now build errors instead of merged or malformed output: a union without an alias, same-named types from different modules, two different inline object types that get the same path name, a union in which a value of one member can match another, a `@ResolveField()` whose parent is a union or a type that no field returns, a type argument that has no name, a type parameter of a resolver class or method, enum literals that become one value, an enum in a list of lists, and a schema without a `Query` field.

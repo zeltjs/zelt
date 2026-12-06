@@ -282,22 +282,50 @@ describe('declared types are defined once and referenced by identity', () => {
     );
   });
 
-  it('resolves a reference to a type that is defined under a scalar', () => {
-    const scalar: GraphqlOutputTypeInfo = {
-      kind: 'graphqlScalar',
-      name: 'Cents',
-      ref: { modulePath: '/src/cents.ts', exportName: 'Cents' },
-      scalar: { kind: 'zelt.graphql.scalar', name: 'Cents', codec: { serialize: () => 0 } },
-      replaces: object(box, { id: text }),
-    };
-    const result = typeInfoToGraphqlType(
-      holder({ price: scalar, owner: { kind: 'reference', name: box } }),
+  it('publishes a type marked as a scalar under the name the scalar states', () => {
+    const published: unknown[] = [];
+    const ctx = createGraphqlTypeContext(new Set(), (...use) => published.push(use));
+    const ref = convertTypeInfoToGraphqlRef(
+      holder({
+        price: { kind: 'opaque', tag: 'Cents', variant: 1 },
+        id: { kind: 'opaque', tag: 'ID', variant: 0 },
+      }),
+      ctx,
+      'Holder',
     );
-    expect(result.definitions).toEqual([
+    expect(ref.type).toBe('Holder');
+    expect(published).toEqual([['Cents', 1, 'Holder.price']]);
+    expect(renderGraphqlDefinitions(ctx)).toEqual([
       'scalar Cents',
-      'type Holder {\n  price: Cents!\n  owner: BoxString!\n}',
-      'type BoxString {\n  id: String!\n}',
+      'type Holder {\n  price: Cents!\n  id: ID!\n}',
     ]);
+  });
+
+  it('rejects two scalar names that become one GraphQL name', () => {
+    const ctx = createGraphqlTypeContext(new Set(), () => undefined);
+    convertTypeInfoToGraphqlRef({ kind: 'opaque', tag: 'cents', variant: 0 }, ctx);
+    expect(() =>
+      convertTypeInfoToGraphqlRef({ kind: 'opaque', tag: 'Cents', variant: 0 }, ctx),
+    ).toThrow(
+      'GraphQL scalar name conflict: Cents names both the scalar cents and the scalar Cents. A schema holds one scalar of a name: rename one of the two.',
+    );
+  });
+
+  it('reports a marker that could not be read where the type is published', () => {
+    const ctx = createGraphqlTypeContext(new Set(), () => undefined);
+    expect(() =>
+      convertTypeInfoToGraphqlRef(
+        holder({ price: { kind: 'opaque', problem: 'The marker is broken.' } }),
+        ctx,
+        'Holder',
+      ),
+    ).toThrow('The marker is broken. The type is published at Holder.price.');
+  });
+
+  it('rejects a scalar when no program is there to read its types from', () => {
+    expect(() => typeInfoToGraphqlType({ kind: 'opaque', tag: 'Cents', variant: 0 })).toThrow(
+      'GraphQL scalar Cents at the output type cannot be published',
+    );
   });
 
   it('rejects a reference whose definition was never met', () => {

@@ -1,7 +1,8 @@
 import type {
-  DeclarationSource,
   LinkedPropertyInfo,
   LinkedTypeInfo,
+  OpaqueTypeInfo,
+  OpaqueTypeReader,
   TypeArgument,
   TypeName,
 } from './inspect.types';
@@ -13,7 +14,6 @@ type TSUnionType = import('typescript').UnionType;
 type TSTypeChecker = import('typescript').TypeChecker;
 type TSSymbol = import('typescript').Symbol;
 type TSDeclaration = import('typescript').Declaration;
-type TSTypeNode = import('typescript').TypeNode;
 
 // Only a generic type that instantiates itself with a new type argument at every level
 // (`type Deep<T> = { next: Deep<T[]> }`) nests one declaration inside itself without end. Every
@@ -31,6 +31,7 @@ type Identities = {
 type Context = {
   readonly ts: TypeScriptModule;
   readonly checker: TSTypeChecker;
+  readonly readOpaque: OpaqueTypeReader | undefined;
   readonly names: Map<TSType, TypeName | undefined>;
   readonly identities: Identities;
   /** The types being described as a type argument, which a list of itself reaches again. */
@@ -80,11 +81,6 @@ const positionOf = (declaration: TSDeclaration): string => {
   const { line, character } = sourceFile.getLineAndCharacterOfPosition(declaration.getStart());
   return `${sourceFile.fileName}:${line + 1}:${character + 1}`;
 };
-
-export const declarationSourceOf = (declaration: TSDeclaration): DeclarationSource => ({
-  fileName: declaration.getSourceFile().fileName,
-  start: declaration.getStart(),
-});
 
 // A reference to a class or interface also carries an implicit `this` type argument, which is
 // not part of the declared name.
@@ -270,7 +266,24 @@ const referenceTo = (
   return name && { kind: 'reference', name, text: name.text };
 };
 
+const opaqueOf = (type: TSType, ctx: Context): OpaqueTypeInfo | undefined => {
+  const claim = ctx.readOpaque?.(type);
+  return claim && { kind: 'opaque', ...claim };
+};
+
+// `boolean` and a union of literals spread an intersection over their members, so a type the
+// caller claims may be a union. It is asked for apart from the null and undefined beside it.
+const opaqueUnionOf = (type: TSUnionType, ctx: Context): OpaqueTypeInfo | undefined =>
+  opaqueOf(ctx.checker.getNonNullableType(type), ctx);
+
 const unionArgument = (type: TSUnionType, text: string, ctx: Context): TypeArgument => {
+  const opaque = opaqueUnionOf(type, ctx);
+  if (opaque) {
+    const { nullish } = splitNullish(type, ctx);
+    if (nullish.length === 0) return { ...opaque, text };
+    const types = [{ ...opaque, text }, ...nullish.map((member) => argumentOf(member, ctx))];
+    return { kind: 'union', types, text };
+  }
   const named = namedUnionOf(type, ctx);
   const reference = named && referenceTo(named.holder, named.declared, ctx);
   if (!reference) {
@@ -303,7 +316,9 @@ function argumentOf(type: TSType, ctx: Context): TypeArgument {
   const value = extractPrimitive(flags, ctx.ts) ?? extractLiteral(type, flags, ctx.ts);
   if (value) return { ...value, text };
   if (checkFlag(flags, ctx.ts.TypeFlags.TypeParameter)) return { kind: 'typeParameter', text };
-  return type.isUnion() ? unionArgument(type, text, ctx) : declaredArgument(type, text, ctx);
+  if (type.isUnion()) return unionArgument(type, text, ctx);
+  const opaque = opaqueOf(type, ctx);
+  return opaque ? { ...opaque, text } : declaredArgument(type, text, ctx);
 }
 
 const defineOnce = (
@@ -324,50 +339,6 @@ const defineOnce = (
   return definition;
 };
 
-const withoutUndefined = (type: TSType, ctx: Context): readonly TSType[] =>
-  (type.isUnion() ? type.types : [type]).filter(
-    (member) => !checkFlag(member.getFlags(), ctx.ts.TypeFlags.Undefined),
-  );
-
-// Whether the annotation denotes exactly `type`, apart from the undefined an optional adds.
-const denotes = (
-  annotation: TSTypeNode | undefined,
-  type: TSType,
-  optional: boolean,
-  ctx: Context,
-): boolean => {
-  if (!annotation) return false;
-  const annotated = ctx.checker.getTypeFromTypeNode(annotation);
-  if (annotated === type) return true;
-  if (!optional) return false;
-  const members = new Set(withoutUndefined(type, ctx));
-  const written = withoutUndefined(annotated, ctx);
-  return written.length === members.size && written.every((member) => members.has(member));
-};
-
-const annotationOf = (declaration: TSDeclaration, ts: TypeScriptModule): TSTypeNode | undefined =>
-  ts.isPropertySignature(declaration) ||
-  ts.isPropertyDeclaration(declaration) ||
-  ts.isParameter(declaration) ||
-  ts.isGetAccessor(declaration)
-    ? declaration.type
-    : undefined;
-
-// The annotation states the property's type only where the checker agrees. A mapped type keeps
-// the declaration of the property it maps whether or not it keeps the type, and a generic
-// container declares `value: T` once for every instantiation.
-const annotatedSourceOf = (
-  prop: TSSymbol,
-  type: TSType,
-  optional: boolean,
-  ctx: Context,
-): DeclarationSource | undefined => {
-  const declaration = (prop.declarations ?? []).find((candidate) =>
-    denotes(annotationOf(candidate, ctx.ts), type, optional, ctx),
-  );
-  return declaration && declarationSourceOf(declaration);
-};
-
 const isAccessor = (prop: TSSymbol, ts: TypeScriptModule): boolean =>
   (prop.declarations ?? []).some(
     (declaration) =>
@@ -378,14 +349,11 @@ const isAccessor = (prop: TSSymbol, ts: TypeScriptModule): boolean =>
 
 const extractProperty = (prop: TSSymbol, scope: Scope, ctx: Context): LinkedPropertyInfo => {
   const type = ctx.checker.getTypeOfSymbol(prop);
-  const optional = checkFlag(prop.flags, ctx.ts.SymbolFlags.Optional);
-  const source = annotatedSourceOf(prop, type, optional, ctx);
   return {
     name: prop.getName(),
     type: extract(type, scope, ctx),
-    optional,
+    optional: checkFlag(prop.flags, ctx.ts.SymbolFlags.Optional),
     accessor: isAccessor(prop, ctx.ts),
-    ...(source ? { source } : {}),
   };
 };
 
@@ -407,12 +375,17 @@ const isValue = (type: TSType, ts: TypeScriptModule): boolean =>
   undefined;
 
 const extractUnion = (type: TSUnionType, scope: Scope, ctx: Context): LinkedTypeInfo => {
+  const { members, nullish } = splitNullish(type, ctx);
+  const opaque = opaqueUnionOf(type, ctx);
+  if (opaque) {
+    if (nullish.length === 0) return opaque;
+    return { kind: 'union', types: [opaque, ...nullish.map((m) => extract(m, scope, ctx))] };
+  }
   const named = namedUnionOf(type, ctx);
   const name = named && typeNameOf(named.holder, named.declared, ctx);
   if (!named || !name) {
     return { kind: 'union', types: type.types.map((member) => extract(member, scope, ctx)) };
   }
-  const { members, nullish } = splitNullish(type, ctx);
   const define = (): LinkedTypeInfo => ({
     kind: 'union',
     types: members.map((member) => extract(member, scope, ctx)),
@@ -446,22 +419,23 @@ function extract(type: TSType, scope: Scope, ctx: Context): LinkedTypeInfo {
     return { kind: 'typeParameter', name: type.symbol.getName() };
   }
   if (type.isUnion()) return extractUnion(type, scope, ctx);
-  return extractWrapper(type, scope, ctx) ?? extractObject(type, scope, ctx);
+  return opaqueOf(type, ctx) ?? extractWrapper(type, scope, ctx) ?? extractObject(type, scope, ctx);
 }
 
 export type LinkedTypeExtractor = {
   /** Each call is one extraction: a declared type is expanded at its first occurrence in it. */
   readonly extractType: (type: TSType) => LinkedTypeInfo;
-  readonly denotes: (annotation: TSTypeNode | undefined, type: TSType) => boolean;
 };
 
 export const createLinkedTypeExtractor = (
   ts: TypeScriptModule,
   checker: TSTypeChecker,
+  readOpaque?: OpaqueTypeReader,
 ): LinkedTypeExtractor => {
   const ctx: Context = {
     ts,
     checker,
+    readOpaque,
     names: new Map(),
     identities: { settled: new Map(), open: [], reached: [] },
     describing: new Set(),
@@ -472,8 +446,5 @@ export const createLinkedTypeExtractor = (
     unbounded: new Set(),
     wrapping: new Set(),
   });
-  return {
-    extractType: (type) => extract(type, newScope(), ctx),
-    denotes: (annotation, type) => denotes(annotation, type, false, ctx),
-  };
+  return { extractType: (type) => extract(type, newScope(), ctx) };
 };

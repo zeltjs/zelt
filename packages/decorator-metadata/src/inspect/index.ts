@@ -15,7 +15,6 @@ export { getTypeMetadata } from './get-type-metadata.lib';
 export type {
   ClassMetadata,
   ClassSource,
-  DeclarationSource,
   DependencyInfo,
   DependencySource,
   ExpandStrategy,
@@ -28,6 +27,8 @@ export type {
   LinkedPropertyInfo,
   LinkedTypeInfo,
   MethodInfo,
+  OpaqueTypeInfo,
+  OpaqueTypeReader,
   ParamInfo,
   PropertyInfo,
   SourceContext,

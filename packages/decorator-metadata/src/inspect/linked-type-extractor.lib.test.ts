@@ -345,68 +345,93 @@ describe('union names', () => {
   });
 });
 
-describe('property annotations', () => {
-  const SCALAR = [
-    'type Cents = { readonly cents: number };',
-    'type Invoice = { readonly total: Cents; readonly lines?: readonly Cents[] };',
+describe('opaque types', () => {
+  const TAGGED = [
+    "type Cents = number & { __tag?: 'Cents' };",
+    "type TextCents = string & { __tag?: 'Cents' };",
+    "type Flag = boolean & { __tag?: 'Flag' };",
+    "type Money = { readonly amount: number } & { __tag?: 'Money' };",
+    'type Torn = string & { __tag?: 42 };',
+    'type Page<T> = { readonly items: readonly T[] };',
   ];
 
-  const annotated = (type: LinkedTypeInfo | undefined): readonly string[] =>
-    propertiesOf(type)
-      .filter((property) => property.source !== undefined)
-      .map((property) => property.name);
+  // Claims a type by the literal type of one property, the way a caller reads its own marker.
+  // The tag is given to numbers and to strings, which the variant tells apart.
+  const readTag = (checker: ts.TypeChecker) => (type: ts.Type) => {
+    const tag = type.getProperty('__tag');
+    const value = tag && checker.getNonNullableType(checker.getTypeOfSymbol(tag));
+    if (value?.isStringLiteral()) {
+      const variant = checker.isTypeAssignableTo(type, checker.getStringType()) ? 1 : 0;
+      return { tag: value.value, variant };
+    }
+    return value?.isNumberLiteral() ? { problem: 'the tag is not a string' } : undefined;
+  };
 
-  it.each<readonly [string, readonly string[], string, readonly string[]]>([
-    ['a declared type', [], 'Invoice', ['total', 'lines']],
-    ['a mapped type that keeps the property type', [], 'Readonly<Invoice>', ['total', 'lines']],
-    ['a mapped type that makes properties optional', [], 'Partial<Invoice>', ['total', 'lines']],
-    ['a mapped type that picks properties', [], "Pick<Invoice, 'total'>", ['total']],
-    [
-      'a mapped type that changes the property type',
-      ['type Stringify<T> = { readonly [K in keyof T]: string };'],
-      'Stringify<Invoice>',
-      [],
-    ],
-    [
-      'an intersection with a mapped type that changes the property type',
-      [
-        'type Stringify<T> = { readonly [K in keyof T]: string };',
-        'type Labels = Stringify<Invoice> & { extra: string };',
-      ],
-      'Labels',
-      ['extra'],
-    ],
-    [
-      'an interface that extends a mapped type that changes the property type',
-      [
-        'type Stringify<T> = { readonly [K in keyof T]: string };',
-        'interface Labels extends Stringify<Invoice> { extra: string }',
-      ],
-      'Labels',
-      ['extra'],
-    ],
-    ['a generic property', ['type Box<T> = { value: T; count: number };'], 'Box<Cents>', ['count']],
-    [
-      'a property declared alike in two merged interfaces',
-      ['interface Merged { total: Cents }', 'interface Merged { total: Cents; note: string }'],
-      'Merged',
-      ['total', 'note'],
-    ],
-    [
-      'a getter and a constructor parameter property',
-      [
-        'class Priced { constructor(readonly label: string) {} get total(): Cents { return { cents: 1 }; } }',
-      ],
-      'Priced',
-      ['label', 'total'],
-    ],
-  ])(
-    'locates the annotations of %s that state the property type',
-    (_l, extra, returns, expected) => {
-      expect(annotated(extract([...SCALAR, ...extra], returns))).toEqual(expected);
-    },
-  );
+  const extractTagged = (returns: string): LinkedTypeInfo => {
+    const { checker, returnType } = inspectSubject({
+      'subject.ts': [...TAGGED, `export declare function subject(): ${returns};`].join('\n'),
+    });
+    return createLinkedTypeExtractor(ts, checker, readTag(checker)).extractType(returnType);
+  };
 
+  const cents: LinkedTypeInfo = { kind: 'opaque', tag: 'Cents', variant: 0 };
+  const nullType: LinkedTypeInfo = { kind: 'primitive', type: 'null' };
+  const undefinedType: LinkedTypeInfo = { kind: 'primitive', type: 'undefined' };
+
+  it.each<readonly [string, string, LinkedTypeInfo]>([
+    ['a claimed primitive', 'Cents', cents],
+    [
+      'a claimed object, which is not expanded',
+      'Money',
+      { kind: 'opaque', tag: 'Money', variant: 0 },
+    ],
+    ['a claimed union', 'Flag', { kind: 'opaque', tag: 'Flag', variant: 0 }],
+    [
+      'the variant of a tag the reader gives to two types',
+      'TextCents',
+      { kind: 'opaque', tag: 'Cents', variant: 1 },
+    ],
+    [
+      'a claimed type beside null and undefined',
+      'Cents | null | undefined',
+      { kind: 'union', types: [cents, undefinedType, nullType] },
+    ],
+    ['a claimed type in a list', 'readonly Cents[]', { kind: 'array', items: cents }],
+    [
+      'a type the reader claims and cannot read, with its problem',
+      'Torn',
+      { kind: 'opaque', problem: 'the tag is not a string' },
+    ],
+  ])('records %s', (_label, returns, expected) => {
+    expect(extractTagged(returns)).toEqual(expected);
+  });
+
+  it('reads the members of a union one by one when the union as a whole is not claimed', () => {
+    const type = extractTagged('Cents | Money');
+    expect(type.kind === 'union' ? type.types.map((member) => member.kind) : []).toEqual([
+      'opaque',
+      'opaque',
+    ]);
+  });
+
+  it('describes a claimed type argument by its tag', () => {
+    const describeArguments = (returns: string) =>
+      nameOf(extractTagged(returns))?.typeArguments.map((argument) =>
+        argument.kind === 'union' ? argument.types.map((member) => member.kind) : argument.kind,
+      );
+    expect(describeArguments('Page<Cents>')).toEqual(['opaque']);
+    expect(describeArguments('Page<Flag>')).toEqual(['opaque']);
+    expect(describeArguments('Page<Cents | null>')).toEqual([['opaque', 'primitive']]);
+  });
+
+  it('gives instantiations over different claimed types different identities', () => {
+    const [first, second] = identitiesOf(extractTagged('{ a: Page<Cents>; b: Page<Money> }'));
+    expect(first).toBeDefined();
+    expect(second).not.toBe(first);
+  });
+});
+
+describe('properties', () => {
   it('marks accessors, which an instance does not own', () => {
     const type = extract(
       [

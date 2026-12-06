@@ -6,6 +6,7 @@ import type {
   ServiceResolver,
 } from '@zeltjs/core';
 import { Controller, captureContext, Get, http, Post, request } from '@zeltjs/core';
+import type { AnyGqlScalar } from './gql-scalar.lib';
 import { handleGraphqlHttpRequest } from './graphql-http.lib';
 import type { GqlSchemaRef, GraphqlResolverClass } from './graphql-metadata.lib';
 import { setGraphqlControllerMetadata } from './graphql-metadata.lib';
@@ -40,6 +41,9 @@ const assertValidGraphqlName = (name: string): void => {
 export type GraphqlOptions = {
   readonly path: string;
   readonly resolvers: readonly GraphqlResolverClass[];
+  // The custom scalars the resolvers' return types use. The build reads which scalars a type
+  // is marked with and takes their codecs from here, the way it takes resolvers.
+  readonly scalars?: readonly AnyGqlScalar[];
   readonly name?: string;
   // Presence selects the line for this endpoint: schema-first when set,
   // code-first otherwise. Pass the `schema` export from a codegen helper
@@ -68,6 +72,7 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
   readonly path: string;
   readonly key: string;
   private readonly controller: ControllerClass;
+  private readonly scalars: readonly AnyGqlScalar[];
 
   /** @throws {E | Error} */
   constructor(private readonly options: GraphqlOptions) {
@@ -75,12 +80,19 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
     if (options.name !== undefined) assertValidGraphqlName(options.name);
     this.key = options.name ?? GRAPHQL_FEATURE_KEY;
     this.validateUniqueResolverNames(options.resolvers);
+    this.scalars = options.scalars ?? [];
+    if (options.schema !== undefined && this.scalars.length > 0) {
+      throw new Error(
+        `GraphQL endpoint "${this.key}" passes both \`schema\` and \`scalars\`. Schema-first endpoints do not support custom scalars yet.`,
+      );
+    }
     const GraphqlEndpointController = this.createController();
     this.controller = GraphqlEndpointController;
     setGraphqlControllerMetadata(GraphqlEndpointController, {
       key: this.key,
       path: options.path,
       resolvers: options.resolvers,
+      scalars: this.scalars,
       ...(options.schema !== undefined && { schema: options.schema }),
     });
   }
@@ -119,6 +131,7 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
     const execution = createGraphqlExecution({
       runtime: generatedRuntime,
       resolvers: this.options.resolvers,
+      scalars: this.scalars,
       resolveResolver: createResolverLookup(resolverInstances),
     });
     setGraphqlRuntimeState(await runtimeContext.get(this.controller), {
@@ -150,7 +163,11 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
     }
     // The lookup key identifies the endpoint; resolversHash guards against
     // the resolver set having changed since the entry was generated.
-    const expectedHash = await computeGraphqlPrebuiltHash(this.path, this.options.resolvers);
+    const expectedHash = await computeGraphqlPrebuiltHash(
+      this.path,
+      this.options.resolvers,
+      this.scalars,
+    );
     if (entry.resolversHash !== expectedHash) {
       throw new Error(
         `GraphQL prebuilt entry for key "${this.key}" is stale. Run \`zelt build\` again.`,

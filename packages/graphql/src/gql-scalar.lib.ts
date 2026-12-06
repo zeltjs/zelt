@@ -1,11 +1,13 @@
+import { toGraphqlTypeName } from './graphql-name.lib';
+
 export type GqlScalarCodec<TOutput> = {
   readonly serialize: (value: TOutput) => unknown;
   readonly parseValue?: (value: unknown) => TOutput;
 };
 
-export type GqlScalar<TOutput> = {
+export type GqlScalar<TName extends string, TOutput> = {
   kind: 'zelt.graphql.scalar';
-  readonly name: string;
+  readonly name: TName;
   readonly codec: GqlScalarCodec<TOutput>;
 };
 
@@ -18,12 +20,42 @@ export type AnyGqlScalar = {
   };
 };
 
-export type GqlOutput<TScalar> = TScalar extends GqlScalar<infer TOutput> ? TOutput : never;
+// What a marked value says about its scalar: the name and the value type. The value type sits
+// behind a function so that a type operation either leaves it whole or visibly breaks it.
+type GqlScalarMark<TName extends string, TOutput> = {
+  readonly name: TName;
+  readonly value: () => TOutput;
+};
 
-export const gqlScalar = <TOutput>(
-  name: string,
+// Null and undefined cannot carry a property, so they stay as they are and the marker goes on
+// every other member of the value type.
+type Marked<TOutput, TMark> = TOutput extends null | undefined
+  ? TOutput
+  : TOutput & { __zeltGraphqlScalar?: TMark };
+
+/**
+ * The value type of a scalar, marked with the scalar's name and value type. Schema generation
+ * reads the marker from the type, so the value is published as the scalar wherever TypeScript
+ * still sees this type. The marker is optional: a plain value of the scalar's value type is
+ * assignable.
+ */
+export type GqlOutput<TScalar> =
+  TScalar extends GqlScalar<infer TName, infer TOutput>
+    ? Marked<TOutput, GqlScalarMark<TName, TOutput>>
+    : never;
+
+// The name is read from the type. A name widened to `string` and the empty name name no scalar,
+// and `ID` is the marker of the built-in scalar, which no codec serves.
+type ScalarName<TName extends string> = string extends TName
+  ? never
+  : TName extends '' | 'ID'
+    ? never
+    : TName;
+
+export const gqlScalar = <const TName extends string, TOutput>(
+  name: ScalarName<TName>,
   codec: GqlScalarCodec<TOutput>,
-): GqlScalar<TOutput> => ({
+): GqlScalar<TName, TOutput> => ({
   kind: 'zelt.graphql.scalar',
   name,
   codec,
@@ -67,3 +99,29 @@ export const parseGqlScalar = (value: unknown): AnyGqlScalar | undefined => {
 };
 
 export const isGqlScalar = (value: unknown): boolean => parseGqlScalar(value) !== undefined;
+
+/**
+ * The scalars an endpoint registers, by the GraphQL name each is published under.
+ * @throws {Error} when an entry is not a scalar, or two entries are published under one name
+ */
+export const indexGqlScalars = (scalars: readonly unknown[]): ReadonlyMap<string, AnyGqlScalar> => {
+  const byName = new Map<string, AnyGqlScalar>();
+  for (const value of scalars) {
+    const scalar = parseGqlScalar(value);
+    if (!scalar) {
+      throw new Error(
+        'GraphQL scalars must be the values gqlScalar() returns: graphql({ scalars })',
+      );
+    }
+    const name = toGraphqlTypeName(scalar.name);
+    const taken = byName.get(name);
+    if (taken) {
+      const both = taken.name === scalar.name ? '' : ` (${taken.name} and ${scalar.name})`;
+      throw new Error(
+        `GraphQL scalar ${name} is registered twice${both}. A schema holds one scalar of a name: register one of them in graphql({ scalars: [...] }).`,
+      );
+    }
+    byName.set(name, scalar);
+  }
+  return byName;
+};

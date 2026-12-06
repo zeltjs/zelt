@@ -89,19 +89,9 @@ export class TypeNames {
   recursive(): Tree {
     return { leaf: 'leaf' };
   }
-
-  @createMethodDecorator({})
-  inferred() {
-    return user;
-  }
 }
 
 abstract class BaseNames<T> {
-  @createMethodDecorator({})
-  inherited(): Promise<User> {
-    return Promise.resolve(user);
-  }
-
   @createMethodDecorator({})
   inheritedGeneric(value: T): T {
     return value;

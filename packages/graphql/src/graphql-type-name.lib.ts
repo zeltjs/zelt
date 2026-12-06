@@ -1,20 +1,6 @@
 import type { TypeArgument, TypeName } from '@zeltjs/decorator-metadata/inspect';
-import { match } from 'ts-pattern';
-
-const toPascalParts = (value: string): string =>
-  (value.match(/[A-Za-z0-9]+/g) ?? [])
-    .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
-    .join('');
-
-export const toPascalCase = (value: string): string => {
-  const joined = toPascalParts(value);
-  return joined.length > 0 ? joined : 'Value';
-};
-
-export const toGraphqlTypeName = (value: string): string => {
-  const name = toPascalCase(value);
-  return /^[A-Za-z_]/.test(name) ? name : `_${name}`;
-};
+import { match, P } from 'ts-pattern';
+import { toGraphqlTypeName, toPascalParts } from './graphql-name.lib';
 
 export const isNullish = (type: { readonly kind: string; readonly type?: unknown }): boolean =>
   type.kind === 'primitive' && (type.type === 'null' || type.type === 'undefined');
@@ -46,6 +32,19 @@ const nameLiteral = (value: string | number | boolean): string | undefined => {
   return name.length > 0 ? name : undefined;
 };
 
+// The name of a generic type spells its type arguments, so a claimed argument that could not be
+// read is reported where the type is named.
+/** @throws {Error} */
+const claimedTagOf = (argument: TypeArgument & { kind: 'opaque' }, owner: TypeName): string =>
+  match(argument)
+    .with({ tag: P.string }, ({ tag }) => tag)
+    .with({ problem: P.string }, ({ problem }) => {
+      throw new Error(
+        `${problem} The type is a type argument of ${owner.name}, which the name of the GraphQL type spells.`,
+      );
+    })
+    .exhaustive();
+
 /** @throws {Error} */
 const nameUnionArgument = (
   argument: TypeArgument & { kind: 'union' },
@@ -62,6 +61,7 @@ const nameUnionArgument = (
 const nameArgument = (argument: TypeArgument, owner: TypeName): string => {
   const name = match(argument)
     .with({ kind: 'reference' }, (a) => nameGraphqlType(a.name))
+    .with({ kind: 'opaque' }, (a) => toGraphqlTypeName(claimedTagOf(a, owner)))
     .with({ kind: 'array' }, (a) => `${nameArgument(a.items, owner)}List`)
     .with({ kind: 'union' }, (a) => nameUnionArgument(a, owner))
     .with({ kind: 'primitive' }, (a) => GRAPHQL_PRIMITIVE_NAMES[a.type])

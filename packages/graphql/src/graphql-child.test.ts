@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { readGraphqlArgs } from './args.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import { getGraphqlControllerMetadata, getResolverMetadata } from './graphql-metadata.lib';
-import { graphql, Mutation, Query, ResolveField, Resolver } from './index';
+import type { GqlOutput } from './index';
+import { gqlScalar, graphql, Mutation, Query, ResolveField, Resolver } from './index';
 import { computeGraphqlPrebuiltHash } from './prebuilt-hash.lib';
 
 type UserPublic = {
@@ -30,6 +31,32 @@ class UserResolver {
     return [];
   }
 }
+
+const CentsScalar = gqlScalar('Cents', { serialize: (value: number) => `${value}c` });
+
+@Resolver()
+class PriceResolver {
+  @Query()
+  price(): GqlOutput<typeof CentsScalar> {
+    return 500;
+  }
+}
+
+const pricePrebuilt = (resolversHash: string): ZeltPrebuilt => ({
+  version: 1,
+  features: {
+    graphql: {
+      graphql: {
+        runtime: {
+          schemaSdl: 'type Query {\n  price: Cents!\n}\n\nscalar Cents\n',
+          bindings: { Query: { price: { resolver: 'PriceResolver', method: 'price' } } },
+          scalarNames: ['Cents'],
+        },
+        resolversHash,
+      },
+    },
+  },
+});
 
 const createServiceResolver = (
   prebuilt: ZeltPrebuilt | undefined,
@@ -64,6 +91,7 @@ describe('graphql HTTP child helper', () => {
       key: 'graphql',
       path: '/graphql',
       resolvers: [UserResolver],
+      scalars: [],
     });
   });
 
@@ -76,6 +104,7 @@ describe('graphql HTTP child helper', () => {
       key: 'storefront',
       path: '/graphql',
       resolvers: [UserResolver],
+      scalars: [],
     });
   });
 
@@ -89,8 +118,35 @@ describe('graphql HTTP child helper', () => {
       key: 'graphql',
       path: '/graphql',
       resolvers: [UserResolver],
+      scalars: [],
       schema,
     });
+  });
+
+  it('carries `scalars` through to controller metadata when given', () => {
+    const child = graphql({ path: '/graphql', resolvers: [PriceResolver], scalars: [CentsScalar] });
+    const controller = child.blueprint().getControllers()[0];
+    if (!controller) throw new Error('missing controller');
+
+    expect(getGraphqlControllerMetadata(controller)).toEqual({
+      key: 'graphql',
+      path: '/graphql',
+      resolvers: [PriceResolver],
+      scalars: [CentsScalar],
+    });
+  });
+
+  it('rejects `scalars` on a schema-first endpoint', () => {
+    expect(() =>
+      graphql({
+        path: '/graphql',
+        resolvers: [PriceResolver],
+        scalars: [CentsScalar],
+        schema: { sdl: 'scalar Cents\n\ntype Query { price: Cents! }' },
+      }),
+    ).toThrow(
+      'GraphQL endpoint "graphql" passes both `schema` and `scalars`. Schema-first endpoints do not support custom scalars yet.',
+    );
   });
 
   it('accepts a `name` made only of letters, digits, underscores, and hyphens', () => {
@@ -258,6 +314,103 @@ describe('graphql realize() prebuilt requirements', () => {
       data: { user: { id: '1', name: 'Ada' } },
     });
   });
+
+  it('serializes scalar values through the scalars the endpoint registers', async () => {
+    const prebuilt = pricePrebuilt(
+      await computeGraphqlPrebuiltHash('/graphql', [PriceResolver], [CentsScalar]),
+    );
+    const app = createApp([
+      http({
+        controllers: [],
+        children: [
+          graphql({ path: '/graphql', resolvers: [PriceResolver], scalars: [CentsScalar] }),
+        ],
+      }),
+    ]);
+    const running = await app.createRuntime({ prebuilt });
+    const response = await running.http.request('/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: '{ price }' }),
+    });
+
+    await expect(response.json()).resolves.toEqual({ data: { price: '500c' } });
+  });
+
+  it('treats the prebuilt entry as stale once the registered scalars change', async () => {
+    const prebuilt = pricePrebuilt(
+      await computeGraphqlPrebuiltHash('/graphql', [PriceResolver], [CentsScalar]),
+    );
+    const child = graphql({ path: '/graphql', resolvers: [PriceResolver] });
+
+    await expect(child.realize(createServiceResolver(prebuilt))).rejects.toThrow(/stale/i);
+  });
+
+  it('throws at startup when the prebuilt schema holds a scalar that is not registered', async () => {
+    const prebuilt = pricePrebuilt(await computeGraphqlPrebuiltHash('/graphql', [PriceResolver]));
+    const child = graphql({ path: '/graphql', resolvers: [PriceResolver] });
+
+    await expect(child.realize(createServiceResolver(prebuilt))).rejects.toThrow(
+      'GraphQL scalar Cents is in the schema and is not registered. Add the scalar to the endpoint, graphql({ scalars: [...] }), and run `zelt build` again.',
+    );
+  });
+
+  const clockSchema = (sdl: string) => ({ sdl });
+
+  @Resolver()
+  class ClockResolver {
+    @Query()
+    now(): string {
+      return '2026-01-01T00:00:00Z';
+    }
+  }
+
+  it.each([
+    [
+      'a field uses',
+      'scalar DateTime\n\ntype Query {\n  now: DateTime!\n}\n',
+      { data: { now: '2026-01-01T00:00:00Z' } },
+    ],
+    [
+      'no field uses',
+      'scalar DateTime\n\ntype Query {\n  now: String!\n}\n',
+      { data: { now: '2026-01-01T00:00:00Z' } },
+    ],
+  ])(
+    'starts a schema-first endpoint whose SDL declares a scalar that %s',
+    async (_label, sdl, expected) => {
+      const prebuilt: ZeltPrebuilt = {
+        version: 1,
+        features: {
+          graphql: {
+            graphql: {
+              runtime: {
+                schemaSdl: sdl,
+                bindings: { Query: { now: { resolver: 'ClockResolver', method: 'now' } } },
+              },
+              resolversHash: await computeGraphqlPrebuiltHash('/graphql', [ClockResolver]),
+            },
+          },
+        },
+      };
+      const app = createApp([
+        http({
+          controllers: [],
+          children: [
+            graphql({ path: '/graphql', resolvers: [ClockResolver], schema: clockSchema(sdl) }),
+          ],
+        }),
+      ]);
+      const running = await app.createRuntime({ prebuilt });
+      const response = await running.http.request('/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: '{ now }' }),
+      });
+
+      await expect(response.json()).resolves.toEqual(expected);
+    },
+  );
 
   it('looks up the prebuilt entry under the explicit `name` when one is given', async () => {
     const resolversHash = await computeGraphqlPrebuiltHash('/graphql', [UserResolver]);

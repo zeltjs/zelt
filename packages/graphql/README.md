@@ -27,7 +27,7 @@ GraphQL support is built around a shared runtime manifest:
 
 - `schemaSdl`
 - resolver bindings
-- runtime metadata such as enum, scalar, and union mappings
+- runtime metadata such as enum and union mappings
 
 The executor consumes the runtime manifest. Code-first and schema-first are
 frontends that produce the same manifest, which is delivered to the running
@@ -72,7 +72,8 @@ Application code may use these APIs directly:
 - `gqlScalar()`
 - `GqlOutput`
 
-`graphql({ path, resolvers, schema? })` declares the endpoint. Whether the
+`graphql({ path, resolvers, scalars?, schema? })` declares the endpoint.
+`scalars` lists the custom scalars the resolvers' return types use. Whether the
 endpoint is code-first or schema-first is decided per endpoint, by whether
 `schema` is passed: omit it for code-first, or pass the `schema` export from
 a `zelt graphql codegen`-generated helper for schema-first. Either way,
@@ -179,13 +180,36 @@ can match another member as well, which happens when the first member declares
 every such property of the other, required or optional. Picking a member by a
 discriminant literal is not implemented.
 
-`GqlOutput<typeof Scalar>` is read on a resolver method's return annotation
-and on a property declaration, through `Promise`, arrays, `| null`, and an
-alias without type parameters. It is not carried through a type argument:
-`Result<GqlOutput<typeof Money>, NotFound>` publishes the scalar's underlying
-value type, and so does a generic alias such as `Later<GqlOutput<typeof Money>>`
-with `type Later<T> = Promise<T>`. Put the scalar on a property of a declared
-type instead.
+A custom scalar takes three steps: declare it,
+`export const MoneyScalar = gqlScalar('Money', { serialize: (value: Cents) => value.cents })`,
+use `GqlOutput<typeof MoneyScalar>` as its type, and register it on the
+endpoint, `graphql({ path, resolvers, scalars: [MoneyScalar] })`. `GqlOutput`
+marks the value type with the scalar's name and value type (editors show
+`Cents & { __zeltGraphqlScalar?: GqlScalarMark<"Money", Cents>; }`), and the
+build reads the marker from the type TypeScript resolves: a field is published
+as the scalar wherever its type is still `GqlOutput<typeof Scalar>`, including
+type arguments, aliases, mapped types, and inferred return types. Where
+TypeScript yields the plain value type (`as string`, concatenation), the plain
+type is published. Every scalar the types use is registered in `scalars`: the
+type says which scalar a value is, and the endpoint holds the codec, as it
+holds the resolvers. A scalar that is not registered is a build error, and so
+are two registered scalars of one name. A scalar is its name: published values of
+one scalar name whose value types are not all assignable to one another are a
+build error. A marked type is published as the scalar while it is assignable to the
+scalar's value type and adds no property to an object value, so a narrowed
+part of a union value type and a branded primitive stay the scalar. A type
+that adds a property to an object value (a spread, an intersection or
+interface) is a build error: declare a type that holds the scalar value in a
+property. `Partial` and `Omit`, which are no longer assignable to the value
+type, are build errors as well. A marker that cannot be read is reported where
+the type is published, and a type the schema does not publish, such as that of
+an unused parameter, has no effect. A union of different scalars is a build error. The
+manifest lists the published custom scalars in `scalarNames`, and startup fails
+when one of them is not registered, also when the executor is given no
+`scalars`. A schema-first manifest lists none, so the scalars its SDL declares
+stay as they are.
+`ID` is read the same way, in resolver return types as well as in models, and
+is not registered.
 
 A `@ResolveField()` parent that is not a model must be an object type that a
 query, mutation, or field returns. The build validates the generated SDL as a GraphQL schema, so a
@@ -195,9 +219,15 @@ Breaking renames: nested declared types drop their path name (`OwnerUser`
 becomes `User`), generic types gain their type arguments (`Page` becomes
 `PageUser`), a declared or inferred return type no longer falls back to
 `<Field>Payload` or `Object`, some enum names change, and union members and
-enum values are sorted. Inputs that used to be merged into one type are build errors. The
+enum values are sorted. Inputs that used to be merged into one type are build errors.
+`gqlScalar<string>('ProductId', ...)` becomes
+`gqlScalar('ProductId', { serialize: (value: string) => value })`, every scalar
+is passed to its endpoint as `graphql({ scalars: [...] })`, and fields
+that published a scalar's underlying type through a type argument now publish
+the scalar. The `scalarResolver` build option is removed, and the generated
+runtime module no longer imports application modules. The
 [GraphQL guide](https://zeltjs.com/docs/graphql#output-type-names) lists every
-case and every place a scalar is read. Regenerate prebuilt output and update
+case and the rules for custom scalars. Regenerate prebuilt output and update
 client operations after upgrading.
 
 `typeInfoToGraphqlType` from `@zeltjs/graphql/codegen` follows the same rules:
