@@ -1983,7 +1983,7 @@ union ResultUserAppError = FailureAppError | SuccessUser
     resolvers: [InferredAnonymousUnion],
     expected: {
       error:
-        'GraphQL union Success<User> | Failure<AppError> has no name. Declare it as a type alias (type X = A | B) and return the alias.',
+        'GraphQL union Failure<AppError> | Success<User> has no name. Declare it as a type alias (type X = A | B) and return the alias.',
     },
   },
   {
@@ -2399,7 +2399,7 @@ union Pet = Cat | Dog
     resolvers: [IndistinguishableUnionMembers],
     expected: {
       error:
-        'GraphQL union Entry cannot tell Item<"paid", Paid> from Item<"note", Note>: a value of Item<"paid", Paid> can have every field that identifies Item<"note", Note> (kind, payload). The runtime picks the member whose required fields are all own properties of the value, so give each member a required field that no other member declares.',
+        'GraphQL union Entry cannot tell Item<"note", Note> from Item<"paid", Paid>: a value of Item<"note", Note> can have every field that identifies Item<"paid", Paid> (kind, payload). The runtime picks the member whose required fields are all own properties of the value, so give each member a required field that no other member declares.',
     },
   },
   {
@@ -2415,7 +2415,7 @@ union Pet = Cat | Dog
     resolvers: [MixedNullableUnion],
     expected: {
       error:
-        'GraphQL union Success<User> | Failure<AppError> | Cat | Dog has no name. Declare it as a type alias (type X = A | B) and return the alias.',
+        'GraphQL union Cat | Dog | Failure<AppError> | Success<User> has no name. Declare it as a type alias (type X = A | B) and return the alias.',
     },
   },
   {

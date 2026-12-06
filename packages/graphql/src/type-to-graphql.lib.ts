@@ -432,7 +432,11 @@ const convertObjectUnion = (
   ctx: GraphqlTypeContext,
   path: string,
 ): GraphqlTypeRef => {
-  const objects = members.flatMap((member) => objectMember(member, ctx) ?? []);
+  // The checker orders union members by when it first saw each type, which varies with what
+  // else the program checked. Sorting them first keeps definitions and messages stable.
+  const objects = members
+    .flatMap((member) => objectMember(member, ctx) ?? [])
+    .toSorted((a, b) => compareCodeUnits(memberSortKey(a), memberSortKey(b)));
   if (objects.length !== members.length) {
     throw new Error(
       `Unsupported GraphQL output union at ${path}: a union must be a nullable value, a union of string literals, or a union of named object types`,
@@ -452,11 +456,7 @@ const convertObjectUnion = (
   };
   if (claimGraphqlTypeName(ctx.registry, name, candidate)) return { type: name, nullable: false };
   assertDistinguishableMembers(union, objects);
-  // The checker orders union members by when it first saw each type, which varies with what
-  // else the program checked. Sorting before converting keeps the definition order stable.
-  const converted = objects
-    .toSorted((a, b) => compareCodeUnits(memberSortKey(a), memberSortKey(b)))
-    .map((member) => convertUnionMember(member, union, ctx, path));
+  const converted = objects.map((member) => convertUnionMember(member, union, ctx, path));
   for (const member of converted) candidate.members.set(member.name, member.fields);
   return { type: name, nullable: false };
 };
