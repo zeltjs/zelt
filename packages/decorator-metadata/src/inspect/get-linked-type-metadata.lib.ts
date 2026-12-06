@@ -1,7 +1,5 @@
-import { resolve } from 'node:path';
-
-import type { ResultAsync } from 'neverthrow';
-import { errAsync, okAsync } from 'neverthrow';
+import type { Result } from 'neverthrow';
+import { err, ok } from 'neverthrow';
 
 import { resolveClassDeclaration } from './class-declaration.lib';
 import type { StoredMethodMeta } from './get-type-metadata.lib';
@@ -11,17 +9,11 @@ import {
   paramPosition,
   resolveStoredMeta,
 } from './get-type-metadata.lib';
-import type {
-  InspectError,
-  LinkedClassMetadata,
-  LinkedInspectOptions,
-  LinkedMethodInfo,
-} from './inspect.types';
+import type { InspectError, LinkedClassMetadata, LinkedMethodInfo } from './inspect.types';
 import type { LinkedTypeExtractor } from './linked-type-extractor.lib';
 import { createLinkedTypeExtractor, declarationSourceOf } from './linked-type-extractor.lib';
 import { resolvePosition } from './position.lib';
-import type { CachedProgram, ProgramCacheError } from './program-cache.lib';
-import { getOrCreateProgram } from './program-cache.lib';
+import type { CachedProgram } from './program-cache.lib';
 
 type TSClassDeclaration = import('typescript').ClassDeclaration;
 
@@ -64,35 +56,34 @@ const readMethodTypes = (m: StoredMethodMeta, reader: Reader): MethodTypes => {
  * Reads a decorated class like `getTypeMetadata`, with every declared type expanded once and
  * referenced afterwards, so recursive types are finite and a shared type is read once.
  *
- * @throws {UnsupportedTypeScriptVersionError}
+ * The class is read in the caller's `program`, so what the caller looks up by the locations in
+ * the result is the code those locations were taken from.
  */
 export const getLinkedTypeMetadata = <T extends object>(
   cls: new (...args: unknown[]) => T,
-  options?: LinkedInspectOptions,
-): ResultAsync<LinkedClassMetadata, InspectError | ProgramCacheError> => {
+  program: CachedProgram,
+): Result<LinkedClassMetadata, InspectError> => {
   const resolved = resolveStoredMeta(cls);
-  if (!resolved.ok) return errAsync(resolved.error);
+  if (!resolved.ok) return err(resolved.error);
   const { storedMeta } = resolved.value;
 
-  return getOrCreateProgram(resolve(options?.tsconfig ?? './tsconfig.json')).andThen((cached) => {
-    const declaration = resolveClassDeclaration(cls, storedMeta.trace, cached);
-    if (declaration.isErr()) return errAsync<LinkedClassMetadata, InspectError>(declaration.error);
-    const reader: Reader = {
-      checker: cached.checker,
-      ts: cached.ts,
-      classNode: declaration.value.node,
-      extractor: createLinkedTypeExtractor(cached.ts, cached.checker),
-    };
-    return okAsync({
-      name: cls.name,
-      pos: declaration.value.position,
-      props: storedMeta.props,
-      methods: storedMeta.methods.map((m) => ({
-        name: m.name,
-        pos: resolvePosition(m.trace),
-        props: m.props,
-        ...readMethodTypes(m, reader),
-      })),
-    });
+  const declaration = resolveClassDeclaration(cls, storedMeta.trace, program);
+  if (declaration.isErr()) return err(declaration.error);
+  const reader: Reader = {
+    checker: program.checker,
+    ts: program.ts,
+    classNode: declaration.value.node,
+    extractor: createLinkedTypeExtractor(program.ts, program.checker),
+  };
+  return ok({
+    name: cls.name,
+    pos: declaration.value.position,
+    props: storedMeta.props,
+    methods: storedMeta.methods.map((m) => ({
+      name: m.name,
+      pos: resolvePosition(m.trace),
+      props: m.props,
+      ...readMethodTypes(m, reader),
+    })),
   });
 };

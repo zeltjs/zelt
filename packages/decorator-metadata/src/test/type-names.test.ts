@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import type { LinkedMethodInfo, LinkedTypeInfo, TypeName } from '../inspect/index';
-import { getLinkedTypeMetadata } from '../inspect/index';
+import { getLinkedTypeMetadata, getOrCreateProgram } from '../inspect/index';
 import { InheritedNames, TypeNames } from './fixtures/type-names';
 
 const fixture = resolve(__dirname, 'fixtures/type-names.ts');
@@ -50,10 +50,12 @@ const propertyOf = (type: LinkedTypeInfo, name: string): LinkedTypeInfo | undefi
 
 describe('type names in linked type metadata', () => {
   beforeAll(async () => {
-    const result = await getLinkedTypeMetadata(TypeNames, { tsconfig });
+    const program = await getOrCreateProgram(tsconfig);
+    if (!program.isOk()) throw new Error(program.error.message);
+    const result = getLinkedTypeMetadata(TypeNames, program.value);
     if (!result.isOk()) throw new Error(result.error.message);
     methods = result.value.methods;
-    const inheritedResult = await getLinkedTypeMetadata(InheritedNames, { tsconfig });
+    const inheritedResult = getLinkedTypeMetadata(InheritedNames, program.value);
     if (!inheritedResult.isOk()) throw new Error(inheritedResult.error.message);
     inherited = inheritedResult.value.methods;
   });

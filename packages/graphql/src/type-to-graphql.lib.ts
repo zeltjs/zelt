@@ -1,4 +1,4 @@
-import type { TypeInfo, TypeName } from '@zeltjs/decorator-metadata/inspect';
+import type { LinkedTypeInfo, TypeName } from '@zeltjs/decorator-metadata/inspect';
 import { match } from 'ts-pattern';
 import type { AnyGqlScalar } from './gql-scalar.lib';
 import {
@@ -69,20 +69,18 @@ type GraphqlUnionTypeInfo = {
   readonly name?: TypeName;
 };
 
-type GraphqlValueTypeInfo = Exclude<
-  TypeInfo,
+// The types that hold no other type, which the output keeps as type metadata reads them.
+type GraphqlLeafTypeInfo = Exclude<
+  LinkedTypeInfo,
   { kind: 'array' } | { kind: 'promise' } | { kind: 'union' } | { kind: 'object' }
 >;
 
 export type GraphqlOutputTypeInfo =
-  | GraphqlValueTypeInfo
+  | GraphqlLeafTypeInfo
   | { kind: 'array'; readonly items: GraphqlOutputTypeInfo }
   | { kind: 'promise'; readonly inner: GraphqlOutputTypeInfo }
   | GraphqlUnionTypeInfo
   | GraphqlObjectTypeInfo
-  | { kind: 'reference'; readonly name: TypeName }
-  | { kind: 'typeParameter'; readonly name: string }
-  | { kind: 'unbounded'; readonly text: string }
   | GraphqlScalarTypeInfo;
 
 type GraphqlDefinition = GraphqlObjectTypeInfo | GraphqlUnionTypeInfo;
@@ -93,7 +91,6 @@ export type GraphqlTypeContext = {
   readonly definitions: Map<string, GraphqlDefinition>;
   /** The enum each field holds, by object name and field name. */
   readonly enumFields: Map<string, Map<string, string>>;
-  readonly referencedTypes: Set<string>;
 };
 
 export type GraphqlTypeResult = {
@@ -114,7 +111,6 @@ export const createGraphqlTypeContext = (
   registry: createGraphqlTypeRegistry(modelNames),
   definitions: new Map(),
   enumFields: new Map(),
-  referencedTypes: new Set(),
 });
 
 const isInternalBrandProperty = (name: string): boolean => name.startsWith('__@');
@@ -489,7 +485,7 @@ const convertUnion = (
 };
 
 /** @throws {Error} */
-const convertPrimitive = (type: TypeInfo & { kind: 'primitive' }): GraphqlTypeRef => {
+const convertPrimitive = (type: GraphqlLeafTypeInfo & { kind: 'primitive' }): GraphqlTypeRef => {
   if (isNullish(type)) {
     throw new Error(`Bare ${type.type} GraphQL output type is not supported`);
   }
@@ -498,7 +494,7 @@ const convertPrimitive = (type: TypeInfo & { kind: 'primitive' }): GraphqlTypeRe
   return { type: mapped, nullable: false };
 };
 
-const convertLiteral = (type: TypeInfo & { kind: 'literal' }): GraphqlTypeRef => {
+const convertLiteral = (type: GraphqlLeafTypeInfo & { kind: 'literal' }): GraphqlTypeRef => {
   if (typeof type.value === 'string') return { type: 'String', nullable: false };
   if (typeof type.value === 'number') return { type: 'Float', nullable: false };
   return { type: 'Boolean', nullable: false };
@@ -513,12 +509,6 @@ const convertReference = (name: TypeName, ctx: GraphqlTypeContext, site: Site): 
   return convert(definition, ctx, site);
 };
 
-const referTo = (name: string, ctx: GraphqlTypeContext): GraphqlTypeRef => {
-  const type = toGraphqlTypeName(name);
-  ctx.referencedTypes.add(type);
-  return { type, nullable: false };
-};
-
 /** @throws {Error} */
 function convert(type: GraphqlOutputTypeInfo, ctx: GraphqlTypeContext, site: Site): GraphqlTypeRef {
   return match(type)
@@ -530,7 +520,6 @@ function convert(type: GraphqlOutputTypeInfo, ctx: GraphqlTypeContext, site: Sit
     .with({ kind: 'union' }, (t) => convertUnion(t, ctx, site))
     .with({ kind: 'promise' }, (t) => convert(t.inner, ctx, site))
     .with({ kind: 'reference' }, (t) => convertReference(t.name, ctx, site))
-    .with({ kind: 'named' }, { kind: 'ref' }, (t) => referTo(t.name, ctx))
     .with({ kind: 'typeParameter' }, (t) => {
       throw new Error(
         `GraphQL output type at ${site.path} is the type parameter ${t.name}, which is not resolved to a concrete type. Return a concrete type instead.`,
@@ -619,14 +608,7 @@ const printEnum = ([name, owner]: [string, EnumOwner]): string => {
 const printUnion = ([name, owner]: [string, UnionOwner]): string =>
   `union ${name} = ${[...owner.members.keys()].join(' | ')}`;
 
-/** @throws {Error} */
 export const renderGraphqlDefinitions = (ctx: GraphqlTypeContext): readonly string[] => {
-  for (const name of ctx.referencedTypes) {
-    const kind = ctx.registry.get(name)?.kind;
-    if (kind !== 'object' && kind !== 'enum' && kind !== 'scalar') {
-      throw new Error(`Unregistered GraphQL type referenced: ${name}`);
-    }
-  }
   const owners = graphqlTypeOwners(ctx.registry);
   return [
     ...owners.scalars.map(([name]) => `scalar ${name}`),

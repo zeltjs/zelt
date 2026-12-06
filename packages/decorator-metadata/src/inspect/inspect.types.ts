@@ -206,10 +206,6 @@ export type InspectOptions = {
   readonly expandStrategy?: ExpandStrategy;
 };
 
-export type LinkedInspectOptions = {
-  readonly tsconfig?: string;
-};
-
 // --- getDependencies types ---
 
 export type GetDependenciesOptions = SourceContext & {

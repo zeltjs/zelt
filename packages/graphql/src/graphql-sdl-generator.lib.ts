@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import type {
+  CachedProgram,
   LinkedClassMetadata,
   LinkedMethodInfo,
   LinkedTypeInfo,
@@ -71,7 +72,8 @@ type AnalyzeResolversResult = {
   readonly runtime: GeneratedGraphqlRuntime;
 };
 
-type MethodTypeNames = {
+/** What a resolver method contributes to the schema: its arguments and its output type. */
+type MethodSchemaTypes = {
   readonly argsSchemaRef: GraphqlArgsSchemaRef | undefined;
   readonly returnType: GraphqlOutputTypeInfo;
 };
@@ -127,14 +129,8 @@ type ResolverClassNode = {
   readonly ts: TS;
 };
 
-type ResolverProgram = {
-  readonly program: import('typescript').Program;
-  readonly checker: TSTypeChecker;
-  readonly ts: TS;
-};
-
 const annotationContext = (
-  program: ResolverProgram,
+  program: CachedProgram,
   options: GenerateSdlOptions,
 ): OutputAnnotationContext => ({
   ...program,
@@ -144,11 +140,11 @@ const annotationContext = (
 // The method is read where metadata found its signature, which for an inherited method is the
 // base class. Its annotation is used only when metadata confirmed that it states the return type.
 /** @throws {Error} */
-const getMethodTypeNames = async (
+const readMethodSchemaTypes = async (
   method: LinkedMethodInfo & { readonly name: string },
-  program: ResolverProgram,
+  program: CachedProgram,
   options: GenerateSdlOptions,
-): Promise<MethodTypeNames> => {
+): Promise<MethodSchemaTypes> => {
   const ctx = annotationContext(program, options);
   const declaration = findGraphqlDeclaration(method.declaration, method.name, ctx);
   const methodNode =
@@ -168,7 +164,7 @@ const getMethodTypeNames = async (
 // One generation reads every resolver through one Program: model types are compared by identity,
 // and a cache cleared by a concurrent generation must not split them across Programs.
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
-const loadResolverProgram = async (options: GenerateSdlOptions): Promise<ResolverProgram> => {
+const loadResolverProgram = async (options: GenerateSdlOptions): Promise<CachedProgram> => {
   const programResult = await getOrCreateProgram(resolve(options.tsconfig ?? 'tsconfig.json'));
   if (programResult.isErr()) {
     throw new Error(`Failed to load TypeScript program: ${programResult.error.message}`);
@@ -179,7 +175,7 @@ const loadResolverProgram = async (options: GenerateSdlOptions): Promise<Resolve
 const findResolverClassNode = (
   resolver: GraphqlResolverClass,
   metadata: LinkedClassMetadata,
-  { checker, program, ts }: ResolverProgram,
+  { checker, program, ts }: CachedProgram,
 ): ResolverClassNode | undefined => {
   if (!metadata.pos) return undefined;
   const sourceFile = program.getSourceFile(metadata.pos.sourceFile);
@@ -190,17 +186,17 @@ const findResolverClassNode = (
 };
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
-const getResolverTypeNames = async (
+const readResolverSchemaTypes = async (
   metadata: LinkedClassMetadata,
-  program: ResolverProgram,
+  program: CachedProgram,
   options: GenerateSdlOptions,
-): Promise<Map<string, MethodTypeNames>> => {
-  const result = new Map<string, MethodTypeNames>();
+): Promise<Map<string, MethodSchemaTypes>> => {
+  const result = new Map<string, MethodSchemaTypes>();
   for (const method of metadata.methods) {
     if (typeof method.name !== 'string') continue;
     result.set(
       method.name,
-      await getMethodTypeNames({ ...method, name: method.name }, program, options),
+      await readMethodSchemaTypes({ ...method, name: method.name }, program, options),
     );
   }
   return result;
@@ -383,12 +379,12 @@ const registerResolverMethod = (
 
 /** @throws {Error} */
 const renderMethodArgs = async (
-  names: MethodTypeNames | undefined,
+  types: MethodSchemaTypes | undefined,
   resolverName: string,
   methodName: string,
   options: GenerateSdlOptions,
 ): Promise<string> => {
-  const ref = names?.argsSchemaRef;
+  const ref = types?.argsSchemaRef;
   if (!ref) return '';
   if (!options.schemaAdapter) {
     throw new Error(`args() requires the schemaAdapter option: ${resolverName}.${methodName}`);
@@ -427,36 +423,33 @@ const registerAnalyzedMethod = async (
   method: LinkedMethodInfo,
   resolverName: string,
   state: AnalysisState,
-  methodTypeNames: ReadonlyMap<string, MethodTypeNames>,
+  schemaTypes: ReadonlyMap<string, MethodSchemaTypes>,
   options: GenerateSdlOptions,
 ): Promise<void> => {
   if (typeof method.name !== 'string') return;
   const operation = getDirectOperationMetadata(method, resolverName);
   if (!operation) return;
-  const names = methodTypeNames.get(method.name);
-  if (!names) return;
-  const argsRendered = await renderMethodArgs(names, resolverName, method.name, options);
+  const types = schemaTypes.get(method.name);
+  if (!types) return;
+  const argsRendered = await renderMethodArgs(types, resolverName, method.name, options);
   registerResolverMethod(
     state,
     resolverName,
     method.name,
     operation.fieldName ?? method.name,
-    names.returnType,
+    types.returnType,
     operation.kind,
     method.params[0]?.type,
     argsRendered,
   );
 };
 
-/** @throws {Error | UnsupportedTypeScriptVersionError} */
-const inspectResolver = async (
+/** @throws {Error} */
+const inspectResolver = (
   resolver: GraphqlResolverClass,
-  options: GenerateSdlOptions,
-): Promise<LinkedClassMetadata> => {
-  const result = await getLinkedTypeMetadata(
-    toInspectableClass(resolver),
-    options.tsconfig ? { tsconfig: options.tsconfig } : {},
-  );
+  program: CachedProgram,
+): LinkedClassMetadata => {
+  const result = getLinkedTypeMetadata(toInspectableClass(resolver), program);
   if (result.isErr()) {
     throw new Error(`Failed to inspect GraphQL resolver ${resolver.name}: ${result.error.message}`);
   }
@@ -468,22 +461,22 @@ const analyzeResolver = async (
   resolver: GraphqlResolverClass,
   metadata: LinkedClassMetadata,
   state: AnalysisState,
-  program: ResolverProgram,
+  program: CachedProgram,
   options: GenerateSdlOptions,
   dataOnly: boolean,
 ): Promise<void> => {
-  const methodTypeNames = await getResolverTypeNames(metadata, program, options);
+  const schemaTypes = await readResolverSchemaTypes(metadata, program, options);
 
   for (const method of metadata.methods) {
     if (dataOnly && !isQueryData(method)) continue;
-    await registerAnalyzedMethod(method, resolver.name, state, methodTypeNames, options);
+    await registerAnalyzedMethod(method, resolver.name, state, schemaTypes, options);
   }
 };
 
 type ModelRenderContext = {
   readonly inputs: readonly import('./graphql-model-analysis.lib').ModelResolverInput[];
   readonly analysis: ReturnType<typeof analyzeGraphqlModels>;
-  readonly program: ResolverProgram;
+  readonly program: CachedProgram;
   readonly options: GenerateSdlOptions;
   readonly state: AnalysisState;
 };
@@ -506,16 +499,16 @@ const assertModelNameAvailable = (name: string, state: AnalysisState): void => {
 };
 
 /**
- * @throws {Error} from graphql-sdl-generator.lib.ts:getModelMethodNames
+ * @throws {Error} from graphql-sdl-generator.lib.ts:readModelSchemaTypes
  * @throws {UnsupportedTypeScriptVersionError} from resolve-typescript.lib.ts:resolveTypeScript
  */
-const getModelMethodNames = async (
+const readModelSchemaTypes = async (
   context: ModelRenderContext,
   resolverName: string,
-): Promise<ReadonlyMap<string, MethodTypeNames>> => {
+): Promise<ReadonlyMap<string, MethodSchemaTypes>> => {
   const input = context.inputs.find((item) => item.resolver === resolverName);
   if (!input) throw new Error(`Missing resolver ${resolverName}`);
-  return getResolverTypeNames(input.metadata, context.program, context.options);
+  return readResolverSchemaTypes(input.metadata, context.program, context.options);
 };
 
 /**
@@ -562,14 +555,14 @@ const registerModelQuery = async (
   resolverName: string,
   methodName: string,
   fieldName: string,
-  names: MethodTypeNames | undefined,
+  types: MethodSchemaTypes | undefined,
 ): Promise<void> => {
   const { analysis, options, state } = context;
   const field = analysis.fields['Query']?.[fieldName];
   if (field?.kind !== 'query') throw new Error(`Missing model query ${resolverName}.${methodName}`);
   if (state.roots.query.has(fieldName))
     throw new Error(`Duplicate GraphQL root field: ${fieldName}`);
-  const args = await renderMethodArgs(names, resolverName, methodName, options);
+  const args = await renderMethodArgs(types, resolverName, methodName, options);
   state.roots.query.set(
     fieldName,
     `${args}: ${renderGraphqlModelResult(field.target, field.shape)}`,
@@ -585,7 +578,7 @@ const registerModelQueries = async (context: ModelRenderContext): Promise<void> 
   for (const input of context.inputs.filter((item) =>
     context.analysis.modelResolvers.has(item.resolver),
   )) {
-    const methodNames = await getModelMethodNames(context, input.resolver);
+    const schemaTypes = await readModelSchemaTypes(context, input.resolver);
     for (const method of input.metadata.methods.filter((method) => !isQueryData(method))) {
       const operation = getOperationMetadata(method);
       if (typeof method.name !== 'string' || operation?.kind !== 'query') continue;
@@ -594,7 +587,7 @@ const registerModelQueries = async (context: ModelRenderContext): Promise<void> 
         input.resolver,
         method.name,
         operation.fieldName ?? method.name,
-        methodNames.get(method.name),
+        schemaTypes.get(method.name),
       );
     }
   }
@@ -616,13 +609,9 @@ const renderModels = async (context: ModelRenderContext): Promise<string[]> => {
   return definitions;
 };
 
-/** @throws {Error | UnsupportedTypeScriptVersionError} */
-const inspectModelResolver = async (
-  resolver: GraphqlResolverClass,
-  program: ResolverProgram,
-  options: GenerateSdlOptions,
-) => {
-  const metadata = await inspectResolver(resolver, options);
+/** @throws {Error} */
+const inspectModelResolver = (resolver: GraphqlResolverClass, program: CachedProgram) => {
+  const metadata = inspectResolver(resolver, program);
   const found = findResolverClassNode(resolver, metadata, program);
   if (!found) throw new Error(`Cannot inspect GraphQL resolver ${resolver.name}`);
   return { resolver: resolver.name, metadata, ...found };
@@ -634,9 +623,7 @@ const analyzeResolvers = async (
   options: GenerateSdlOptions = {},
 ): Promise<AnalyzeResolversResult> => {
   const program = await loadResolverProgram(options);
-  const inputs = await Promise.all(
-    resolvers.map((resolver) => inspectModelResolver(resolver, program, options)),
-  );
+  const inputs = resolvers.map((resolver) => inspectModelResolver(resolver, program));
   const analysis = analyzeGraphqlModels(inputs);
   const state: AnalysisState = {
     typeCtx: createGraphqlTypeContext(new Set(Object.keys(analysis.models))),
