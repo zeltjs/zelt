@@ -379,6 +379,8 @@ const possibleFields = (member: GraphqlObjectTypeInfo): readonly string[] =>
 
 const describeMember = (member: GraphqlObjectTypeInfo): string => member.name?.text ?? '{ ... }';
 
+const memberSortKey = (member: GraphqlObjectTypeInfo): string => member.name?.text ?? '';
+
 // Simulates the runtime predicate: a value of one member must not also satisfy another member.
 /** @throws {Error} */
 const assertDistinguishableMembers = (
@@ -450,9 +452,11 @@ const convertObjectUnion = (
   };
   if (claimGraphqlTypeName(ctx.registry, name, candidate)) return { type: name, nullable: false };
   assertDistinguishableMembers(union, objects);
+  // The checker orders union members by when it first saw each type, which varies with what
+  // else the program checked. Sorting before converting keeps the definition order stable.
   const converted = objects
-    .map((member) => convertUnionMember(member, union, ctx, path))
-    .toSorted((a, b) => compareCodeUnits(a.name, b.name));
+    .toSorted((a, b) => compareCodeUnits(memberSortKey(a), memberSortKey(b)))
+    .map((member) => convertUnionMember(member, union, ctx, path));
   for (const member of converted) candidate.members.set(member.name, member.fields);
   return { type: name, nullable: false };
 };

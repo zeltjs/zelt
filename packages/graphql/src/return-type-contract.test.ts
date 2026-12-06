@@ -1656,6 +1656,15 @@ type Query {
   f: ResultUserAppError!
 }
 
+type FailureAppError {
+  type: String!
+  error: AppError!
+}
+
+type AppError {
+  message: String!
+}
+
 type SuccessUser {
   type: String!
   value: User!
@@ -1664,15 +1673,6 @@ type SuccessUser {
 type User {
   id: String!
   name: String!
-}
-
-type FailureAppError {
-  type: String!
-  error: AppError!
-}
-
-type AppError {
-  message: String!
 }
 
 union ResultUserAppError = FailureAppError | SuccessUser
@@ -1687,6 +1687,15 @@ type Query {
   f: ResultUserAppError!
 }
 
+type FailureAppError {
+  type: String!
+  error: AppError!
+}
+
+type AppError {
+  message: String!
+}
+
 type SuccessUser {
   type: String!
   value: User!
@@ -1695,15 +1704,6 @@ type SuccessUser {
 type User {
   id: String!
   name: String!
-}
-
-type FailureAppError {
-  type: String!
-  error: AppError!
-}
-
-type AppError {
-  message: String!
 }
 
 union ResultUserAppError = FailureAppError | SuccessUser
@@ -1718,6 +1718,15 @@ type Query {
   f: ResultUserAppError!
 }
 
+type FailureAppError {
+  type: String!
+  error: AppError!
+}
+
+type AppError {
+  message: String!
+}
+
 type SuccessUser {
   type: String!
   value: User!
@@ -1726,15 +1735,6 @@ type SuccessUser {
 type User {
   id: String!
   name: String!
-}
-
-type FailureAppError {
-  type: String!
-  error: AppError!
-}
-
-type AppError {
-  message: String!
 }
 
 union ResultUserAppError = FailureAppError | SuccessUser
@@ -1749,6 +1749,15 @@ type Query {
   f: UserPayload!
 }
 
+type FailureAppError {
+  type: String!
+  error: AppError!
+}
+
+type AppError {
+  message: String!
+}
+
 type SuccessUser {
   type: String!
   value: User!
@@ -1757,15 +1766,6 @@ type SuccessUser {
 type User {
   id: String!
   name: String!
-}
-
-type FailureAppError {
-  type: String!
-  error: AppError!
-}
-
-type AppError {
-  message: String!
 }
 
 union UserPayload = FailureAppError | SuccessUser
@@ -1780,6 +1780,15 @@ type Query {
   f: UserPayload!
 }
 
+type FailureAppError {
+  type: String!
+  error: AppError!
+}
+
+type AppError {
+  message: String!
+}
+
 type SuccessUser {
   type: String!
   value: User!
@@ -1788,15 +1797,6 @@ type SuccessUser {
 type User {
   id: String!
   name: String!
-}
-
-type FailureAppError {
-  type: String!
-  error: AppError!
-}
-
-type AppError {
-  message: String!
 }
 
 union UserPayload = FailureAppError | SuccessUser
@@ -1832,6 +1832,15 @@ type Query {
   b: ResultPostAppError!
 }
 
+type FailureAppError {
+  type: String!
+  error: AppError!
+}
+
+type AppError {
+  message: String!
+}
+
 type SuccessUser {
   type: String!
   value: User!
@@ -1840,15 +1849,6 @@ type SuccessUser {
 type User {
   id: String!
   name: String!
-}
-
-type FailureAppError {
-  type: String!
-  error: AppError!
-}
-
-type AppError {
-  message: String!
 }
 
 type SuccessPost {
@@ -1875,6 +1875,15 @@ type Query {
   f: ResultUserAppError
 }
 
+type FailureAppError {
+  type: String!
+  error: AppError!
+}
+
+type AppError {
+  message: String!
+}
+
 type SuccessUser {
   type: String!
   value: User!
@@ -1883,15 +1892,6 @@ type SuccessUser {
 type User {
   id: String!
   name: String!
-}
-
-type FailureAppError {
-  type: String!
-  error: AppError!
-}
-
-type AppError {
-  message: String!
 }
 
 union ResultUserAppError = FailureAppError | SuccessUser
@@ -1955,6 +1955,15 @@ type Query {
   f: [ResultUserAppError!]!
 }
 
+type FailureAppError {
+  type: String!
+  error: AppError!
+}
+
+type AppError {
+  message: String!
+}
+
 type SuccessUser {
   type: String!
   value: User!
@@ -1963,15 +1972,6 @@ type SuccessUser {
 type User {
   id: String!
   name: String!
-}
-
-type FailureAppError {
-  type: String!
-  error: AppError!
-}
-
-type AppError {
-  message: String!
 }
 
 union ResultUserAppError = FailureAppError | SuccessUser
@@ -1994,6 +1994,15 @@ type Query {
   f: ResultUserAppError!
 }
 
+type FailureAppError {
+  type: String!
+  error: AppError!
+}
+
+type AppError {
+  message: String!
+}
+
 type SuccessUser {
   type: String!
   value: User!
@@ -2002,15 +2011,6 @@ type SuccessUser {
 type User {
   id: String!
   name: String!
-}
-
-type FailureAppError {
-  type: String!
-  error: AppError!
-}
-
-type AppError {
-  message: String!
 }
 
 union ResultUserAppError = FailureAppError | SuccessUser
@@ -2043,6 +2043,15 @@ type Wrapper {
   result: ResultUserAppError!
 }
 
+type FailureAppError {
+  type: String!
+  error: AppError!
+}
+
+type AppError {
+  message: String!
+}
+
 type SuccessUser {
   type: String!
   value: User!
@@ -2051,15 +2060,6 @@ type SuccessUser {
 type User {
   id: String!
   name: String!
-}
-
-type FailureAppError {
-  type: String!
-  error: AppError!
-}
-
-type AppError {
-  message: String!
 }
 
 union ResultUserAppError = FailureAppError | SuccessUser
@@ -2479,12 +2479,12 @@ type Query {
   f: Tree!
 }
 
-type Leaf {
-  leaf: String!
-}
-
 type Branch {
   children: [Tree!]!
+}
+
+type Leaf {
+  leaf: String!
 }
 
 union Tree = Branch | Leaf
