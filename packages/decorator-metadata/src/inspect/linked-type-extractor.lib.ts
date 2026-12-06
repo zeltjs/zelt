@@ -55,8 +55,12 @@ type Scope = {
    * branch of it to the limit as well, while a type declared elsewhere is still read in full.
    */
   readonly unbounded: Set<TSSymbol>;
-  /** The lists and promises being read, which `type Matrix = Matrix[]` reaches again. */
-  readonly wrapping: Set<TSType>;
+  /**
+   * The types without a name that are being read inside the current definition. A recursive type
+   * reaches a type it is made of again: a declared type on the way closes the cycle with a
+   * reference, and a cycle of types without a name has nothing to refer to and no end.
+   */
+  readonly unnamed: Set<TSType>;
 };
 
 const spell = (type: TSType, ctx: Context): string =>
@@ -287,7 +291,7 @@ const defineOnce = (
   symbol: TSSymbol,
   name: TypeName,
   scope: Scope,
-  define: () => LinkedTypeInfo,
+  define: (inside: Scope) => LinkedTypeInfo,
 ): LinkedTypeInfo => {
   if (scope.expanded.has(holder)) return { kind: 'reference', name };
   const nesting = scope.nesting.get(symbol) ?? 0;
@@ -295,9 +299,24 @@ const defineOnce = (
   if (scope.unbounded.has(symbol)) return { kind: 'unbounded', text: name.text };
   scope.expanded.add(holder);
   scope.nesting.set(symbol, nesting + 1);
-  const definition = define();
+  // A type without a name that is met again inside the definition is reached through it, and a
+  // second visit to the definition becomes a reference.
+  const definition = define({ ...scope, unnamed: new Set() });
   scope.nesting.set(symbol, nesting);
   return definition;
+};
+
+const readUnnamed = (
+  type: TSType,
+  scope: Scope,
+  ctx: Context,
+  read: () => LinkedTypeInfo,
+): LinkedTypeInfo => {
+  if (scope.unnamed.has(type)) return { kind: 'unbounded', text: spell(type, ctx) };
+  scope.unnamed.add(type);
+  const info = read();
+  scope.unnamed.delete(type);
+  return info;
 };
 
 const isAccessor = (prop: TSSymbol, ts: TypeScriptModule): boolean =>
@@ -323,14 +342,14 @@ const extractObject = (type: TSType, scope: Scope, ctx: Context): LinkedTypeInfo
   if (props.length === 0) return { kind: 'unknown' };
   const declared = declaredOf(type, ctx);
   const name = declared && typeNameOf(type, declared, ctx);
-  const define = (): LinkedTypeInfo => ({
+  const define = (inside: Scope): LinkedTypeInfo => ({
     kind: 'object',
-    // An object ends a chain of lists and promises: `children: Category[]` inside `Category[]`
-    // is the same list type again, reached through a type that is defined once.
-    properties: props.map((prop) => extractProperty(prop, { ...scope, wrapping: new Set() }, ctx)),
+    properties: props.map((prop) => extractProperty(prop, inside, ctx)),
     ...(name ? { name } : {}),
   });
-  return declared && name ? defineOnce(type, declared.symbol, name, scope, define) : define();
+  return declared && name
+    ? defineOnce(type, declared.symbol, name, scope, define)
+    : readUnnamed(type, scope, ctx, () => define(scope));
 };
 
 const isValue = (type: TSType, ts: TypeScriptModule): boolean =>
@@ -347,16 +366,19 @@ const extractUnion = (type: TSUnionType, scope: Scope, ctx: Context): LinkedType
   const named = namedUnionOf(type, ctx);
   const name = named && typeNameOf(named.holder, named.declared, ctx);
   if (!named || !name) {
-    return { kind: 'union', types: type.types.map((member) => extract(member, scope, ctx)) };
+    return readUnnamed(type, scope, ctx, () => ({
+      kind: 'union',
+      types: type.types.map((member) => extract(member, scope, ctx)),
+    }));
   }
-  const define = (): LinkedTypeInfo => ({
+  const define = (inside: Scope): LinkedTypeInfo => ({
     kind: 'union',
-    types: members.map((member) => extract(member, scope, ctx)),
+    types: members.map((member) => extract(member, inside, ctx)),
     name,
   });
   // A union of values has nothing to define, so it is spelled out wherever it appears.
   const union = members.every((member) => isValue(member, ctx.ts))
-    ? define()
+    ? define(scope)
     : defineOnce(named.holder, named.declared.symbol, name, scope, define);
   if (nullish.length === 0) return union;
   const types = [union, ...nullish.map((member) => extract(member, scope, ctx))];
@@ -367,11 +389,10 @@ const extractWrapper = (type: TSType, scope: Scope, ctx: Context): LinkedTypeInf
   const element = elementOf(type, ctx);
   const wrapped = element ?? getPromisedType(type);
   if (!wrapped) return undefined;
-  if (scope.wrapping.has(type)) return { kind: 'unbounded', text: spell(type, ctx) };
-  scope.wrapping.add(type);
-  const inner = extract(wrapped, scope, ctx);
-  scope.wrapping.delete(type);
-  return element ? { kind: 'array', items: inner } : { kind: 'promise', inner };
+  return readUnnamed(type, scope, ctx, () => {
+    const inner = extract(wrapped, scope, ctx);
+    return element ? { kind: 'array', items: inner } : { kind: 'promise', inner };
+  });
 };
 
 function extract(type: TSType, scope: Scope, ctx: Context): LinkedTypeInfo {
@@ -407,7 +428,7 @@ export const createLinkedTypeExtractor = (
     expanded: new Set(),
     nesting: new Map(),
     unbounded: new Set(),
-    wrapping: new Set(),
+    unnamed: new Set(),
   });
   const reader = (readOpaque: OpaqueTypeReader | undefined): LinkedTypeReader => {
     const ctx: Context = {

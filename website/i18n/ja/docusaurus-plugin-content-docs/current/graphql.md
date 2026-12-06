@@ -1082,7 +1082,7 @@ GraphQL の出力型の名前は、元になった TypeScript の型から決ま
 
 異なる TypeScript の型が 1 つの GraphQL 型にまとめられることはありません。別々のモジュールで宣言した 2 つの `User` のように同じ名前になる場合は、両方の宣言位置を示してビルドが失敗します。どちらかの名前を変えてください。ジェネリックな関数やクラスの中で宣言した型は、具体化のたびに別の型になります。モジュールの直下で宣言し、型を型引数として渡してください。`Query`、`Mutation`、`Subscription` という名前は GraphQL がルート型のために予約しているため、この名前の型もビルドエラーです。型の名前を変えるか、`interface Plan extends Subscription {}` を宣言してそちらを返してください。単なる alias（`type Plan = Subscription`）では名前が `Subscription` のままです。
 
-宣言された型は 1 回だけ定義され、直接でも別の型を経由しても自分自身を参照できます。`type Category = { name: string; children: Category[] }` は `children: [Category!]!` を公開します。`type Deep<T> = { next: Deep<T[]> }` のように、階層ごとに新しい型引数を自分自身へ渡すジェネリック型は終わりがないため、ビルドエラーです。`type Matrix = Matrix[]` のように自分自身のリストである型も同じです。
+宣言された型は 1 回だけ定義され、直接でも別の型を経由しても自分自身を参照できます。`type Category = { name: string; children: Category[] }` は `children: [Category!]!` を公開します。`type Deep<T> = { next: Deep<T[]> }` のように、階層ごとに新しい型引数を自分自身へ渡すジェネリック型は終わりがないため、ビルドエラーです。`type Matrix = Matrix[]` のように自分自身のリストである型も同じです。`interface Holder { node: { children: Holder['node'][] } }` の `node` のように、名前のないオブジェクト型が自分自身を含む場合も、参照先の名前がないのでビルドエラーです。その型を単独の型として宣言してください。
 
 文字列リテラルのユニオンは enum になり、値はリテラルを大文字のスネークケースにしたものです。値は、ユニオンを書いた順に関係なく、アルファベット順に並びます。1 つの enum の 2 つのリテラルが同じ値になる場合（`'foo'` と `'Foo'` はどちらも `FOO`）、1 つの enum 名が異なるリテラルの集合を指す場合、enum がリストのリストの中にある場合は、ビルドが失敗します。
 
