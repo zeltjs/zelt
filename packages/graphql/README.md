@@ -160,7 +160,9 @@ A GraphQL output type is named after the TypeScript type it comes from.
   error; declare a named type for it. An alias of an instantiation is a
   declared type of its own: `type UserPage = Page<User>` is `UserPage`.
 - Inline object types and string literal unions are named by the path that
-  reaches them (`Order.shipping` is `OrderShipping`).
+  reaches them (`Order.shipping` is `OrderShipping`). A string literal union
+  that a root field or a `@ResolveField()` returns under an alias is named
+  after the alias as a declared type is: `Flag<'on'>` is `FlagOn`.
 - Two different TypeScript types never share a GraphQL type. A name collision,
   such as two `User` types from different modules, is a build error that
   reports both declarations. `Query`, `Mutation` and `Subscription` are

@@ -182,6 +182,23 @@ export const rememberGraphqlDefinitions = (
 
 const renderType = (ref: GraphqlTypeRef): string => (ref.nullable ? ref.type : `${ref.type}!`);
 
+const unbounded = (text: string, path: string): string =>
+  `GraphQL output type ${text} at ${path} contains itself without end: it is a list of itself, an object type without a name that holds itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return a declared object type that refers back to itself instead.`;
+
+// A type that contains itself without end is a new type at every level, and the name of each
+// level spells the levels above it, so it is reported before any level is named.
+/** @throws {Error} */
+const assertBounded = (type: GraphqlOutputTypeInfo, path: string): void => {
+  if (type.kind === 'unbounded') throw new Error(unbounded(type.text, path));
+  if (type.kind !== 'object') {
+    for (const part of partsOf(type)) assertBounded(part, path);
+    return;
+  }
+  for (const prop of type.properties) {
+    if (!isInternalBrandProperty(prop.name)) assertBounded(prop.type, `${path}.${prop.name}`);
+  }
+};
+
 const stringLiteralValues = (
   types: readonly GraphqlOutputTypeInfo[],
 ): readonly string[] | undefined => {
@@ -209,11 +226,13 @@ export const declaredObjectName = (type: GraphqlOutputTypeInfo): TypeName | unde
 export const isUnionType = (type: GraphqlOutputTypeInfo): boolean =>
   unwrapDeclaredType(type).kind === 'union';
 
-// Enums are named by the path that reaches them; at a root that path is the alias itself.
+// Enums are named by the path that reaches them. At a root that path is the alias itself, named
+// as every declared type is, so each instantiation of a generic alias is an enum of its own.
+/** @throws {Error} */
 export const declaredEnumName = (type: GraphqlOutputTypeInfo): string | undefined => {
   const declared = unwrapDeclaredType(type);
   if (declared.kind !== 'union' || !declared.name) return undefined;
-  return stringLiteralValues(declared.types) ? declared.name.name : undefined;
+  return stringLiteralValues(declared.types) ? nameGraphqlType(declared.name) : undefined;
 };
 
 /** @throws {Error} */
@@ -534,9 +553,7 @@ function convert(type: GraphqlOutputTypeInfo, ctx: GraphqlTypeContext, site: Sit
       );
     })
     .with({ kind: 'unbounded' }, (t) => {
-      throw new Error(
-        `GraphQL output type ${t.text} at ${site.path} contains itself without end: it is a list of itself, an object type without a name that holds itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return a declared object type that refers back to itself instead.`,
-      );
+      throw new Error(unbounded(t.text, site.path));
     })
     .with({ kind: 'unknown' }, () => {
       throw new Error(`Unsupported GraphQL unknown output type at ${site.path}`);
@@ -551,6 +568,7 @@ export const convertTypeInfoToGraphqlRef = (
   nameHint?: string,
   path: string = nameHint ?? 'the output type',
 ): GraphqlTypeRef => {
+  assertBounded(type, path);
   rememberGraphqlDefinitions(ctx, type);
   return convert(type, ctx, { nameHint, path });
 };
@@ -593,6 +611,7 @@ export const addGraphqlResolverField = (
     properties: [],
     fields: new Map(),
   });
+  assertBounded(type, `${name}.${fieldName}`);
   rememberGraphqlDefinitions(ctx, type);
   addField(
     ctx,

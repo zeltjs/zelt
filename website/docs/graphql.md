@@ -1054,7 +1054,7 @@ A GraphQL output type is named after the TypeScript type it comes from. This app
 
 - **Declared types** (a type alias, interface, or class) keep their own name wherever they appear, so one TypeScript type is one GraphQL type. `Owner.user: User` is `User`.
 - **Generic types** append the names of their type arguments in declared order. `Page<User>` is `PageUser`, and `Result<User, NotFound>` is `ResultUserNotFound`. An alias of an instantiation is a declared type of its own: `type UserPage = Page<User>` is `UserPage`.
-- **Inline object types** and **string literal unions** (enums) are named by the path that reaches them. The property `shipping` of `Order` is `OrderShipping`, and an inline root return type is `<Field>Payload`.
+- **Inline object types** and **string literal unions** (enums) are named by the path that reaches them. The property `shipping` of `Order` is `OrderShipping`, and an inline root return type is `<Field>Payload`. A string literal union that a root field or a `@ResolveField()` returns under an alias is named after the alias as a declared type is, so `type Flag<T extends string> = T | 'none'` returned as `Flag<'on'>` is the enum `FlagOn`.
 
 A type argument contributes its name as follows.
 

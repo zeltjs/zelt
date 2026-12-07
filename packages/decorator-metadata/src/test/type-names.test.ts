@@ -48,18 +48,18 @@ const membersOf = (type: LinkedTypeInfo | undefined): readonly string[] => {
 const propertyOf = (type: LinkedTypeInfo, name: string): LinkedTypeInfo | undefined =>
   type.kind === 'object' ? type.properties.find((p) => p.name === name)?.type : undefined;
 
-describe('type names in linked type metadata', () => {
-  beforeAll(async () => {
-    const program = await getOrCreateProgram(tsconfig);
-    if (!program.isOk()) throw new Error(program.error.message);
-    const result = getLinkedTypeMetadata(TypeNames, program.value);
-    if (!result.isOk()) throw new Error(result.error.message);
-    methods = result.value.methods;
-    const inheritedResult = getLinkedTypeMetadata(InheritedNames, program.value);
-    if (!inheritedResult.isOk()) throw new Error(inheritedResult.error.message);
-    inherited = inheritedResult.value.methods;
-  });
+beforeAll(async () => {
+  const program = await getOrCreateProgram(tsconfig);
+  if (!program.isOk()) throw new Error(program.error.message);
+  const result = getLinkedTypeMetadata(TypeNames, program.value);
+  if (!result.isOk()) throw new Error(result.error.message);
+  methods = result.value.methods;
+  const inheritedResult = getLinkedTypeMetadata(InheritedNames, program.value);
+  if (!inheritedResult.isOk()) throw new Error(inheritedResult.error.message);
+  inherited = inheritedResult.value.methods;
+});
 
+describe('type names in linked type metadata', () => {
   it('names a generic union and its members with their type arguments', () => {
     const type = returnTypeOf('generic');
     expect(spell(type)).toBe('Outcome<User, AppError>');
