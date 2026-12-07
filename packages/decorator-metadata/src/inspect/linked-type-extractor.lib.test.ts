@@ -468,6 +468,35 @@ describe('opaque types', () => {
     expect(describeArguments('Page<Cents | null>')).toEqual([['opaque', 'primitive']]);
   });
 
+  it('reads a primitive, a literal and a type parameter as they are, alone and beside null', () => {
+    const { checker, returnType } = inspectSubject({
+      'subject.ts': [
+        ...TAGGED,
+        "export declare function subject<T>(): { a: number; b: number | null; c: 'on'; d: T; e: Page<number> };",
+      ].join('\n'),
+    });
+    const asked: string[] = [];
+    // Claims every type but the two objects the test reads into.
+    const claimAll = (type: ts.Type) => {
+      asked.push(checker.typeToString(type));
+      return type.getProperty('a') || type.getProperty('items')
+        ? undefined
+        : { tag: 'Any', variant: 0 };
+    };
+    const type = createLinkedTypeExtractor(ts, checker).reading(claimAll).extractType(returnType);
+    const kinds = (info: LinkedTypeInfo): unknown =>
+      info.kind === 'union' ? info.types.map(kinds) : info.kind;
+    expect(type.kind === 'object' ? type.properties.map((p) => kinds(p.type)) : []).toEqual([
+      'primitive',
+      ['primitive', 'primitive'],
+      'literal',
+      'typeParameter',
+      'object',
+    ]);
+    // The type argument of `Page<number>` is read without asking as well.
+    expect(asked).not.toContain('number');
+  });
+
   it('gives instantiations over different claimed types different identities', () => {
     const [first, second] = identitiesOf(extractTagged('{ a: Page<Cents>; b: Page<Money> }'));
     expect(first).toBeDefined();

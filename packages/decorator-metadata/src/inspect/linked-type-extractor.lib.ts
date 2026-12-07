@@ -261,7 +261,16 @@ const referenceTo = (
   return name && { kind: 'reference', name, text: name.text };
 };
 
+const isValue = (type: TSType, ts: TypeScriptModule): boolean =>
+  (extractPrimitive(type.getFlags(), ts) ?? extractLiteral(type, type.getFlags(), ts)) !==
+  undefined;
+
+// A primitive, a literal and a type parameter are what they are: a caller's mark makes a type an
+// intersection, which none of them is. Leaving them out keeps `number` and the `number` of
+// `number | null` read alike.
 const opaqueOf = (type: TSType, ctx: Context): OpaqueTypeInfo | undefined => {
+  const { ts } = ctx;
+  if (isValue(type, ts) || checkFlag(type.getFlags(), ts.TypeFlags.TypeParameter)) return undefined;
   const claim = ctx.readOpaque?.(type);
   return claim && { kind: 'opaque', ...claim };
 };
@@ -381,10 +390,6 @@ const extractObject = (type: TSType, scope: Scope, ctx: Context): LinkedTypeInfo
     ? defineOnce(type, declared.symbol, name, scope, define)
     : readUnnamed(type, scope, ctx, () => define(scope));
 };
-
-const isValue = (type: TSType, ts: TypeScriptModule): boolean =>
-  (extractPrimitive(type.getFlags(), ts) ?? extractLiteral(type, type.getFlags(), ts)) !==
-  undefined;
 
 const extractUnion = (type: TSUnionType, scope: Scope, ctx: Context): LinkedTypeInfo => {
   const { members, nullish } = splitNullish(type, ctx);

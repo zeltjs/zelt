@@ -107,7 +107,9 @@ export type OpaqueTypeInfo = { kind: 'opaque' } & OpaqueTypeClaim;
 /**
  * Decides, from the checker's own type, whether a type stands for something only the caller
  * knows, and returns the caller's claim on it. Asked before a type is read as anything else, and
- * for a union on the union without null and undefined before its members. Extraction only
+ * for a union on the union without null and undefined before its members. Never asked about a
+ * primitive, a literal or a type parameter, alone or in a union: a mark makes a type an
+ * intersection, so those carry none. Extraction only
  * records the claim: a type is read wherever it is written, so a reader reports a type it cannot
  * make sense of as a `problem` for whoever uses the type, and does not throw.
  */
