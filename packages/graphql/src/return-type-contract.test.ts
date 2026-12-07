@@ -1169,6 +1169,32 @@ class UnboundedGeneric {
   }
 }
 
+type Toggle<T extends string> = T | 'none';
+
+@Resolver()
+class GenericEnumRoots {
+  @Query()
+  on(): Toggle<'on'> {
+    return 'on';
+  }
+
+  @Query()
+  off(): Toggle<'off'> {
+    return 'off';
+  }
+}
+
+type Twice<A, B> = { readonly left: A; readonly right: B };
+type Doubling<T> = { readonly next: Doubling<Twice<T, T>> | null };
+
+@Resolver()
+class DoublingGeneric {
+  @Query()
+  f(): Doubling<string> {
+    return { next: null };
+  }
+}
+
 @Resolver()
 class TypeChangingMappedIntersection {
   @Query()
@@ -3879,7 +3905,7 @@ type Handle {
     resolvers: [UnnamedRecursiveObject],
     expected: {
       error:
-        'GraphQL output type { value: string; children: any[]; }[] at Query.f.children contains itself without end: it is a list of itself, an object type without a name that holds itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return a declared object type that refers back to itself instead.',
+        'GraphQL output type { value: string; children: ...[]; }[] at Query.f.children contains itself without end: it is a list of itself, an object type without a name that holds itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return a declared object type that refers back to itself instead.',
     },
   },
   {
@@ -3997,6 +4023,34 @@ type Low {
   value: String!
 }
 `,
+  },
+  {
+    label: 'instantiations of a generic enum alias at the root',
+    resolvers: [GenericEnumRoots],
+    expected: `
+type Query {
+  on: ToggleOn!
+  off: ToggleOff!
+}
+
+enum ToggleOn {
+  NONE
+  ON
+}
+
+enum ToggleOff {
+  NONE
+  OFF
+}
+`,
+  },
+  {
+    label: 'generic that passes its type argument twice to itself',
+    resolvers: [DoublingGeneric],
+    expected: {
+      error:
+        'GraphQL output type Doubling<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Twice<Tw... at Query.f.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next.next contains itself without end: it is a list of itself, an object type without a name that holds itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return a declared object type that refers back to itself instead.',
+    },
   },
   {
     label: 'generic that instantiates itself without end',
@@ -4638,7 +4692,7 @@ type User {
     resolvers: [ListOfItselfArgument],
     expected: {
       error:
-        'Cannot name the GraphQL type for Box<Matrix>: its type argument Matrix has no name. Declare a named type for the argument and pass that instead.',
+        'GraphQL output type Matrix at Query.f.value contains itself without end: it is a list of itself, an object type without a name that holds itself, or a generic type that passes a new type argument to itself and so is a new type at every level. Return a declared object type that refers back to itself instead.',
     },
   },
   {

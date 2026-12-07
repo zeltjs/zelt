@@ -20,8 +20,16 @@ type TSDeclaration = import('typescript').Declaration;
 // other recursion returns to a type that is already expanded and becomes a reference.
 const UNBOUNDED_NESTING = 64;
 
-/** The number of each type and symbol the checker handed out, in the order they were met. */
-type Identities = Map<TSType | TSSymbol, number>;
+/**
+ * What the types of one Program are identified by. A type and a symbol the checker handed out get
+ * a number in the order they were met. An identity composed of others gets a number of its own, so
+ * it stays short when a type argument repeats at every level.
+ */
+type Identities = {
+  readonly numbers: Map<TSType | TSSymbol, number>;
+  readonly composed: Map<string, string>;
+  readonly ofType: Map<TSType, string>;
+};
 
 type Context = {
   readonly ts: TypeScriptModule;
@@ -31,6 +39,8 @@ type Context = {
   readonly identities: Identities;
   /** The types whose identity is being composed, which a list of itself reaches again. */
   readonly identifying: Set<TSType>;
+  /** How many times a list of itself was cut short while composing identities. */
+  readonly cycles: { cut: number };
   /** The types being described as a type argument, which a list of itself reaches again. */
   readonly describing: Set<TSType>;
 };
@@ -63,8 +73,10 @@ type Scope = {
   readonly unnamed: Set<TSType>;
 };
 
+// The spelling is shown, never compared. A type argument that repeats at every level makes it
+// grow exponentially, so it is truncated as the compiler truncates it in its own messages.
 const spell = (type: TSType, ctx: Context): string =>
-  ctx.checker.typeToString(type, undefined, ctx.ts.TypeFormatFlags.NoTruncation);
+  ctx.checker.typeToString(type, undefined, ctx.ts.TypeFormatFlags.None);
 
 const isNullish = (type: TSType, ctx: Context): boolean =>
   checkFlag(type.getFlags(), ctx.ts.TypeFlags.Null | ctx.ts.TypeFlags.Undefined);
@@ -155,11 +167,21 @@ const isDeclaredInGenericScope = (declaration: TSDeclaration, ctx: Context): boo
 // others: a primitive, a literal, a type parameter, an unnamed object type. The number of that
 // object tells two of them apart without describing them.
 const numberOf = (key: TSType | TSSymbol, ctx: Context): string => {
-  const known = ctx.identities.get(key);
+  const { numbers } = ctx.identities;
+  const known = numbers.get(key);
   if (known !== undefined) return `#${known}`;
-  const next = ctx.identities.size;
-  ctx.identities.set(key, next);
+  const next = numbers.size;
+  numbers.set(key, next);
   return `#${next}`;
+};
+
+const intern = (description: string, ctx: Context): string => {
+  const { composed } = ctx.identities;
+  const known = composed.get(description);
+  if (known !== undefined) return known;
+  const identity = `&${composed.size}`;
+  composed.set(description, identity);
+  return identity;
 };
 
 const sortedIdentities = (types: readonly TSType[], ctx: Context): string =>
@@ -198,13 +220,21 @@ const composedIdentity = (type: TSType, ctx: Context): string => {
 
 // Two types get the same identity exactly when they are the same declaration with the same type
 // arguments. The identity is compared and never shown: its numbers follow the order in which the
-// types were met, and it lists type arguments, never the properties of a type.
+// types were met, and it names type arguments, never the properties of a type.
 function identityOf(type: TSType, ctx: Context): string {
+  const known = ctx.identities.ofType.get(type);
+  if (known !== undefined) return known;
   // Only a list of itself (`type Matrix = Matrix[]`) is a type argument of itself.
-  if (ctx.identifying.has(type)) return numberOf(type, ctx);
+  if (ctx.identifying.has(type)) {
+    ctx.cycles.cut += 1;
+    return numberOf(type, ctx);
+  }
+  const cut = ctx.cycles.cut;
   ctx.identifying.add(type);
-  const identity = composedIdentity(type, ctx);
+  const identity = intern(composedIdentity(type, ctx), ctx);
   ctx.identifying.delete(type);
+  // A cycle cut short depends on the type it was entered from, so that identity is composed anew.
+  if (ctx.cycles.cut === cut) ctx.identities.ofType.set(type, identity);
   return identity;
 }
 
@@ -423,7 +453,7 @@ export const createLinkedTypeExtractor = (
   ts: TypeScriptModule,
   checker: TSTypeChecker,
 ): LinkedTypeExtractor => {
-  const identities: Identities = new Map();
+  const identities: Identities = { numbers: new Map(), composed: new Map(), ofType: new Map() };
   const newScope = (): Scope => ({
     expanded: new Set(),
     nesting: new Map(),
@@ -438,6 +468,7 @@ export const createLinkedTypeExtractor = (
       names: new Map(),
       identities,
       identifying: new Set(),
+      cycles: { cut: 0 },
       describing: new Set(),
     };
     return { extractType: (type) => extract(type, newScope(), ctx) };

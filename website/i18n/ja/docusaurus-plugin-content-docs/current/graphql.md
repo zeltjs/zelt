@@ -1064,7 +1064,7 @@ GraphQL の出力型の名前は、元になった TypeScript の型から決ま
 
 - **宣言された型**（type alias・interface・class）は、どこに現れても自分の名前を使います。1 つの TypeScript の型は 1 つの GraphQL 型になります。`Owner.user: User` は `User` です。
 - **ジェネリック型**は、型引数の名前を宣言順に後ろへ付けます。`Page<User>` は `PageUser`、`Result<User, NotFound>` は `ResultUserNotFound` です。具体化した型に付けた alias は、それ自体が宣言された型です。`type UserPage = Page<User>` は `UserPage` になります。
-- **インラインのオブジェクト型**と**文字列リテラルのユニオン**（enum）は、そこへ至る経路から名前を決めます。`Order` のプロパティ `shipping` は `OrderShipping`、ルートのインライン戻り値は `<フィールド名>Payload` です。
+- **インラインのオブジェクト型**と**文字列リテラルのユニオン**（enum）は、そこへ至る経路から名前を決めます。`Order` のプロパティ `shipping` は `OrderShipping`、ルートのインライン戻り値は `<フィールド名>Payload` です。ルートのフィールドや `@ResolveField()` が alias のまま返す文字列リテラルのユニオンは、宣言された型と同じく alias から名前を決めます。`type Flag<T extends string> = T | 'none'` を `Flag<'on'>` として返すと enum `FlagOn` になります。
 
 型引数は次の名前になります。
 

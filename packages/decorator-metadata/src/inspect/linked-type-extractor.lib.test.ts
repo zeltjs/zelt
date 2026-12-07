@@ -204,6 +204,15 @@ describe('declared types are defined once', () => {
     ]);
   });
 
+  it('stops a generic type that passes its type argument twice to itself', () => {
+    let level = extract(
+      ['type Two<A, B> = { l: A; r: B };', 'type Grow<T> = { next: Grow<Two<T, T>> };'],
+      'Grow<string>',
+    );
+    while (level.kind === 'object') level = propertyOf(level, 'next') ?? { kind: 'unknown' };
+    expect(level.kind).toBe('unbounded');
+  });
+
   it('closes mutually recursive types with references', () => {
     const type = extract(
       [
