@@ -115,8 +115,10 @@ const isSameGraphqlEndpoint = (a: GraphqlEndpoint, b: GraphqlEndpoint): boolean 
   a.schema === b.schema &&
   a.resolvers.length === b.resolvers.length &&
   a.resolvers.every((resolver, index) => resolver === b.resolvers[index]) &&
+  // The scalars are a set: the order they are registered in changes neither the schema nor the
+  // prebuilt hash.
   a.scalars.length === b.scalars.length &&
-  a.scalars.every((scalar, index) => scalar === b.scalars[index]);
+  a.scalars.every((scalar) => b.scalars.includes(scalar));
 
 /** @throws {Error} */
 const assertUniqueGraphqlEndpointKeys = (endpoints: readonly GraphqlEndpoint[]): void => {

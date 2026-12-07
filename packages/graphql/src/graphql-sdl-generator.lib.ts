@@ -630,7 +630,10 @@ const analyzeResolvers = async (
 ): Promise<AnalyzeResolversResult> => {
   const program = await loadResolverProgram(options);
   const registered = indexGqlScalars(options.scalars ?? []);
-  const scalars = createGraphqlScalarUses(program, new Set(registered.keys()));
+  const scalars = createGraphqlScalarUses(
+    program,
+    new Map([...registered].map(([graphqlName, scalar]) => [graphqlName, scalar.name])),
+  );
   const inputs = resolvers.map((resolver) => inspectModelResolver(resolver, program, scalars));
   const analysis = analyzeGraphqlModels(inputs);
   const state: AnalysisState = {

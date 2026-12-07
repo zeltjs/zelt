@@ -1860,6 +1860,52 @@ class ScalarMadePlainByTypeScript {
   }
 }
 
+const LabelsScalar = gqlScalar('Labels', {
+  serialize: (value: Readonly<Record<string, string>>) => Object.keys(value).sort().join(','),
+});
+type LabelMap = GqlOutput<typeof LabelsScalar>;
+const SlotsScalar = gqlScalar('Slots', {
+  serialize: (value: Readonly<Record<number, string>>) => Object.values(value).join(','),
+});
+type SlotMap = GqlOutput<typeof SlotsScalar>;
+
+@Resolver()
+class IndexSignatureScalar {
+  @Query()
+  labels(): LabelMap & { readonly id: string } {
+    return { id: 'a', kind: 'b' };
+  }
+
+  @Query()
+  slots(): SlotMap & { readonly 1: string } {
+    return { 0: 'a', 1: 'b' };
+  }
+}
+
+@Resolver()
+class IndexSignatureNotTaking {
+  @Query()
+  slots(): SlotMap & { readonly host: string } {
+    return { 0: 'a', host: 'b' };
+  }
+}
+
+// Two scalars whose names become one GraphQL name: they are still two scalars.
+const DashedProductIdScalar = gqlScalar('product-id', {
+  serialize: (value: string) => `dashed:${value}`,
+});
+const PascalProductIdScalar = gqlScalar('ProductId', {
+  serialize: (value: string) => `pascal:${value}`,
+});
+
+@Resolver()
+class DashedProductId {
+  @Query()
+  f(): GqlOutput<typeof DashedProductIdScalar> {
+    return 'a' as GqlOutput<typeof DashedProductIdScalar>;
+  }
+}
+
 // Not exported: only this module can register it.
 const LocalShadowedScalar = gqlScalar('Shadowed', {
   serialize: (value: number) => `LOCAL:${value}`,
@@ -4947,6 +4993,51 @@ type InferredPayload {
 `,
   },
   {
+    label: 'object scalar value with a property its index signature takes',
+    resolvers: [IndexSignatureScalar],
+    scalars: [LabelsScalar, SlotsScalar],
+    expected: `
+type Query {
+  labels: Labels!
+  slots: Slots!
+}
+
+scalar Labels
+
+scalar Slots
+`,
+  },
+  {
+    label: 'object scalar value with a property its index signature does not take',
+    resolvers: [IndexSignatureNotTaking],
+    scalars: [SlotsScalar],
+    expected: {
+      error:
+        'GraphQL scalar Slots cannot publish Readonly<Record<number, string>> & { __zeltGraphqlScalar?: GqlScalarMark<"Slots", Readonly<Record<number, string>>>; } & { ...; }: the type is marked as the scalar Slots and declares host, which the scalar\'s value type Readonly<Record<number, string>> does not take. The scalar serializes its value type and would drop what the type adds, so it is published neither as Slots nor as an object type. Declare a type that holds the Slots value in a property. The type is published at Query.slots.',
+    },
+  },
+  {
+    label: 'scalar registered under another name that becomes the same GraphQL name',
+    resolvers: [DashedProductId],
+    scalars: [PascalProductIdScalar],
+    expected: {
+      error:
+        'GraphQL scalar product-id at Query.f is not registered: the type is marked as the scalar product-id, and the endpoint registers the scalar ProductId, a different scalar whose GraphQL name is ProductId as well. Register product-id instead, or mark the value as ProductId.',
+    },
+  },
+  {
+    label: 'scalar registered under its own name that has another GraphQL name',
+    resolvers: [DashedProductId],
+    scalars: [DashedProductIdScalar],
+    expected: `
+type Query {
+  f: ProductId!
+}
+
+scalar ProductId
+`,
+  },
+  {
     label: 'scalar that is not exported',
     resolvers: [UnexportedScalar],
     scalars: [LocalShadowedScalar],
@@ -4975,7 +5066,7 @@ scalar Nested
     resolvers: [SpreadOverObjectScalar],
     expected: {
       error:
-        'GraphQL scalar MoneyObj cannot publish { extra: number; cents: number; __zeltGraphqlScalar?: GqlScalarMark<"MoneyObj", { readonly cents: number; }>; }: the type is marked as the scalar MoneyObj and declares extra, which the scalar\'s value type { readonly cents: number; } does not. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.',
+        'GraphQL scalar MoneyObj cannot publish { extra: number; cents: number; __zeltGraphqlScalar?: GqlScalarMark<"MoneyObj", { readonly cents: number; }>; }: the type is marked as the scalar MoneyObj and declares extra, which the scalar\'s value type { readonly cents: number; } does not take. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.',
     },
   },
   {
@@ -4983,7 +5074,7 @@ scalar Nested
     resolvers: [IntersectionOverObjectScalar],
     expected: {
       error:
-        "GraphQL scalar MoneyObj cannot publish MoneyPlus: the type is marked as the scalar MoneyObj and declares currency, which the scalar's value type { readonly cents: number; } does not. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.",
+        "GraphQL scalar MoneyObj cannot publish MoneyPlus: the type is marked as the scalar MoneyObj and declares currency, which the scalar's value type { readonly cents: number; } does not take. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.",
     },
   },
   {
@@ -4991,7 +5082,7 @@ scalar Nested
     resolvers: [InterfaceOverObjectScalar],
     expected: {
       error:
-        "GraphQL scalar MoneyObj cannot publish MoneyIface: the type is marked as the scalar MoneyObj and declares currency, which the scalar's value type { readonly cents: number; } does not. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.",
+        "GraphQL scalar MoneyObj cannot publish MoneyIface: the type is marked as the scalar MoneyObj and declares currency, which the scalar's value type { readonly cents: number; } does not take. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.",
     },
   },
   {
@@ -5023,7 +5114,7 @@ scalar Nested
     resolvers: [OptionalPropertyOverObjectScalar],
     expected: {
       error:
-        "GraphQL scalar MoneyObj cannot publish MoneyNoted: the type is marked as the scalar MoneyObj and declares note, which the scalar's value type { readonly cents: number; } does not. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.",
+        "GraphQL scalar MoneyObj cannot publish MoneyNoted: the type is marked as the scalar MoneyObj and declares note, which the scalar's value type { readonly cents: number; } does not take. The scalar serializes its value type and would drop what the type adds, so it is published neither as MoneyObj nor as an object type. Declare a type that holds the MoneyObj value in a property. The type is published at Query.f.",
     },
   },
   {
@@ -5093,7 +5184,7 @@ type FPayload {
     resolvers: [BrandOverPrimitiveOrObjectScalar],
     expected: {
       error:
-        "GraphQL scalar Mixed cannot publish MixedBranded: the type is marked as the scalar Mixed and declares __brand, which the scalar's value type string | { readonly cents: number; } does not. The scalar serializes its value type and would drop what the type adds, so it is published neither as Mixed nor as an object type. Declare a type that holds the Mixed value in a property. The type is published at Query.f.",
+        "GraphQL scalar Mixed cannot publish MixedBranded: the type is marked as the scalar Mixed and declares __brand, which the scalar's value type string | { readonly cents: number; } does not take. The scalar serializes its value type and would drop what the type adds, so it is published neither as Mixed nor as an object type. Declare a type that holds the Mixed value in a property. The type is published at Query.f.",
     },
   },
   {
@@ -5470,6 +5561,20 @@ type ExecutionRow = {
 };
 
 const executionRows: readonly ExecutionRow[] = [
+  {
+    label: 'an object scalar value with a property its index signature takes',
+    resolvers: [IndexSignatureScalar],
+    scalars: [LabelsScalar, SlotsScalar],
+    query: '{ labels slots }',
+    expected: { data: { labels: 'id,kind', slots: 'a,b' } },
+  },
+  {
+    label: 'a scalar registered under its own name',
+    resolvers: [DashedProductId],
+    scalars: [DashedProductIdScalar],
+    query: '{ f }',
+    expected: { data: { f: 'dashed:a' } },
+  },
   {
     label: 'a success',
     resolvers: [DirectResult],

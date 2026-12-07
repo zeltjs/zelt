@@ -1179,9 +1179,9 @@ graphql({ path: '/graphql', resolvers: [StorefrontResolver], scalars: [MoneyScal
 - 目印は省略可能なので、値の型の素の値は `Money` に代入できます。名前の違う 2 つのスカラーの値は、相互に代入できません。
 - `gqlScalar` が返すものがスカラーです。ヘルパー関数で作っても、codec を変数で渡しても、export していなくても、パッケージが配るものでも構いません。import して登録してください。
 - `scalars` に登録できるスカラーは、名前ごとに 1 つです。同じ名前を 2 つ登録するとエラーになります。登録したスカラーをどの型も使っていない場合は、スキーマに公開されず、エラーにもなりません。
-- スカラーは名前で区別します。ある名前の値は、その名前で登録されたスカラーが直列化します。目印が持つ値の型は、別々のスカラーに同じ名前が付いていないかを確かめるためだけに使います。公開される型が 1 つの名前で使っている値の型の中に、相互に代入できない組があると、1 つの codec ではすべてを扱えないので、ビルドが失敗します。エラーはその名前の値の型をすべて示します。相互に代入できる値の型は、同じものとして扱います。比べるのは、スキーマに公開される型だけです。
+- スカラーは名前で区別します。ある名前の値は、その名前で登録されたスカラーが直列化します。`product-id` と `ProductId` のように GraphQL の名前が同じになる 2 つの名前は別々のスカラーです。一方で印を付けた値は、エンドポイントがもう一方を登録しているとビルドエラーです。登録された codec の値の型と、目印が持つ値の型は比べません。目印が持つ値の型は、別々のスカラーに同じ名前が付いていないかを確かめるためだけに使います。公開される型が 1 つの名前で使っている値の型の中に、相互に代入できない組があると、1 つの codec ではすべてを扱えないので、ビルドが失敗します。エラーはその名前の値の型をすべて示します。相互に代入できる値の型は、同じものとして扱います。比べるのは、スキーマに公開される型だけです。
 - 組み込みのスカラー、スキーマのオブジェクト型・enum・union と同じ名前のスカラーはビルドエラーです。
-- 目印の付いた型は、スカラーが直列化できる値である間、スカラーとして公開されます。条件は 2 つです。スカラーの値の型に代入できること。型のオブジェクトのメンバーが、値の型にないプロパティを宣言していないこと。union の値の型の一部はこの条件を満たします。たとえば JSON の値を `typeof value === 'string'` で絞り込んだ型です。`Readonly<Money>` も `Money` のままです。
+- 目印の付いた型は、スカラーが直列化できる値である間、スカラーとして公開されます。条件は 2 つです。スカラーの値の型に代入できること。型のオブジェクトのメンバーが、値の型が受け取らないプロパティを宣言していないこと。値の型が受け取るのは、宣言しているプロパティ、文字列の索引シグネチャがあればすべてのプロパティ（`Record<string, string>` は `id` を受け取ります）、数値の索引シグネチャがあれば数値の名前のプロパティです。union の値の型の一部はこの条件を満たします。たとえば JSON の値を `typeof value === 'string'` で絞り込んだ型です。`Readonly<Money>` も `Money` のままです。
 - オブジェクトの spread、交差型、interface でオブジェクトの値にプロパティを足した型は、目印が残っていても、足したプロパティをスカラーが落としてしまいます。この型はビルドエラーです。スカラーの値をプロパティに持つ型を宣言してください。`Partial<Money>` や `Omit<Money, 'cents'>` のように値の型に代入できなくなった型も、ビルドエラーです。
 - deep readonly の utility のように、ネストしたプロパティにも適用する mapped type は、スカラーの値にも適用されます。値がオブジェクトのスカラーは、utility が関数をそのまま残す場合（`T extends (...args: never[]) => unknown ? T : ...`）はスカラーのままです。関数も写像する utility と deep な `Partial` は目印を書き換えるので、ビルドエラーです。値がプリミティブのスカラーと `ID` は、`T extends object` で判定する utility の下ではビルドエラーです。TypeScript が目印の付いたプリミティブをオブジェクトとして写像するためです。utility がプリミティブの値をそのまま残すようにするか、スカラーの値をその型の外に置いてください。
 - プリミティブの値の brand は、スカラーの値の型が何であっても保たれます。`Sku & { __brand: true }` は `Sku` です。値の型が brand 付きの string であるスカラーに、さらに brand を重ねることもできます。プリミティブは実行時にプロパティを持てないので、brand を足しても、スカラーが落とすデータはありません。
@@ -1191,7 +1191,7 @@ graphql({ path: '/graphql', resolvers: [StorefrontResolver], scalars: [MoneyScal
 - 値の型は具体的な型にします。`any` は目印を吸収するのでビルドエラーになり、`unknown` に目印を付けた型にはオブジェクトしか代入できません。JSON の値の union のように値の型を宣言してください。
 - `ID` も同じ方法で読みます。`ID` と `ID<UserId>` は、model だけでなくリゾルバの戻り値でも `ID` として公開されます。`ID` は組み込みなので登録しません。
 - ビルドは、目印の付いた型から公開したスカラーの名前を、manifest の `scalarNames` に書きます。起動時には、そこに挙がったスカラーにだけ、登録された codec を取り付けます。挙がったスカラーが登録されていなければ、`scalars` を渡していてもいなくても、起動に失敗します。登録したスカラーの名前が変わると、prebuilt は古いものとして扱われます。
-- schema-first のエンドポイントはカスタムスカラーに対応していません。`schema` と `scalars` の両方を渡すとエラーになります。schema-first の manifest はスカラーを挙げないので、SDL が宣言したスカラーは、codec のない宣言どおりのスカラーとして扱い、登録との照合はしません。
+- schema-first のエンドポイントはカスタムスカラーに対応していません。`zelt graphql codegen` はフィールドでカスタムスカラーを使うスキーマを拒否し、`graphql()` に `schema` と `scalars` の両方を渡すとエラーになります。schema-first の manifest はスカラーを挙げないので、起動時に登録と照合するスカラーはありません。
 - `@zeltjs/graphql/codegen` のうちリゾルバを受け取るビルド用の関数は、オプションでスカラーを受け取ります（`generateSdlForResolvers(resolvers, { scalars })`）。
 
 ### 名前の移行
@@ -1205,7 +1205,7 @@ graphql({ path: '/graphql', resolvers: [StorefrontResolver], scalars: [MoneyScal
 - enum の名前は 3 か所で変わります。ルートフィールドが返す TypeScript の `enum` は最初のメンバーの名前でしたが、enum の名前になります。ルートの `State | null` は、直接書いても `type MaybeState = State | null` と書いても `State` になります。ジェネリック型の中の enum は、ジェネリック型の新しい名前に従います（`PageItems` は `PageStateItems`）。
 - union のメンバーはコードユニット順に並びます。
 - カスタムスカラーは、注釈ではなく型から読み、エンドポイントに登録するようになりました。スカラーは `gqlScalar('ProductId', { serialize: (value: string) => value })` と宣言します。名前はリテラル型として推論され、値の型は型引数ではなく codec の引数に書きます。以前の `gqlScalar<string>('ProductId', ...)` はコンパイルできません。`GqlScalar` の型引数は名前と値の型です（`GqlScalar<'ProductId', string>`）。
-- 型で使うスカラーは、すべてエンドポイントに渡します（`graphql({ path, resolvers, scalars: [ProductIdScalar] })`）。ビルドは、スカラーを宣言しているモジュールを探さなくなりました。登録がないスカラーはビルドエラーです。`generateSdlForResolvers`・`generateGraphqlRuntimeForResolvers`・`createGraphqlExecutor`・`executeGraphqlRequest` はオプションで `scalars` を受け取り、`computeGraphqlPrebuiltHash` は第 3 引数で受け取ります。executor は、manifest が `scalarNames` に挙げたスカラーがすべて `scalars` の中にあることを求めます。`scalars` を省略すると、何も登録していないものとして扱います。code-first の manifest は公開するカスタムスカラーを挙げます。schema-first の manifest は何も挙げないので、SDL のスカラーはそのまま扱われます。
+- 型で使うスカラーは、すべてエンドポイントに渡します（`graphql({ path, resolvers, scalars: [ProductIdScalar] })`）。ビルドは、スカラーを宣言しているモジュールを探さなくなりました。登録がないスカラーはビルドエラーです。`generateSdlForResolvers`・`generateGraphqlRuntimeForResolvers`・`createGraphqlExecutor`・`executeGraphqlRequest` はオプションで `scalars` を受け取り、`computeGraphqlPrebuiltHash` は第 3 引数で受け取ります。executor は、manifest が `scalarNames` に挙げたスカラーがすべて `scalars` の中にあることを求めます。`scalars` を省略すると、何も登録していないものとして扱います。code-first の manifest は公開するカスタムスカラーを挙げます。schema-first の manifest は何も挙げません。
 - `GqlOutput<typeof Scalar>` は `string & { __zeltGraphqlScalar?: GqlScalarMark<"ProductId", string>; }` になり、エディタにもこの形で表示されます。素の値は引き続き代入できますが、あるスカラーの値を別の名前のスカラーに代入することはできなくなりました。
 - 値の型が `any` のスカラーはビルドエラーになり、値の型が `unknown` のスカラーにはオブジェクトしか代入できません。値の型を宣言してください。
 - `graphqlPlugin()` とビルド用の関数の `scalarResolver` オプションは廃止しました。生成されるランタイムのモジュールはデータだけになりました。アプリケーションのモジュールを import しなくなり、manifest の `scalarRefs` と `scalars` はなくなりました。代わりに、公開するカスタムスカラーの名前を `scalarNames` に持ちます。この変更より前に生成した prebuilt はすべて古いものとして扱われるので、`zelt build` を実行し直してください。

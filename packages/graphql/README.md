@@ -195,10 +195,15 @@ TypeScript yields the plain value type (`as string`, concatenation), the plain
 type is published. Every scalar the types use is registered in `scalars`: the
 type says which scalar a value is, and the endpoint holds the codec, as it
 holds the resolvers. A scalar that is not registered is a build error, and so
-are two registered scalars of one name. A scalar is its name: published values of
-one scalar name whose value types are not all assignable to one another are a
+are two registered scalars of one name. A scalar is its name: a value marked
+`product-id` is a build error when the endpoint registers `ProductId` instead,
+though both become the GraphQL name `ProductId`, and the build does not compare
+the registered codec's value type with the marker's. Published values of one
+scalar name whose value types are not all assignable to one another are a
 build error. A marked type is published as the scalar while it is assignable to the
-scalar's value type and adds no property to an object value, so a narrowed
+scalar's value type and adds no property to an object value that the value type
+does not take (a declared property, any property under a string index
+signature, or a numeric one under a number index signature), so a narrowed
 part of a union value type and a branded primitive stay the scalar. A type
 that adds a property to an object value (a spread, an intersection or
 interface) is a build error: declare a type that holds the scalar value in a
@@ -208,8 +213,9 @@ the type is published, and a type the schema does not publish, such as that of
 an unused parameter, has no effect. A union of different scalars is a build error. The
 manifest lists the published custom scalars in `scalarNames`, and startup fails
 when one of them is not registered, also when the executor is given no
-`scalars`. A schema-first manifest lists none, so the scalars its SDL declares
-stay as they are.
+`scalars`. Schema-first endpoints do not support custom scalars:
+`zelt graphql codegen` rejects a schema whose fields use one, and a
+schema-first manifest lists none.
 `ID` is read the same way, in resolver return types as well as in models, and
 is not registered.
 

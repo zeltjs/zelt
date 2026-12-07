@@ -30,6 +30,25 @@ export type GraphqlScalarUses = {
 const isInterchangeable = (a: TSType, b: TSType, { checker }: CachedProgram): boolean =>
   checker.isTypeAssignableTo(a, b) && checker.isTypeAssignableTo(b, a);
 
+// Two names that become one GraphQL name are still two scalars, each with its own codec.
+/** @throws {Error} */
+const assertRegistered = (
+  name: string,
+  path: string,
+  registered: ReadonlyMap<string, string>,
+): void => {
+  const graphqlName = toGraphqlTypeName(name);
+  const owner = registered.get(graphqlName);
+  if (owner === name) return;
+  const registration =
+    owner === undefined
+      ? 'the endpoint registers no scalar of that name. Add the scalar to the endpoint: graphql({ scalars: [...] }).'
+      : `the endpoint registers the scalar ${owner}, a different scalar whose GraphQL name is ${graphqlName} as well. Register ${name} instead, or mark the value as ${owner}.`;
+  throw new Error(
+    `GraphQL scalar ${name} at ${path} is not registered: the type is marked as the scalar ${name}, and ${registration}`,
+  );
+};
+
 /**
  * The scalars the types of one generation use. A scalar is its name: a marked type states the
  * name, and the codec is the one the endpoint registers under it. The value type a marker states
@@ -40,7 +59,8 @@ const isInterchangeable = (a: TSType, b: TSType, { checker }: CachedProgram): bo
  */
 export const createGraphqlScalarUses = (
   program: CachedProgram,
-  registered: ReadonlySet<string>,
+  /** The name of each registered scalar, by the GraphQL name it becomes. */
+  registered: ReadonlyMap<string, string>,
 ): GraphqlScalarUses => {
   /** Every value type read for a name. The variant of a claim is the index of its value type. */
   const read = new Map<string, readonly TSType[]>();
@@ -58,11 +78,7 @@ export const createGraphqlScalarUses = (
       return { tag: marker.name, variant: known.length };
     },
     publish: (name, variant, path) => {
-      if (!registered.has(toGraphqlTypeName(name))) {
-        throw new Error(
-          `GraphQL scalar ${name} at ${path} is not registered: the type is marked as the scalar ${name}, and the endpoint registers no scalar of that name. Add the scalar to the endpoint: graphql({ scalars: [...] }).`,
-        );
-      }
+      assertRegistered(name, path, registered);
       const value = read.get(name)?.[variant];
       if (!value) {
         throw new Error(

@@ -48,24 +48,41 @@ const isPrimitive = (type: Type, { ts }: MarkerReader): boolean => {
   return parts.some((part) => Boolean(part.flags & primitive));
 };
 
+// A value type takes a property it declares, and one whose name its index signatures accept: a
+// string index takes every name, as `Record<string, string>` takes `id`, and a number index takes a
+// numeric name such as `1`. The type of the property is already checked: the object is
+// assignable to the value type. A pattern key such as `x-${string}` takes no name here, because
+// the checker of the oldest supported TypeScript has no public way to compare a name with it.
+const takes = (value: Type, name: string, { checker, ts }: MarkerReader): boolean => {
+  if (checker.getPropertiesOfType(value).some((property) => property.name === name)) return true;
+  const numeric = String(Number(name)) === name;
+  return checker.getIndexInfosOfType(value).some((info) => {
+    const { flags } = info.keyType;
+    return (
+      Boolean(flags & ts.TypeFlags.String) || (numeric && Boolean(flags & ts.TypeFlags.Number))
+    );
+  });
+};
+
 // An object may own every property its type declares. The scalar serializes its value type, so a
-// property that the members of the value type the object stands for do not declare would be
-// dropped, and assignability alone lets an added property through.
+// property that the members of the value type the object stands for do not take would be dropped,
+// and assignability alone lets an added property through.
 const addedProperties = (type: Type, value: Type, reader: MarkerReader): readonly string[] => {
   const { checker } = reader;
   const added = membersOf(type)
     .filter((member) => !isPrimitive(member, reader))
     .flatMap((member) => {
-      const declared = new Set(
-        membersOf(value)
-          .filter((valueMember) => checker.isTypeAssignableTo(member, valueMember))
-          .flatMap((valueMember) => checker.getPropertiesOfType(valueMember))
-          .map((property) => property.name),
+      const values = membersOf(value).filter((valueMember) =>
+        checker.isTypeAssignableTo(member, valueMember),
       );
       return checker
         .getPropertiesOfType(member)
         .map((property) => property.name)
-        .filter((name) => name !== MARKER_PROPERTY && !declared.has(name));
+        .filter(
+          (name) =>
+            name !== MARKER_PROPERTY &&
+            !values.some((valueMember) => takes(valueMember, name, reader)),
+        );
     });
   return [...new Set(added)].toSorted();
 };
@@ -87,7 +104,7 @@ const valueProblem = (
   }
   const added = addedProperties(type, value, reader);
   if (added.length === 0) return undefined;
-  return `${marked} and declares ${added.join(', ')}, which ${valueType} does not. The scalar serializes its value type and would drop what the type adds, so it is published neither as ${name} nor as an object type. Declare a type that holds the ${name} value in a property.`;
+  return `${marked} and declares ${added.join(', ')}, which ${valueType} does not take. The scalar serializes its value type and would drop what the type adds, so it is published neither as ${name} nor as an object type. Declare a type that holds the ${name} value in a property.`;
 };
 
 const twoMarkers = (type: Type, marker: Type, checker: Checker): string =>

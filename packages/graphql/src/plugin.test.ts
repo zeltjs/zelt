@@ -26,6 +26,8 @@ export const PluginMoneyScalar = gqlScalar('Money', {
   serialize: (value: { readonly cents: number }) => value.cents,
 });
 
+export const PluginNoteScalar = gqlScalar('Note', { serialize: (value: string) => value });
+
 type PluginPricePublic = {
   readonly amount: GqlOutput<typeof PluginMoneyScalar>;
 };
@@ -201,6 +203,33 @@ describe('generateGraphqlSdl', () => {
     expect(result.contributions[0]).toEqual(result.contributions[1]);
   });
 
+  it('does not throw when two declarations register the same scalars in another order', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-scalar-order-'));
+    const childA = graphql({
+      path: '/graphql',
+      resolvers: [PluginScalarResolver],
+      scalars: [PluginMoneyScalar, PluginNoteScalar],
+    });
+    const childB = graphql({
+      path: '/graphql',
+      resolvers: [PluginScalarResolver],
+      scalars: [PluginNoteScalar, PluginMoneyScalar],
+    });
+
+    const result = await generateGraphqlSdl(
+      {
+        getControllers: () => [
+          ...childA.blueprint().getControllers(),
+          ...childB.blueprint().getControllers(),
+        ],
+      },
+      { cwd, tsconfig: resolve(__dirname, '../tsconfig.json') },
+    );
+
+    expect(result.contributions).toHaveLength(2);
+    expect(result.contributions[0]).toEqual(result.contributions[1]);
+  });
+
   it('embeds a resolversHash that matches computeGraphqlPrebuiltHash for the endpoint', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-hash-'));
     const child = graphql({ path: '/graphql', resolvers: [ViewerResolver] });
@@ -269,6 +298,7 @@ describe('generateGraphqlSdl', () => {
     const prebuilt = (await importFresh(runtimeFile))['graphqlPrebuilt'];
     expect(JSON.parse(JSON.stringify(prebuilt))).toEqual(prebuilt);
     expect(prebuilt).toMatchObject({
+      runtime: { scalarNames: ['Money'] },
       resolversHash: await computeGraphqlPrebuiltHash(
         '/graphql',
         [PluginScalarResolver],
