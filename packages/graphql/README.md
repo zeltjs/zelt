@@ -174,11 +174,16 @@ A union of two or more object types becomes a GraphQL union. Declare it as a
 type alias (`type Pet = Cat | Dog`) and declare every member as a named type;
 an inline `Cat | Dog` is a build error. The name survives `Promise`, an alias
 of `Promise`, `| null`, arrays, optional properties, and inferred return
-types. Members are listed in code-unit order (uppercase before lowercase).
+types. Members are listed by name in code-unit order (uppercase before
+lowercase), and instantiations of one generic by their type arguments.
 The runtime picks the member whose required, non-getter properties are all own
 properties of the returned value. The build fails when a value of one member
 can match another member as well, which happens when the first member declares
-every such property of the other, required or optional. Picking a member by a
+every such property of the other, required or optional. The build sees only
+declared properties: TypeScript accepts a value with more properties than its
+type declares, such as an object first assigned to a variable or an instance
+of a subclass, and a value that also carries every identifying field of another member matches both, so
+that request fails. Picking a member by a
 discriminant literal is not implemented.
 
 `GqlOutput<typeof Scalar>` is read on a resolver method's return annotation

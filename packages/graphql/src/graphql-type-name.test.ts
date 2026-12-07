@@ -1,7 +1,7 @@
 import type { TypeArgument, TypeName } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
 
-import { nameGraphqlType } from './graphql-type-name.lib';
+import { compareTypeNames, nameGraphqlType } from './graphql-type-name.lib';
 
 const spell = (argument: TypeArgument): string => argument.text;
 
@@ -87,5 +87,31 @@ describe('nameGraphqlType', () => {
     const left = declared('Pair', reference(declared('A')), reference(declared('BC')));
     const right = declared('Pair', reference(declared('AB')), reference(declared('C')));
     expect(nameGraphqlType(left)).toBe(nameGraphqlType(right));
+  });
+});
+
+describe('compareTypeNames', () => {
+  // The checker truncates a long spelling, so two different types can be spelled alike.
+  const spelledAlike = (name: TypeName): TypeName => ({ ...name, text: 'Box<...>' });
+
+  it('orders two types spelled alike by their type arguments', () => {
+    const a = spelledAlike(declared('Box', literal('a')));
+    const b = spelledAlike(declared('Box', literal('b')));
+    expect([b, a].toSorted(compareTypeNames)).toEqual([a, b]);
+  });
+
+  it('orders a union type argument the same whatever order the checker listed its members in', () => {
+    const a = reference(declared('A'));
+    const b = reference(declared('B'));
+    const c = reference(declared('C'));
+    const ac = declared('Box', union(c, a));
+    const bc = declared('Box', union(b, c));
+    expect([bc, ac].toSorted(compareTypeNames)).toEqual([ac, bc]);
+  });
+
+  it('puts one generic before another of a longer name, as their names order', () => {
+    const short = declared('Box', user);
+    const long = declared('Boxes');
+    expect([long, short].toSorted(compareTypeNames)).toEqual([short, long]);
   });
 });

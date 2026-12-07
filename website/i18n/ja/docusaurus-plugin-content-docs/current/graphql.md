@@ -1138,9 +1138,9 @@ type NotFound {
 union ResultUserNotFound = FailureNotFound | SuccessUser
 ```
 
-名前は `Promise`、`Promise` の alias、`| null`、配列、省略可能なプロパティ、推論された戻り値の型を通しても保たれます。`type UserLookup = Result<User, NotFound>` のように具体化した型へ alias を付けると、union の名前は `UserLookup` になります。nullable な型は、`null` と `undefined` を除いた部分がそれ自体ユニオンであるときに限り、その部分の alias を名前に使います。`type MaybePet = Pet | null` は union `Pet` になり、さらに外側の alias である `type OptionalPet = MaybePet | undefined` は、別の union `OptionalPet` になります。`type NullablePet = Cat | Dog | null` のように alias 自身のメンバーに `null` がある場合は union `NullablePet` になり、そこへ `| undefined` や省略可能なプロパティが加わっても同じです。union のメンバーはコードユニット順に並ぶため、大文字が小文字より先になります。
+名前は `Promise`、`Promise` の alias、`| null`、配列、省略可能なプロパティ、推論された戻り値の型を通しても保たれます。`type UserLookup = Result<User, NotFound>` のように具体化した型へ alias を付けると、union の名前は `UserLookup` になります。nullable な型は、`null` と `undefined` を除いた部分がそれ自体ユニオンであるときに限り、その部分の alias を名前に使います。`type MaybePet = Pet | null` は union `Pet` になり、さらに外側の alias である `type OptionalPet = MaybePet | undefined` は、別の union `OptionalPet` になります。`type NullablePet = Cat | Dog | null` のように alias 自身のメンバーに `null` がある場合は union `NullablePet` になり、そこへ `| undefined` や省略可能なプロパティが加わっても同じです。union のメンバーは名前のコードユニット順に並ぶため、大文字が小文字より先になります。1 つのジェネリック型を具体化したメンバーどうしは、型引数の順に並びます。
 
-実行時は、識別用のフィールドがすべて戻り値自身のプロパティとして存在するメンバーを選びます。該当するメンバーがちょうど 1 つでなければ、リクエストは失敗します。メンバーの識別用フィールドは、getter ではない必須プロパティです。あるメンバーの値が別のメンバーにも該当しうる場合、ビルドが失敗します。別のメンバーの識別用フィールドがすべて、最初のメンバーが必須または省略可能として宣言するプロパティである場合です。`{ radius: number; side?: number } | { side: number }` は、`{ radius: 1, side: 2 }` が両方に該当するためビルドエラーになります。値が宣言された型のほかに持つプロパティは検査しません。`kind: 'paid'` のような判別用リテラルの値でメンバーを決める機能は未実装なので、そうしたリテラルだけが異なるメンバーはビルドエラーになります。
+実行時は、識別用のフィールドがすべて戻り値自身のプロパティとして存在するメンバーを選びます。該当するメンバーがちょうど 1 つでなければ、リクエストは失敗します。メンバーの識別用フィールドは、getter ではない必須プロパティです。あるメンバーの値が別のメンバーにも該当しうる場合、ビルドが失敗します。別のメンバーの識別用フィールドがすべて、最初のメンバーが必須または省略可能として宣言するプロパティである場合です。`{ radius: number; side?: number } | { side: number }` は、`{ radius: 1, side: 2 }` が両方に該当するためビルドエラーになります。ビルドが見るのは宣言されたプロパティだけです。TypeScript は、型が宣言するより多くのプロパティを持つ値も受け入れます。いったん変数に代入したオブジェクトや、サブクラスのインスタンスがそうです。あるメンバーの値が別のメンバーの識別用フィールドもすべて持っていると両方に該当し、そのリクエストは失敗します。`kind: 'paid'` のような判別用リテラルの値でメンバーを決める機能は未実装なので、そうしたリテラルだけが異なるメンバーはビルドエラーになります。
 
 model ではない `@ResolveField()` の親は、query・mutation・フィールドのいずれかが返すオブジェクト型を、そのフィールドと同じ書き方で指定します。`Page<User>` と `type UserPage = Page<User>` は別々の GraphQL 型なので、親を `Page<User>` にしても `UserPage` にフィールドは追加されません。ユニオンは親にできません。
 
@@ -1168,7 +1168,7 @@ model ではない `@ResolveField()` の親は、query・mutation・フィール
 - 宣言された戻り値の型は、常に自分の名前を使います。基底クラスから継承したメソッドの戻り値は `<フィールド名>Payload` でしたが、宣言された名前になります。推論されたインラインオブジェクトの戻り値は `Object` でしたが、ルートでは `<フィールド名>Payload`、`@ResolveField()` では `<親の名前><フィールド名>` になります。
 - enum の値はアルファベット順に並ぶようになりました。以前はコンパイラがリテラルに出会った順で、ビルドごとに変わることがありました。
 - enum の名前は 3 か所で変わります。ルートフィールドが返す TypeScript の `enum` は最初のメンバーの名前でしたが、enum の名前になります。ルートの `State | null` は、直接書いても `type MaybeState = State | null` と書いても `State` になります。ジェネリック型の中の enum は、ジェネリック型の新しい名前に従います（`PageItems` は `PageStateItems`）。
-- union のメンバーはコードユニット順に並びます。
+- union のメンバーは名前のコードユニット順に並び、1 つのジェネリック型を具体化したメンバーどうしは型引数の順に並びます。
 - `GqlOutput<typeof Scalar>` は、上の節に挙げたすべての場所で認識されます。元のオブジェクト型（`PricedAmount`・`InvoiceLines`）を公開していたフィールドは、スカラーを公開します。
 - 再帰する型と、10 階層を超えてネストした型はビルドエラーでしたが、ビルドできるようになりました。
 - `Pick<T, 'a' | 'b'>` や `Omit<T, 'a' | 'b'>` を型とするプロパティは、経路から名前を決めていましたが、キーのユニオンに名前がないためビルドエラーになります。型に alias を付けてください。`Record<'a' | 'b', T>` も同じです。
