@@ -85,3 +85,44 @@ export function nameGraphqlType(typeName: TypeName): string {
   const parts = typeName.typeArguments.map((argument) => nameArgument(argument, typeName));
   return `${toGraphqlTypeName(typeName.name)}${parts.join('')}`;
 }
+
+export const compareCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+const compareLists = <T>(a: readonly T[], b: readonly T[], compare: (x: T, y: T) => number) => {
+  for (const [index, item] of a.entries()) {
+    const other = b[index];
+    if (other === undefined) return 1;
+    const order = compare(item, other);
+    if (order !== 0) return order;
+  }
+  return a.length < b.length ? -1 : 0;
+};
+
+// A union lists its members in the order the checker met them.
+const compareUnions = (a: readonly TypeArgument[], b: readonly TypeArgument[]): number =>
+  compareLists(a.toSorted(compareArguments), b.toSorted(compareArguments), compareArguments);
+
+function compareArguments(a: TypeArgument, b: TypeArgument): number {
+  if (a.kind !== b.kind) return compareCodeUnits(a.kind, b.kind);
+  return match([a, b] as const)
+    .with([{ kind: 'reference' }, { kind: 'reference' }], ([x, y]) =>
+      compareTypeNames(x.name, y.name),
+    )
+    .with([{ kind: 'array' }, { kind: 'array' }], ([x, y]) => compareArguments(x.items, y.items))
+    .with([{ kind: 'union' }, { kind: 'union' }], ([x, y]) => compareUnions(x.types, y.types))
+    .otherwise(() => compareCodeUnits(a.text, b.text));
+}
+
+/**
+ * Orders declared types by their name, their declaration and their type arguments, the same way
+ * whatever order the checker met them in. Their spelling cannot order them: the checker truncates
+ * a long one, so two different types can be spelled alike.
+ */
+export function compareTypeNames(a: TypeName, b: TypeName): number {
+  if (a.identity === b.identity) return 0;
+  return (
+    compareCodeUnits(a.name, b.name) ||
+    compareCodeUnits(a.declaration, b.declaration) ||
+    compareLists(a.typeArguments, b.typeArguments, compareArguments)
+  );
+}

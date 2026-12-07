@@ -4,6 +4,8 @@ import { toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
 import { isGraphqlScalarMarkerProperty } from './graphql-scalar-marker.lib';
 import type { PublishGraphqlScalar } from './graphql-scalar-use.lib';
 import {
+  compareCodeUnits,
+  compareTypeNames,
   GRAPHQL_PRIMITIVE_NAMES,
   isBooleanLiterals,
   isNullish,
@@ -393,8 +395,6 @@ const convertObject = (
   return { type: name, nullable: false };
 };
 
-const compareCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 const publishedProperties = (member: GraphqlObjectTypeInfo): readonly GraphqlPropertyInfo[] =>
   member.properties.filter((prop) => !isInternalBrandProperty(prop.name));
 
@@ -413,7 +413,11 @@ const possibleFields = (member: GraphqlObjectTypeInfo): readonly string[] =>
 
 const describeMember = (member: GraphqlObjectTypeInfo): string => member.name?.text ?? '{ ... }';
 
-const memberSortKey = (member: GraphqlObjectTypeInfo): string => member.name?.text ?? '';
+// A member without a name goes first, so its build error comes before any the others raise.
+const compareMembers = (a: GraphqlObjectTypeInfo, b: GraphqlObjectTypeInfo): number =>
+  a.name && b.name
+    ? compareTypeNames(a.name, b.name)
+    : Number(Boolean(a.name)) - Number(Boolean(b.name));
 
 // Simulates the runtime predicate: a value of one member must not also satisfy another member.
 /** @throws {Error} */
@@ -470,7 +474,7 @@ const convertObjectUnion = (
   // else the program checked. Sorting them first keeps definitions and messages stable.
   const objects = members
     .flatMap((member) => objectMember(member, ctx) ?? [])
-    .toSorted((a, b) => compareCodeUnits(memberSortKey(a), memberSortKey(b)));
+    .toSorted(compareMembers);
   if (objects.length !== members.length) {
     throw new Error(
       `Unsupported GraphQL output union at ${path}: a union must be a nullable value, a union of string literals, or a union of named object types`,
