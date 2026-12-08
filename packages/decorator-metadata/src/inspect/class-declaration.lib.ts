@@ -87,6 +87,16 @@ export const resolveClassDeclaration = (
   });
 };
 
+export const getClassDeclarationForProgram = (
+  cls: { readonly name: string },
+  cached: CachedProgram,
+): Result<ClassDeclaration, InspectError> => {
+  const stored = getInternalClassMetadata(cls);
+  return stored
+    ? resolveClassDeclaration(cls, stored.trace, cached)
+    : err({ code: 'NO_METADATA', message: `No decorator metadata found for class ${cls.name}` });
+};
+
 /** Position of the class keyword, verified against the TypeScript source AST.
  * @throws {UnsupportedTypeScriptVersionError}
  */

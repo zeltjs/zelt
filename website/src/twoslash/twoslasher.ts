@@ -78,6 +78,7 @@ const twoslashOptions = {
       '@zeltjs/testing/bun': ['./packages/testing/dist/adapters/bun.d.ts'],
       '@zeltjs/testing/node': ['./packages/testing/dist/adapters/node.d.ts'],
       '@zeltjs/*': ['./packages/*/dist/index.d.ts'],
+      '@praha/byethrow': pnpmTypes('@praha+byethrow@', '@praha/byethrow/dist/esm/index.d.ts'),
       valibot: pnpmTypes('valibot@', 'valibot/dist/index.d.mts'),
       hono: pnpmTypes('hono@', 'hono/dist/types/index.d.ts'),
       'hono/*': pnpmTypes('hono@', 'hono/dist/types/*.d.ts'),

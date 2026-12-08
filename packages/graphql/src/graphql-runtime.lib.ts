@@ -52,6 +52,10 @@ export type GeneratedGraphqlRuntime = {
   >;
   readonly scalars?: Record<string, AnyGqlScalar>;
   readonly unions?: Record<string, Record<string, readonly string[]>>;
+  readonly unionLiterals?: Record<
+    string,
+    Record<string, Readonly<Record<string, string | number | boolean>>>
+  >;
 };
 
 export type GraphqlRuntimeManifest = GeneratedGraphqlRuntime;
@@ -269,6 +273,45 @@ const addOptionalRuntimeScalars = (
   return scalars ? { ...runtime, scalars } : undefined;
 };
 
+const toUnionLiteralValue = (value: unknown): readonly [string | number | boolean] | undefined =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? [value]
+    : undefined;
+
+const parseUnionMemberLiterals = (
+  value: unknown,
+): Readonly<Record<string, string | number | boolean>> | undefined => {
+  const record = toObject(value);
+  if (!record) return undefined;
+  const entries = Object.entries(record);
+  const parsed: [string, string | number | boolean][] = [];
+  for (const [key, entry] of entries) {
+    const literal = toUnionLiteralValue(entry);
+    if (!literal) return undefined;
+    parsed.push([key, literal[0]]);
+  }
+  return Object.fromEntries(parsed);
+};
+
+const parseRuntimeUnionLiterals = (
+  value: unknown,
+): NonNullable<GeneratedGraphqlRuntime['unionLiterals']> | undefined => {
+  const record = toObject(value);
+  if (!record) return undefined;
+  const output: NonNullable<GeneratedGraphqlRuntime['unionLiterals']> = {};
+  for (const [typeName, membersValue] of Object.entries(record)) {
+    const members = toObject(membersValue);
+    if (!members) return undefined;
+    output[typeName] = {};
+    for (const [memberName, literalsValue] of Object.entries(members)) {
+      const literals = parseUnionMemberLiterals(literalsValue);
+      if (!literals) return undefined;
+      output[typeName][memberName] = literals;
+    }
+  }
+  return output;
+};
+
 const addOptionalRuntimeUnions = (
   runtime: GeneratedGraphqlRuntime,
   record: object,
@@ -277,6 +320,16 @@ const addOptionalRuntimeUnions = (
   if (unionsValue === undefined) return runtime;
   const unions = parseRuntimeUnions(unionsValue);
   return unions ? { ...runtime, unions } : undefined;
+};
+
+const addOptionalRuntimeUnionLiterals = (
+  runtime: GeneratedGraphqlRuntime,
+  record: object,
+): GeneratedGraphqlRuntime | undefined => {
+  const literalsValue = readProperty(record, 'unionLiterals');
+  if (literalsValue === undefined) return runtime;
+  const unionLiterals = parseRuntimeUnionLiterals(literalsValue);
+  return unionLiterals ? { ...runtime, unionLiterals } : undefined;
 };
 
 const addOptionalRuntimeModels = (
@@ -290,20 +343,24 @@ const addOptionalRuntimeModels = (
   return manifest ? { ...runtime, ...manifest } : undefined;
 };
 
+const OPTIONAL_RUNTIME_PARSERS = [
+  addOptionalRuntimeEnumFields,
+  addOptionalRuntimeScalarRefs,
+  addOptionalRuntimeScalars,
+  addOptionalRuntimeUnions,
+  addOptionalRuntimeUnionLiterals,
+  addOptionalRuntimeModels,
+] as const;
+
 const parseGeneratedGraphqlRuntime = (value: unknown): GeneratedGraphqlRuntime | undefined => {
   const record = toObject(value);
   if (!record) return undefined;
-  const base = parseGeneratedGraphqlRuntimeBase(record);
-  if (!base) return undefined;
-  const withEnumFields = addOptionalRuntimeEnumFields(base, record);
-  if (!withEnumFields) return undefined;
-  const withScalarRefs = addOptionalRuntimeScalarRefs(withEnumFields, record);
-  if (!withScalarRefs) return undefined;
-  const withScalars = addOptionalRuntimeScalars(withScalarRefs, record);
-  if (!withScalars) return undefined;
-  const withUnions = addOptionalRuntimeUnions(withScalars, record);
-  if (!withUnions) return undefined;
-  return addOptionalRuntimeModels(withUnions, record);
+  let current: GeneratedGraphqlRuntime | undefined = parseGeneratedGraphqlRuntimeBase(record);
+  for (const apply of OPTIONAL_RUNTIME_PARSERS) {
+    if (!current) return undefined;
+    current = apply(current, record);
+  }
+  return current;
 };
 
 export const parseGraphqlPrebuiltEntry = (value: unknown): GraphqlPrebuiltEntry | undefined => {
@@ -376,7 +433,7 @@ const normalizeEnumScalar = (value: unknown, mapping: Readonly<Record<string, st
 
 const normalizeEnumValue = (value: unknown, mapping: Readonly<Record<string, string>>): unknown =>
   Array.isArray(value)
-    ? value.map((element: unknown) => normalizeEnumScalar(element, mapping))
+    ? value.map((element: unknown) => normalizeEnumValue(element, mapping))
     : normalizeEnumScalar(value, mapping);
 
 type BoundFieldResolver = (
@@ -514,21 +571,37 @@ const attachScalarSerializers = (schema: GraphQLSchema, runtime: GeneratedGraphq
   }
 };
 
-const hasAllFields = (value: object, fields: readonly string[]): boolean => {
-  const keys = new Set(Object.keys(value));
-  return fields.every((field) => keys.has(field));
+const hasOwnKey = (value: object, key: string): boolean =>
+  Object.getOwnPropertyDescriptor(value, key) !== undefined;
+
+const hasAllFields = (value: object, fields: readonly string[]): boolean =>
+  fields.every((field) => hasOwnKey(value, field));
+
+const hasLiterals = (
+  value: object,
+  literals: Readonly<Record<string, string | number | boolean>> | undefined,
+): boolean => {
+  if (!literals) return true;
+  return Object.entries(literals).every(
+    ([field, expected]) => hasOwnKey(value, field) && Reflect.get(value, field) === expected,
+  );
 };
 
 const attachUnionResolvers = (schema: GraphQLSchema, runtime: GeneratedGraphqlRuntime): void => {
   for (const [typeName, members] of Object.entries(runtime.unions ?? {})) {
     const type = schema.getType(typeName);
     if (!(type instanceof GraphQLUnionType)) continue;
+    const memberLiterals = readOwnEntry(runtime.unionLiterals, typeName);
     type.resolveType = (value) => {
       const record = toObject(value);
       if (!record) {
         throw new Error(`GraphQL union ${typeName} value must be an object`);
       }
-      const matches = Object.entries(members).filter(([, fields]) => hasAllFields(record, fields));
+      const matches = Object.entries(members).filter(
+        ([memberName, fields]) =>
+          hasAllFields(record, fields) &&
+          hasLiterals(record, readOwnEntry(memberLiterals, memberName)),
+      );
       if (matches.length !== 1) {
         throw new Error(
           `GraphQL union ${typeName} could not resolve exactly one member for value fields: ${Object.keys(

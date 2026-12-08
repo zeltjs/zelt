@@ -213,6 +213,7 @@ const config: KnipConfig = {
         '@zeltjs/testing',
         '@zeltjs/validator-valibot',
         '@floating-ui/react',
+        '@praha/byethrow',
         'better-sqlite3',
         'bullmq',
         'clsx',

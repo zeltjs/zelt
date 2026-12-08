@@ -1047,3 +1047,123 @@ export class StatusResolver {
 ```
 
 The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@QueryData('fieldName')` for an explicit field name. An `id` property remains ordinary data. Direct data and model queries can share a resolver class.
+
+---
+
+## Output Type Conversion Policy {#output-type-policy}
+
+Code-first resolvers convert TypeScript return types directly from `ts.Type` to GraphQL SDL according to three principles:
+
+### 1. Error when unrepresentable in GraphQL SDL
+
+Types that have no valid GraphQL output representation fail at build time instead of silently degrading:
+
+- `void` (including `Result.Success<void>` where `value: void` has no GraphQL field type), empty objects `{}` (0 GraphQL fields), and bare `null` or `undefined`.
+- `any`, `unknown`, `never`, `bigint`, `symbol`, and unresolved generic type parameters.
+- Functions and methods on objects (such as class instances with methods, `Date` or `Map` without a custom `gqlScalar`, and nested `Promise` properties).
+- Index-signature dictionaries (`Record<string, T>`), empty or heterogeneous tuples (`[]`, `[string, number]`), mixed unions (`string | number`, `Account | string`), runtime-indistinguishable object unions, and name collisions between distinct TypeScript declarations (`GraphQL type name conflict`).
+
+### 2. Build warning + OK when client types widen
+
+Types that can be represented in GraphQL SDL only by widening their TypeScript type succeed while emitting a build warning (via `ctx.warn` during `zelt build` / `zelt dev`, or `onWarning` in codegen APIs):
+
+- Single boolean literals (`true`, `false`) widen to `Boolean` (union discriminants such as `ok: true | false` still resolve accurately at runtime via `unionLiterals`).
+- Numeric literals, numeric literal unions, and numeric enums (`200`, `200 | 404`) widen to `Float`.
+- Homogeneous tuples (`readonly [string, string]`) widen to GraphQL lists (`[String!]!`).
+- String subtypes such as template literals (`` `user_${string}` ``) or string literals that cannot form distinct GraphQL enum identifiers (`""`, `'a-b' | 'a_b'`) widen to `String`.
+
+### 3. Exact mapping + deterministic GraphQL-path auto-naming
+
+SDL names never depend on line numbers or file paths — moving declarations across lines or files keeps the generated schema stable:
+
+- **String literals & enums**: Single string literals with identifier characters (`'Success'`, `'true'`), multi-string literal unions (`'draft' | 'published'`), and TypeScript string `enum`s emit GraphQL `enum` types with alphabetically sorted values and automatic runtime mapping (including nested lists such as `[['draft']]` → `[['DRAFT']]`).
+- **Named & generic types**: Declared types keep their declared name (`Account`). Generic instantiations append named type arguments (`Page<Account>` → `PageAccount`, `Result.Result<Account, NotFound>` → `ResultAccountNotFound`).
+- **Inline & projected types**: Unnamed types (`Pick<Account, 'id' | 'email'>`, `Omit<Account, 'passwordHash'>`, inline objects, inline unions, or generic instantiations with an unnamed type argument like `Result.Result<Account, NotFound | Forbidden>`) are auto-named from their GraphQL schema path (`QueryAccountPreview`, `MutationUpdateAccount`, `MutationUpdateAccountFailure`, `MutationUpdateAccountFailureError`).
+
+---
+
+## Returning `Result` Unions, Generics, Recursion, and `Pick`/`Omit` {#result-and-unions}
+
+Resolvers can return `@praha/byethrow` `Result.Result<T, E>` / `Result.ResultAsync<T, E>`, discriminated or structural object unions, generic wrappers, recursive types, and `Pick`/`Omit` projections directly:
+
+```ts
+import { Result } from '@praha/byethrow';
+import type { ID } from '@zeltjs/graphql';
+import { Mutation, Query, QueryData, Resolver } from '@zeltjs/graphql';
+
+type Account = {
+  readonly id: ID;
+  readonly email: string;
+  readonly passwordHash: string;
+};
+
+type NotFound = {
+  readonly kind: 'NOT_FOUND';
+  readonly accountId: string;
+};
+
+type Forbidden = {
+  readonly kind: 'FORBIDDEN';
+  readonly reason: string;
+};
+
+type Page<T> = {
+  readonly items: readonly T[];
+  readonly nextCursor: string | null;
+};
+
+type Category = {
+  readonly name: string;
+  readonly children: readonly Category[];
+};
+
+@Resolver()
+export class AccountResolver {
+  @QueryData()
+  accountPreview(): Pick<Account, 'id' | 'email'> {
+    return { id: 'acc-1', email: 'ada@example.com' };
+  }
+
+  @Query()
+  asyncAccount(): Result.ResultAsync<Account, NotFound> {
+    return Promise.resolve(
+      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
+    );
+  }
+
+  @Query()
+  accountPage(): Page<Account> {
+    return { items: [], nextCursor: null };
+  }
+
+  @Query()
+  categories(): Category {
+    return { name: 'root', children: [] };
+  }
+
+  @Mutation()
+  updateAccount(): Result.Result<Account, NotFound | Forbidden> {
+    return Result.fail({ kind: 'FORBIDDEN', reason: 'insufficient_role' });
+  }
+}
+```
+
+Key generated SDL behaviors:
+
+```graphql
+union ResultAccountNotFound = FailureNotFound | SuccessAccount
+
+union MutationUpdateAccount = MutationUpdateAccountFailure | SuccessAccount
+
+union MutationUpdateAccountFailureError = Forbidden | NotFound
+
+enum SuccessAccountType {
+  SUCCESS
+}
+
+enum FailureNotFoundType {
+  FAILURE
+}
+```
+
+Because single string literals (`'Success'`, `'Failure'`, `'NOT_FOUND'`, `'FORBIDDEN'`) become 1-value GraphQL enums, client type generators such as `gql.tada` and `graphql-codegen` reading `.zelt/graphql/<key>.runtime.graphql` preserve narrow discriminated union types end to end.

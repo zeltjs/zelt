@@ -1,11 +1,13 @@
-import type { ClassMetadata } from '@zeltjs/decorator-metadata/inspect';
+import type { getClassMetadata } from '@zeltjs/decorator-metadata/inspect';
 import type { ModelTypeReader } from './graphql-model-checker.lib';
 
 type Method = import('typescript').MethodDeclaration;
 
+export type RuntimeResolverMetadata = NonNullable<ReturnType<typeof getClassMetadata>>;
+
 export type ModelResolverInput = {
   readonly resolver: string;
-  readonly metadata: ClassMetadata;
+  readonly metadata: RuntimeResolverMetadata;
   readonly classNode: import('typescript').ClassDeclaration;
   readonly checker: import('typescript').TypeChecker;
   readonly ts: typeof import('typescript');
@@ -44,11 +46,12 @@ const decoration = (
 
 // Runtime methods are looked up by their property key, so computed names and overloads map to
 // the one implementation that runs; overload signatures carry no body.
-const implementationOf = (
-  instance: import('typescript').Type,
+export const findImplementationMethod = (
+  classNode: import('typescript').ClassDeclaration,
   name: string,
   reader: ModelTypeReader,
 ): Method | undefined => {
+  const instance = reader.checker.getTypeAtLocation(classNode);
   const methods = (reader.checker.getPropertyOfType(instance, name)?.declarations ?? []).filter(
     reader.ts.isMethodDeclaration,
   );
@@ -60,12 +63,11 @@ export const readModelMethods = (
   input: ModelResolverInput,
   reader: ModelTypeReader,
 ): readonly ModelMethod[] => {
-  const instance = reader.checker.getTypeAtLocation(input.classNode);
   return input.metadata.methods.flatMap(({ name, props }) => {
     // Symbol-keyed methods have no GraphQL field name to resolve.
     if (typeof name !== 'string') return [];
     const decorated = decoration(props);
-    const declaration = decorated && implementationOf(instance, name, reader);
+    const declaration = decorated && findImplementationMethod(input.classNode, name, reader);
     if (!decorated || !declaration) return [];
     const { kind, fieldName } = decorated;
     const field = typeof fieldName === 'string' ? fieldName : name;

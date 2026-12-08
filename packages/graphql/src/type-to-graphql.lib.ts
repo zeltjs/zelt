@@ -268,24 +268,6 @@ const addFieldDefinition = (
   object.fields.set(fieldName, renderedType);
 };
 
-// Records the TS literal -> GraphQL enum value mapping so the generated
-// runtime can convert resolver return values (e.g. 'low_stock' -> LOW_STOCK).
-// Used for both object fields and Query/Mutation root fields.
-export const addEnumFieldMappingForType = (
-  ctx: GraphqlTypeContext,
-  objectName: string,
-  fieldName: string,
-  type: GraphqlOutputTypeInfo,
-): void => {
-  if (type.kind === 'graphqlScalar' || type.kind === 'graphqlNamedUnion') return;
-  const awaited = type.kind === 'promise' ? type.inner : type;
-  const unwrapped = awaited.kind === 'array' ? awaited.items : awaited;
-  const values = getStringLiteralUnionValues(unwrapped);
-  if (values) {
-    addEnumFieldMapping(ctx, objectName, fieldName, values);
-  }
-};
-
 const addEnumFieldMapping = (
   ctx: GraphqlTypeContext,
   objectName: string,

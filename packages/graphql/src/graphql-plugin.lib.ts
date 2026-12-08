@@ -48,6 +48,7 @@ export type GenerateGraphqlSdlResult = {
   // output ledger so a later run can prune files an endpoint stops
   // producing (see `registerGeneratedFile` on `BuildContext`).
   readonly generatedFiles: readonly string[];
+  readonly warnings?: readonly string[];
 };
 
 const writeIfChanged = async (path: string, content: string): Promise<boolean> => {
@@ -112,6 +113,7 @@ const toSerializableRuntime = (
   ...(runtime.enumFields !== undefined && { enumFields: runtime.enumFields }),
   ...(runtime.scalarRefs !== undefined && { scalarRefs: runtime.scalarRefs }),
   ...(runtime.unions !== undefined && { unions: runtime.unions }),
+  ...(runtime.unionLiterals !== undefined && { unionLiterals: runtime.unionLiterals }),
 });
 
 const buildScalarImports = (runtime: GraphqlRuntimeManifest): string => {
@@ -251,6 +253,7 @@ type SdlAdapterOptions = {
   readonly schemaAdapter?: GenerateSdlOptions['schemaAdapter'];
   readonly schemaResolver?: GenerateSdlOptions['schemaResolver'];
   readonly scalarResolver?: GenerateSdlOptions['scalarResolver'];
+  readonly onWarning?: GenerateSdlOptions['onWarning'];
 };
 
 const toSdlOptions = (options: SdlAdapterOptions): GenerateSdlOptions => ({
@@ -258,6 +261,7 @@ const toSdlOptions = (options: SdlAdapterOptions): GenerateSdlOptions => ({
   ...(options.schemaAdapter !== undefined && { schemaAdapter: options.schemaAdapter }),
   ...(options.schemaResolver !== undefined && { schemaResolver: options.schemaResolver }),
   ...(options.scalarResolver !== undefined && { scalarResolver: options.scalarResolver }),
+  ...(options.onWarning !== undefined && { onWarning: options.onWarning }),
 });
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
@@ -418,22 +422,32 @@ export const generateGraphqlSdl = async (
   const endpoints = collectGraphqlEndpoints(app.getControllers());
   assertUniqueGraphqlEndpointKeys(endpoints);
 
-  const written = await writeGraphqlEndpointModules(endpoints, options);
+  const warnings: string[] = [];
+  const written = await writeGraphqlEndpointModules(endpoints, {
+    ...options,
+    onWarning: (warning) => {
+      warnings.push(warning);
+      options.onWarning?.(warning);
+    },
+  });
   const resolverChecks = await generateResolverChecksForSchemaFirstEndpoints(endpoints, options);
 
   return {
     changed: written.changed || resolverChecks.changed,
     contributions: written.contributions,
     generatedFiles: [...written.generatedFiles, ...resolverChecks.generatedFiles],
+    warnings,
   };
 };
 
 const toGenerateOptions = (
   cwd: string,
   options: GraphqlPluginOptions,
+  onWarning?: (warning: string) => void,
 ): GenerateGraphqlSdlOptions => ({
   cwd,
   ...toSdlOptions(options),
+  ...(onWarning !== undefined ? { onWarning } : {}),
 });
 
 export const graphqlPlugin = (options: GraphqlPluginOptions = {}): ZeltPlugin<HttpStaticApp> => ({
@@ -442,7 +456,7 @@ export const graphqlPlugin = (options: GraphqlPluginOptions = {}): ZeltPlugin<Ht
     const app = await ctx.loadStaticApp();
     const { contributions, generatedFiles } = await generateGraphqlSdl(
       app.http,
-      toGenerateOptions(ctx.cwd, options),
+      toGenerateOptions(ctx.cwd, options, ctx.warn),
     );
     for (const file of generatedFiles) ctx.registerGeneratedFile(file);
     return contributions;

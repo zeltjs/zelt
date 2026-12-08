@@ -1057,3 +1057,123 @@ export class StatusResolver {
 ```
 
 戻り値の型から出力型を生成します。ネストしたオブジェクト・配列・nullable・Promise に対応し、`args(schema)` や `@QueryData('公開名')` も使えます。戻り値に `id` があっても model 参照には変換しません。同じ Resolver に model を解決する `@Query()` と併記できます。
+
+---
+
+## 出力型の変換ポリシー {#output-type-policy}
+
+Code-first のリゾルバでは、TypeScript の戻り値型（`ts.Type`）を次の 3 原則に従って GraphQL SDL へ直接変換します。
+
+### 1. SDL で表現できない型はビルドエラー
+
+GraphQL の出力型として正しく表現できない型は、暗黙に丸めずビルド時にエラーにします。
+
+- `void`（`value: void` となる `Result.Success<void>` を含む）、フィールドを持たない空オブジェクト `{}`、単独の `null` / `undefined`。
+- `any`、`unknown`、`never`、`bigint`、`symbol`、未解決のジェネリック型パラメータ。
+- メソッドや関数プロパティを持つオブジェクト（メソッド付きクラスインスタンス、カスタム `gqlScalar` 未登録の `Date` / `Map`、ネストした `Promise` プロパティなど）。
+- インデックスシグネチャ型（`Record<string, T>`）、空または異種タプル（`[]`、`[string, number]`）、プリミティブとオブジェクトの混在ユニオン（`string | number`、`Account | string`）、実行時に判別できないオブジェクトユニオン、異なる TypeScript 宣言同士の名前衝突（`GraphQL type name conflict`）。
+
+### 2. クライアント側の型が広がる場合はビルド警告を出して許可
+
+GraphQL SDL 上で型を広げれば表現できる型は、ビルド警告（`zelt build` / `zelt dev` では `ctx.warn`、codegen API では `onWarning`）を出力した上で変換を成功させます。
+
+- 単一の boolean リテラル（`true`、`false`）は `Boolean` に広げられます（ユニオン判別子としての `ok: true | false` は実行時に `unionLiterals` で正確に判別されます）。
+- 数値リテラル・数値リテラルユニオン・数値 enum（`200`、`200 | 404`）は `Float` に広げられます。
+- 同種要素のタプル（`readonly [string, string]`）は GraphQL リスト（`[String!]!`）に広げられます。
+- テンプレートリテラル等の文字列サブタイプ（`` `user_${string}` ``）や、一意な GraphQL enum 識別子にできない文字列リテラル（`""`、`'a-b' | 'a_b'`）は `String` に広げられます。
+
+### 3. 厳密マッピングと GraphQL パスベースの決定論的自動命名
+
+生成される SDL 名は行番号やファイルパスに一切依存しません。宣言の行移動やファイル移動を行ってもスキーマ名は変わりません。
+
+- **文字列リテラルと enum**: 識別子文字を含む単一文字列リテラル（`'Success'`、`'true'`）、複数文字列リテラルユニオン（`'draft' | 'published'`）、TypeScript の文字列 `enum` は、アルファベット順に並んだ GraphQL `enum` を生成し、実行時の値変換（`[['draft']]` → `[['DRAFT']]` のようなネスト配列を含む）を自動で行います。
+- **名前付き型・ジェネリック型**: 宣言名を持つ型はその名前を維持します（`Account`）。ジェネリック型のインスタンス化は名前付き型引数を連結します（`Page<Account>` → `PageAccount`、`Result.Result<Account, NotFound>` → `ResultAccountNotFound`）。
+- **無名型・`Pick` / `Omit`**: `Pick<Account, 'id' | 'email'>`、`Omit<Account, 'passwordHash'>`、インラインオブジェクト、インラインユニオン、あるいは無名型引数を含むジェネリック型（`Result.Result<Account, NotFound | Forbidden>` など）は、GraphQL スキーマ上のパスから決定論的に命名されます（`QueryAccountPreview`、`MutationUpdateAccount`、`MutationUpdateAccountFailure`、`MutationUpdateAccountFailureError`）。
+
+---
+
+## `Result` ユニオン・ジェネリクス・再帰型・`Pick`/`Omit` の返却 {#result-and-unions}
+
+リゾルバから `@praha/byethrow` の `Result.Result<T, E>` / `Result.ResultAsync<T, E>`、判別可能ユニオン・構造的オブジェクトユニオン、ジェネリック型、再帰型、`Pick` / `Omit` をそのまま返せます。
+
+```ts
+import { Result } from '@praha/byethrow';
+import type { ID } from '@zeltjs/graphql';
+import { Mutation, Query, QueryData, Resolver } from '@zeltjs/graphql';
+
+type Account = {
+  readonly id: ID;
+  readonly email: string;
+  readonly passwordHash: string;
+};
+
+type NotFound = {
+  readonly kind: 'NOT_FOUND';
+  readonly accountId: string;
+};
+
+type Forbidden = {
+  readonly kind: 'FORBIDDEN';
+  readonly reason: string;
+};
+
+type Page<T> = {
+  readonly items: readonly T[];
+  readonly nextCursor: string | null;
+};
+
+type Category = {
+  readonly name: string;
+  readonly children: readonly Category[];
+};
+
+@Resolver()
+export class AccountResolver {
+  @QueryData()
+  accountPreview(): Pick<Account, 'id' | 'email'> {
+    return { id: 'acc-1', email: 'ada@example.com' };
+  }
+
+  @Query()
+  asyncAccount(): Result.ResultAsync<Account, NotFound> {
+    return Promise.resolve(
+      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
+    );
+  }
+
+  @Query()
+  accountPage(): Page<Account> {
+    return { items: [], nextCursor: null };
+  }
+
+  @Query()
+  categories(): Category {
+    return { name: 'root', children: [] };
+  }
+
+  @Mutation()
+  updateAccount(): Result.Result<Account, NotFound | Forbidden> {
+    return Result.fail({ kind: 'FORBIDDEN', reason: 'insufficient_role' });
+  }
+}
+```
+
+生成される SDL の例：
+
+```graphql
+union ResultAccountNotFound = FailureNotFound | SuccessAccount
+
+union MutationUpdateAccount = MutationUpdateAccountFailure | SuccessAccount
+
+union MutationUpdateAccountFailureError = Forbidden | NotFound
+
+enum SuccessAccountType {
+  SUCCESS
+}
+
+enum FailureNotFoundType {
+  FAILURE
+}
+```
+
+`'Success'`・`'Failure'`・`'NOT_FOUND'`・`'FORBIDDEN'` のような単一文字列リテラルは 1 値の GraphQL `enum` として出力されるため、`.zelt/graphql/<key>.runtime.graphql` を読み込む `gql.tada` や `graphql-codegen` でもクライアント側の判別可能ユニオン型が `string` に広がらず狭い型のまま保たれます。

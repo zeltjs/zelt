@@ -177,6 +177,17 @@ const extractTypeImpl = (type: TSType, depth: number, ctx: ExtractContext): Type
   );
 };
 
+export const getReferenceTypeArguments = (
+  type: TSType,
+  checker: TSTypeChecker,
+  ts: TypeScriptModule,
+): readonly TSType[] => {
+  if (!checkFlag(type.getFlags(), ts.TypeFlags.Object)) return [];
+  const objectType = type as import('typescript').ObjectType;
+  if (!checkFlag(objectType.objectFlags, ts.ObjectFlags.Reference)) return [];
+  return checker.getTypeArguments(objectType as import('typescript').TypeReference);
+};
+
 export const createTypeExtractor = (
   tsModule: TypeScriptModule,
   checker: TSTypeChecker,

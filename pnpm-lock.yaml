@@ -583,6 +583,9 @@ importers:
         specifier: 5.9.2
         version: 5.9.2
     devDependencies:
+      '@praha/byethrow':
+        specifier: 0.13.0
+        version: 0.13.0(typescript@6.0.3)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -953,6 +956,9 @@ importers:
       '@docusaurus/types':
         specifier: 3.10.2
         version: 3.10.2(@swc/core@1.16.21)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.32))(esbuild@0.28.2)(html-minifier-terser@7.2.0)(postcss@8.5.32)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@praha/byethrow':
+        specifier: 0.13.0
+        version: 0.13.0(typescript@6.0.3)
       '@types/mdast':
         specifier: 4.0.4
         version: 4.0.4
@@ -4572,6 +4578,11 @@ packages:
 
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
+
+  '@praha/byethrow@0.13.0':
+    resolution: {integrity: sha512-YbmTlWzvtwiaK1ZhUOzXleJFju6XvBILxkL3AmvHona7zalABaQsPIGwc6YkugirpwG3n4Sc2iKGSwnTEv/hsQ==}
+    peerDependencies:
+      typescript: '>=5.0.0'
 
   '@protobufjs/aspromise@1.1.2':
     resolution: {integrity: sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ==}
@@ -16573,6 +16584,11 @@ snapshots:
       supports-color: 10.2.2
 
   '@poppinss/exception@1.2.3': {}
+
+  '@praha/byethrow@0.13.0(typescript@6.0.3)':
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      typescript: 6.0.3
 
   '@protobufjs/aspromise@1.1.2': {}
 

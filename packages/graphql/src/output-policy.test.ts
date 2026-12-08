@@ -1,0 +1,435 @@
+import { resolve } from 'node:path';
+import { Result } from '@praha/byethrow';
+import { buildSchema } from 'graphql';
+import { describe, expect, it } from 'vitest';
+import { executeGraphqlRequest, parseGraphqlPrebuiltEntry } from './graphql-runtime.lib';
+import {
+  generateGraphqlRuntimeForResolvers,
+  generateSdlForResolvers,
+} from './graphql-sdl-generator.lib';
+import type { ID } from './index';
+import { Mutation, Query, QueryData, ResolveField, Resolver } from './index';
+
+const tsconfig = resolve(__dirname, '../tsconfig.json');
+
+type Account = {
+  readonly id: ID;
+  readonly email: string;
+  readonly passwordHash: string;
+};
+
+type NotFound = {
+  kind: 'NOT_FOUND';
+  readonly accountId: string;
+};
+
+type Forbidden = {
+  kind: 'FORBIDDEN';
+  readonly reason: string;
+};
+
+type Page<T> = {
+  readonly items: readonly T[];
+  readonly nextCursor: string | null;
+};
+
+type Category = {
+  readonly name: string;
+  readonly children: readonly Category[];
+};
+
+@Resolver()
+class ByethrowAccountResolver {
+  @Query()
+  account(): Result.Result<Omit<Account, 'passwordHash'>, NotFound> {
+    return Result.succeed({ id: 'acc-1', email: 'ada@example.com' });
+  }
+
+  @Query()
+  asyncAccount(): Result.ResultAsync<Account, NotFound> {
+    return Promise.resolve(
+      Result.succeed({ id: 'acc-2', email: 'grace@example.com', passwordHash: 'hidden' }),
+    );
+  }
+
+  @Query()
+  maybeAsync(): Result.ResultMaybeAsync<Account, NotFound> {
+    return Result.fail({ kind: 'NOT_FOUND', accountId: 'missing' });
+  }
+
+  @Mutation()
+  updateAccount(): Result.Result<Account, NotFound | Forbidden> {
+    return Result.fail({ kind: 'FORBIDDEN', reason: 'insufficient_role' });
+  }
+
+  @Query()
+  inferredResult() {
+    return this.flag() ? Result.succeed({ label: 'ok' }) : Result.fail({ code: 'BAD_INPUT' });
+  }
+
+  @Query()
+  nullableResult(): Result.Result<Account, NotFound> | null {
+    return null;
+  }
+
+  @Query()
+  extraRuntimeField(): Result.Result<Account, NotFound> {
+    const raw = {
+      ...Result.succeed({ id: 'acc-3', email: 'linus@example.com', passwordHash: 'x' }),
+      error: { kind: 'NOT_FOUND' as const, accountId: 'debug' },
+    };
+    return raw;
+  }
+
+  private flag(): boolean {
+    return true;
+  }
+}
+
+@Resolver()
+class AutoNamedAndRecursiveResolver {
+  @QueryData()
+  accountPreview(): Pick<Account, 'id' | 'email'> {
+    return { id: 'acc-1', email: 'ada@example.com' };
+  }
+
+  @Query()
+  accountPage(): Page<Account> {
+    return {
+      items: [{ id: 'acc-1', email: 'ada@example.com', passwordHash: 'h' }],
+      nextCursor: null,
+    };
+  }
+
+  @Query()
+  categories(): Category {
+    return { name: 'root', children: [{ name: 'child', children: [] }] };
+  }
+
+  @Mutation()
+  pingConst():
+    | { ok: 'true'; readonly latencyMs: number }
+    | { ok: 'false'; readonly reason: string } {
+    return { ok: 'true', latencyMs: 12 };
+  }
+
+  @Query()
+  inlineStructuralUnion(): { readonly meow: string } | { readonly bark: string } {
+    return { meow: 'nyan' };
+  }
+
+  @Query()
+  nestedEnumMatrix(): readonly (readonly ('draft' | 'published')[])[] {
+    return [['draft', 'published']];
+  }
+}
+
+type Cat = { readonly id: string; readonly meow: string };
+type Dog = { readonly id: string; readonly bark: string };
+
+@Resolver()
+class UnionFieldExtensionResolver {
+  @Query()
+  pet(): Cat | Dog {
+    return { id: 'c1', meow: 'nyan' };
+  }
+
+  @ResolveField()
+  summary(cat: Cat): string {
+    return `cat:${cat.id}:${cat.meow}`;
+  }
+}
+
+@Resolver()
+class WideningWarningResolver {
+  @Mutation()
+  pingBool(): { ok: true; readonly latencyMs: number } | { ok: false; readonly reason: string } {
+    return { ok: false, reason: 'timeout' };
+  }
+
+  @Query()
+  httpCode(): 200 | 404 {
+    return 200;
+  }
+
+  @Query()
+  pair(): readonly [string, string] {
+    return ['left', 'right'];
+  }
+
+  @Query()
+  prefixedId(): `user_${string}` {
+    return 'user_123';
+  }
+}
+
+describe('output type conversion policy (PR 1)', () => {
+  it('converts Byethrow Result, ResultAsync, ResultMaybeAsync, inline error unions, and 1-value string literal enums', async () => {
+    const warnings: string[] = [];
+    const runtime = await generateGraphqlRuntimeForResolvers([ByethrowAccountResolver], {
+      tsconfig,
+      onWarning: (w) => warnings.push(w),
+    });
+
+    expect(warnings).toEqual([]);
+    expect(() => buildSchema(runtime.schemaSdl)).not.toThrow();
+
+    // Named args produce ResultAccountNotFound; unnamed args fall back to deterministic GraphQL path names
+    expect(runtime.schemaSdl).toContain('asyncAccount: ResultAccountNotFound!');
+    expect(runtime.schemaSdl).toContain('maybeAsync: ResultAccountNotFound!');
+    expect(runtime.schemaSdl).toContain('nullableResult: ResultAccountNotFound');
+    expect(runtime.schemaSdl).toContain(
+      'union ResultAccountNotFound = FailureNotFound | SuccessAccount',
+    );
+    expect(runtime.schemaSdl).toContain(
+      'union MutationUpdateAccount = MutationUpdateAccountFailure | SuccessAccount',
+    );
+    expect(runtime.schemaSdl).toContain(
+      'union MutationUpdateAccountFailureError = Forbidden | NotFound',
+    );
+    // Single string literals become 1-value GraphQL enums so client types stay narrow
+    expect(runtime.schemaSdl).toContain('enum SuccessAccountType {\n  SUCCESS\n}');
+    expect(runtime.schemaSdl).toContain('enum FailureNotFoundType {\n  FAILURE\n}');
+    expect(runtime.schemaSdl).toContain('id: ID!');
+
+    const prebuilt = parseGraphqlPrebuiltEntry({ runtime, resolversHash: 'hash' });
+    expect(prebuilt).toBeDefined();
+    if (!prebuilt) throw new Error('Expected prebuilt entry');
+
+    const response = await executeGraphqlRequest({
+      runtime: prebuilt.runtime,
+      resolvers: [ByethrowAccountResolver],
+      resolveResolver: (Cls) => new Cls(),
+      request: {
+        query: `
+          mutation {
+            updateAccount {
+              __typename
+              ... on MutationUpdateAccountFailure {
+                type
+                error {
+                  __typename
+                  ... on Forbidden { kind reason }
+                }
+              }
+            }
+          }
+        `,
+      },
+    });
+    expect(response).toEqual({
+      data: {
+        updateAccount: {
+          __typename: 'MutationUpdateAccountFailure',
+          type: 'FAILURE',
+          error: {
+            __typename: 'Forbidden',
+            kind: 'FORBIDDEN',
+            reason: 'insufficient_role',
+          },
+        },
+      },
+    });
+
+    const queryRes = await executeGraphqlRequest({
+      runtime,
+      resolvers: [ByethrowAccountResolver],
+      resolveResolver: (Cls) => new Cls(),
+      request: {
+        query: `{
+          account { ... on QueryAccountSuccess { type value { id email } } }
+          maybeAsync { ... on FailureNotFound { type error { kind accountId } } }
+          extraRuntimeField { ... on SuccessAccount { type value { id } } }
+          nullableResult { __typename }
+        }`,
+      },
+    });
+    expect(queryRes).toEqual({
+      data: {
+        account: { type: 'SUCCESS', value: { id: 'acc-1', email: 'ada@example.com' } },
+        maybeAsync: { type: 'FAILURE', error: { kind: 'NOT_FOUND', accountId: 'missing' } },
+        extraRuntimeField: { type: 'SUCCESS', value: { id: 'acc-3' } },
+        nullableResult: null,
+      },
+    });
+  });
+
+  it('auto-names Pick/Omit, inline unions, generic instantiations, recursive types, and nested enum lists', async () => {
+    const warnings: string[] = [];
+    const runtime = await generateGraphqlRuntimeForResolvers(
+      [AutoNamedAndRecursiveResolver, UnionFieldExtensionResolver],
+      { tsconfig, onWarning: (w) => warnings.push(w) },
+    );
+
+    expect(warnings).toEqual([]);
+    expect(() => buildSchema(runtime.schemaSdl)).not.toThrow();
+    expect(runtime.schemaSdl).toContain('accountPreview: QueryAccountPreview!');
+    expect(runtime.schemaSdl).toContain('accountPage: PageAccount!');
+    expect(runtime.schemaSdl).toContain(
+      'type Category {\n  name: String!\n  children: [Category!]!\n}',
+    );
+    expect(runtime.schemaSdl).toContain(
+      'union MutationPingConst = MutationPingConstOkFalse | MutationPingConstOkTrue',
+    );
+    expect(runtime.schemaSdl).toContain(
+      'union QueryInlineStructuralUnion = QueryInlineStructuralUnionBark | QueryInlineStructuralUnionMeow',
+    );
+    expect(runtime.schemaSdl).toContain('union QueryPet = Cat | Dog');
+
+    const res = await executeGraphqlRequest({
+      runtime,
+      resolvers: [AutoNamedAndRecursiveResolver, UnionFieldExtensionResolver],
+      resolveResolver: (Cls) => new Cls(),
+      request: {
+        query: `{
+          categories { name children { name } }
+          nestedEnumMatrix
+          pet { ... on Cat { id meow summary } }
+        }`,
+      },
+    });
+    expect(res).toEqual({
+      data: {
+        categories: { name: 'root', children: [{ name: 'child' }] },
+        nestedEnumMatrix: [['DRAFT', 'PUBLISHED']],
+        pet: { id: 'c1', meow: 'nyan', summary: 'cat:c1:nyan' },
+      },
+    });
+  });
+
+  it('emits warnings and succeeds when TS types widen in GraphQL SDL (boolean literals, numeric literals, tuples, template literals)', async () => {
+    const warnings: string[] = [];
+    const runtime = await generateGraphqlRuntimeForResolvers([WideningWarningResolver], {
+      tsconfig,
+      onWarning: (w) => warnings.push(w),
+    });
+
+    expect(() => buildSchema(runtime.schemaSdl)).not.toThrow();
+    expect(warnings.some((w) => w.includes('boolean literal') && w.includes('Boolean'))).toBe(true);
+    expect(warnings.some((w) => w.includes('numeric literal') && w.includes('Float'))).toBe(true);
+    expect(warnings.some((w) => w.includes('tuple') && w.includes('[String!]'))).toBe(true);
+    expect(warnings.some((w) => w.includes('string subtype') && w.includes('String'))).toBe(true);
+
+    const res = await executeGraphqlRequest({
+      runtime,
+      resolvers: [WideningWarningResolver],
+      resolveResolver: (Cls) => new Cls(),
+      request: {
+        query: `mutation {
+          pingBool {
+            __typename
+            ... on MutationPingBoolOkTrue { ok latencyMs }
+            ... on MutationPingBoolOkFalse { ok reason }
+          }
+        }`,
+      },
+    });
+    expect(res).toEqual({
+      data: {
+        pingBool: {
+          __typename: 'MutationPingBoolOkFalse',
+          ok: false,
+          reason: 'timeout',
+        },
+      },
+    });
+  });
+
+  it('rejects types that cannot be represented in GraphQL SDL', async () => {
+    @Resolver()
+    class VoidResultResolver {
+      @Mutation()
+      clear(): Result.Result<void, NotFound> {
+        return Result.succeed();
+      }
+    }
+
+    @Resolver()
+    class EmptyObjectResolver {
+      @Query()
+      empty(): Record<string, never> {
+        return {};
+      }
+    }
+
+    @Resolver()
+    class MixedUnionResolver {
+      @Query()
+      mixed(): Account | string {
+        return 'raw';
+      }
+    }
+
+    @Resolver()
+    class MethodClassResolver {
+      @Query()
+      withMethod(): { readonly id: string; format(): string } {
+        return { id: '1', format: () => '1' };
+      }
+    }
+
+    @Resolver()
+    class AmbiguousUnionResolver {
+      @Query()
+      ambiguous(): { readonly id: string } | { readonly id: string; readonly bio: string } {
+        return { id: '1', bio: 'hi' };
+      }
+    }
+
+    @Resolver()
+    class HeterogeneousTupleResolver {
+      @Query()
+      tuple(): readonly [string, number] {
+        return ['a', 1];
+      }
+    }
+
+    const DuplicateNamePair = (() => {
+      const first = (() => {
+        type Twin = { readonly id: string };
+        @Resolver()
+        class FirstResolver {
+          @Query()
+          first(): Twin {
+            return { id: '1' };
+          }
+        }
+        return FirstResolver;
+      })();
+      const second = (() => {
+        type Twin = { readonly count: number };
+        @Resolver()
+        class SecondResolver {
+          @Query()
+          second(): Twin {
+            return { count: 2 };
+          }
+        }
+        return SecondResolver;
+      })();
+      return [first, second] as const;
+    })();
+
+    await expect(generateSdlForResolvers([VoidResultResolver], { tsconfig })).rejects.toThrow(
+      /void/i,
+    );
+    await expect(generateSdlForResolvers([EmptyObjectResolver], { tsconfig })).rejects.toThrow(
+      /dictionary|index-signature|no GraphQL fields/i,
+    );
+    await expect(generateSdlForResolvers([MixedUnionResolver], { tsconfig })).rejects.toThrow(
+      /union/i,
+    );
+    await expect(generateSdlForResolvers([MethodClassResolver], { tsconfig })).rejects.toThrow(
+      /method|function/i,
+    );
+    await expect(generateSdlForResolvers([AmbiguousUnionResolver], { tsconfig })).rejects.toThrow(
+      /cannot distinguish/i,
+    );
+    await expect(
+      generateSdlForResolvers([HeterogeneousTupleResolver], { tsconfig }),
+    ).rejects.toThrow(/union|cannot be represented/i);
+    await expect(generateSdlForResolvers(DuplicateNamePair, { tsconfig })).rejects.toThrow(
+      /type name conflict: Twin/i,
+    );
+  });
+});

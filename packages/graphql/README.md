@@ -121,7 +121,7 @@ Runtime integration APIs used by adapters and framework internals remain on
 Generation, TypeScript inspection, GraphQL metadata getters, and type
 conversion helpers are available from `@zeltjs/graphql/codegen`.
 
-## Direct query data
+## Direct query data and output type conversion
 
 Use `@QueryData()` for a query that returns values directly, without model IDs
 or field providers:
@@ -138,12 +138,101 @@ class StatusResolver {
 }
 ```
 
-Code-first generates the output type from the return type. Supported scalar,
-object, array, nullable, and Promise return types follow the existing output
-rules. `args(schema)` and an explicit field name (`@QueryData('health')`)
-work as with `@Query()`. A returned `id` is ordinary data and does not trigger
-model resolution. `@QueryData()` and model operations may share a resolver
-class. In schema-first mode it binds a root Query field in the supplied SDL.
+Code-first converts resolver return types directly from the TypeScript `ts.Type`
+graph. `args(schema)` and an explicit field name (`@QueryData('health')`) work
+as with `@Query()`. A returned `id` is ordinary data and does not trigger model
+resolution. `@QueryData()` and model operations may share a resolver class. In
+schema-first mode it binds a root Query field in the supplied SDL.
+
+### 3-Principle TypeScript to GraphQL SDL conversion policy
+
+Code-first output type conversion follows three explicit principles:
+
+1. **Error when unrepresentable in SDL**:
+   - `void` (including `Result.Success<void>` where `value: void` has no GraphQL field type),
+     empty objects `{}` (0 GraphQL fields), bare `null` or `undefined`,
+     `any`, `unknown`, `never`, `bigint`, `symbol`, and unresolved generic type parameters.
+   - Functions or methods on object types (including class instances with methods,
+     `Date`/`Map` without a custom `gqlScalar`, and nested `Promise` fields).
+   - Index-signature dictionaries (`Record<string, T>`), empty or heterogeneous tuples
+     (`[]`, `[string, number]`), mixed primitive/object unions (`string | number`, `Account | string`),
+     runtime-indistinguishable object unions, and name collisions between distinct
+     TypeScript declarations (`GraphQL type name conflict`).
+2. **Build warning + OK when representable with client type widening**:
+   - Single boolean literals (`true` / `false`) widen to `Boolean` with a build warning
+     (runtime union discriminants such as `ok: true | false` still resolve accurately via `unionLiterals`).
+   - Numeric literals, numeric literal unions, and numeric enums (`200`, `200 | 404`) widen to `Float` with a warning.
+   - Homogeneous tuples (`readonly [string, string]`) widen to `[String!]!` with a warning.
+   - String subtypes such as template literals (`` `user_${string}` ``) or string literals that
+     cannot form distinct GraphQL enum identifiers (`""`, `'a-b' | 'a_b'`) widen to `String` with a warning.
+   - Warnings are reported via `ctx.warn` during `zelt build` / `zelt dev` (or `onWarning` in codegen APIs).
+3. **Exact mapping + deterministic GraphQL-path auto-naming (invariant to line numbers and file paths)**:
+   - Single string literals with identifier characters (`'Success'`, `'true'`), multi-string
+     literal unions (`'draft' | 'published'`), and TypeScript string `enum`s emit GraphQL `enum`
+     types with alphabetically sorted values and automatic runtime mapping (including nested lists
+     such as `[['draft']]` -> `[['DRAFT']]`).
+   - Declared named types keep their declared name (`Account`). Generic instantiations append
+     named type arguments (`Page<Account>` -> `PageAccount`,
+     `Result.Result<Account, NotFound>` -> `ResultAccountNotFound` = `FailureNotFound | SuccessAccount`).
+   - Unnamed/inline types (`Pick<Account, 'id' | 'email'>`, `Omit<Account, 'passwordHash'>`,
+     inline objects, inline unions, or generic instantiations with an unnamed type argument such as
+     `Result.Result<Account, NotFound | Forbidden>`) are auto-named deterministically from their
+     GraphQL schema path (`QueryAccountPreview`, `MutationUpdateAccount`,
+     `MutationUpdateAccountFailure`, `MutationUpdateAccountFailureError`). Moving declarations
+     across lines or files never changes generated SDL names.
+
+### Returning `@praha/byethrow` `Result` and object unions
+
+Resolvers can return `@praha/byethrow` `Result.Result<T, E>`, `Result.ResultAsync<T, E>`,
+`Result.ResultMaybeAsync<T, E>`, discriminated object unions, structural object unions,
+generic types (`Page<T>`), recursive types, and `Pick`/`Omit` projections directly:
+
+```ts
+import { Result } from '@praha/byethrow';
+import type { ID } from '@zeltjs/graphql';
+import { Mutation, Query, QueryData, Resolver } from '@zeltjs/graphql';
+
+type Account = {
+  readonly id: ID;
+  readonly email: string;
+  readonly passwordHash: string;
+};
+
+type NotFound = { readonly kind: 'NOT_FOUND'; readonly accountId: string };
+type Forbidden = { readonly kind: 'FORBIDDEN'; readonly reason: string };
+type Page<T> = { readonly items: readonly T[]; readonly nextCursor: string | null };
+
+@Resolver()
+class AccountResolver {
+  @QueryData()
+  accountPreview(): Pick<Account, 'id' | 'email'> {
+    return { id: 'acc-1', email: 'ada@example.com' };
+  }
+
+  @Query()
+  asyncAccount(): Result.ResultAsync<Account, NotFound> {
+    return Promise.resolve(
+      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
+    );
+  }
+
+  @Query()
+  accountPage(): Page<Account> {
+    return { items: [], nextCursor: null };
+  }
+
+  @Mutation()
+  updateAccount(): Result.Result<Account, NotFound | Forbidden> {
+    return Result.fail({ kind: 'FORBIDDEN', reason: 'insufficient_role' });
+  }
+}
+```
+
+Single string literal discriminants such as `Result`'s `type: 'Success' | 'Failure'` and
+`kind: 'NOT_FOUND'` are emitted as 1-value GraphQL enums (`enum SuccessAccountType { SUCCESS }`,
+`enum FailureNotFoundType { FAILURE }`), so GraphQL clients using `gql.tada` or `graphql-codegen`
+against the generated `.zelt/graphql/<key>.runtime.graphql` schema keep narrow discriminated
+union types instead of widening to `string`.
 
 ## Model IDs and field providers
 
@@ -483,9 +572,12 @@ to embed type fingerprints.
 
 ### Code-first
 
-- Output type support is intentionally narrow.
+- Output types are converted directly from TypeScript `ts.Type` under the 3-principle
+  conversion policy above (unrepresentable types error, widening types warn, and
+  unnamed types auto-name from the GraphQL schema path).
 - Complex GraphQL interfaces are limited.
-- Code-first supports custom scalar codecs and named unions experimentally.
+- Code-first supports custom scalar codecs and discriminated/structural object unions
+  (including `@praha/byethrow` `Result`).
 - Field names default to method names. Explicit names are supported through
   decorators where available.
 - Field args use Standard Schema runtime validation and require a schema adapter

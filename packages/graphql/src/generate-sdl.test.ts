@@ -233,7 +233,7 @@ describe('generateSdlForResolvers', () => {
   search: [SearchResult!]!
 }`);
     expect(runtime.schemaSdl).toContain(
-      'union SearchResult = ProductSearchResult | CategorySearchResult',
+      'union SearchResult = CategorySearchResult | ProductSearchResult',
     );
     expect(runtime.schemaSdl).toContain(`type ProductSearchResult {
   productId: String!
