@@ -4,7 +4,7 @@ sidebar_label: GraphQL
 
 # GraphQL
 
-Zelt's `@zeltjs/graphql` is a GraphQL framework supporting both **Code-first** (generating schemas from TypeScript types) and **Schema-first** (generating type-safe helpers from GraphQL SDL).
+Zelt's `@zeltjs/graphql` is a GraphQL framework supporting both **Code-first** (generating schemas directly from TypeScript types) and **Schema-first** (generating type-safe helpers from GraphQL SDL).
 
 The examples use a project with these packages installed:
 
@@ -18,33 +18,14 @@ pnpm add -D @zeltjs/cli typescript tsdown @rollup/plugin-swc @swc/core
 Declare an endpoint using `graphql()`:
 
 ```ts
-// @filename: models.ts
-import type { ID } from '@zeltjs/graphql';
-
-export type User = {
-  readonly id: ID;
-  readonly name: string;
-};
-
-// @filename: user.resolver.ts
-import { args, Query, ResolveField, Resolver } from '@zeltjs/graphql';
-import * as v from 'valibot';
-import type { User } from './models';
-
-export const GetUserInput = v.object({ id: v.string() });
+// @filename: status.resolver.ts
+import { Query, Resolver } from '@zeltjs/graphql';
 
 @Resolver()
-export class UserResolver {
-  // 1. Query returns only the target ID
+export class StatusResolver {
   @Query()
-  user(input = args(GetUserInput)): Pick<User, 'id'> {
-    return { id: input.id };
-  }
-
-  // 2. Receives parent ID and resolves the field value individually
-  @ResolveField()
-  name(parent: Pick<User, 'id'>): User['name'] {
-    return `User ${parent.id}`;
+  health(): { readonly status: boolean } {
+    return { status: true };
   }
 }
 
@@ -52,14 +33,14 @@ export class UserResolver {
 // ---cut---
 import { createApp, http } from '@zeltjs/core';
 import { graphql } from '@zeltjs/graphql';
-import { UserResolver } from './user.resolver';
+import { StatusResolver } from './status.resolver';
 
 export const app = createApp([
   http({
     children: [
       graphql({
         path: '/graphql',
-        resolvers: [UserResolver],
+        resolvers: [StatusResolver],
       }),
     ],
   }),
@@ -68,11 +49,140 @@ export const app = createApp([
 
 ---
 
-## Code-first {#code-first}
+## Code-first Base Layer {#code-first}
 
-In Zelt's Code-first, **`@Query` must only return target IDs (`Pick<Model, 'id'>`)**. From this foundation, target selection and field resolution progress step by step.
+Code-first `@Query()`, `@Mutation()`, and `@ResolveField()` convert TypeScript return types directly from `ts.Type` into `.zelt/graphql/<key>.runtime.graphql` SDL and a prebuilt runtime manifest.
 
-The model type declares public fields and private properties used during resolution. The GraphQL type consists of the TypeScript model properties excluding keys starting with `$`. `@ResolveField` and `@Relation` define how declared model fields are resolved.
+Plain objects, arrays, nullable values, Promises, enums, custom `gqlScalar` codecs, discriminated and structural unions, `@praha/byethrow` `Result` / `ResultAsync`, generic wrappers, recursive types, and `Pick` / `Omit` projections all convert directly — no separate decorator or schema boilerplate is needed.
+
+The generated `.zelt/graphql/<key>.runtime.graphql` file feeds directly into client tools such as `gql.tada` and `graphql-codegen`.
+
+### Returning `Result` Unions, Generics, Recursion, and `Pick`/`Omit` {#result-and-unions}
+
+Resolvers can return `@praha/byethrow` `Result.Result<T, E>` / `Result.ResultAsync<T, E>`, object unions, generics, recursive types, and multi-key `Pick` / `Omit` projections directly from `@Query()` and `@Mutation()`:
+
+```ts
+// @filename: account.resolver.ts
+import { Result } from '@praha/byethrow';
+import type { ID } from '@zeltjs/graphql';
+import { Mutation, Query, Resolver } from '@zeltjs/graphql';
+
+type Account = {
+  readonly id: ID;
+  readonly email: string;
+  readonly passwordHash: string;
+};
+
+type NotFound = {
+  readonly kind: 'NOT_FOUND';
+  readonly accountId: string;
+};
+
+type Forbidden = {
+  readonly kind: 'FORBIDDEN';
+  readonly reason: string;
+};
+
+type Page<T> = {
+  readonly items: readonly T[];
+  readonly nextCursor: string | null;
+};
+
+type Category = {
+  readonly name: string;
+  readonly children: readonly Category[];
+};
+
+@Resolver()
+export class AccountResolver {
+  @Query()
+  accountPreview(): Pick<Account, 'id' | 'email'> {
+    return { id: 'acc-1', email: 'ada@example.com' };
+  }
+
+  @Query()
+  asyncAccount(): Result.ResultAsync<Account, NotFound> {
+    return Promise.resolve(
+      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
+    );
+  }
+
+  @Query()
+  accountPage(): Page<Account> {
+    return { items: [], nextCursor: null };
+  }
+
+  @Query()
+  categories(): Category {
+    return { name: 'root', children: [] };
+  }
+
+  @Mutation()
+  updateAccount(): Result.Result<Account, NotFound | Forbidden> {
+    return Result.fail({ kind: 'FORBIDDEN', reason: 'insufficient_role' });
+  }
+}
+```
+
+Key generated SDL behaviors:
+
+```graphql
+union ResultAccountNotFound = FailureNotFound | SuccessAccount
+
+union MutationUpdateAccount = MutationUpdateAccountFailure | SuccessAccount
+
+union MutationUpdateAccountFailureError = Forbidden | NotFound
+
+enum SuccessAccountType {
+  SUCCESS
+}
+
+enum FailureNotFoundType {
+  FAILURE
+}
+```
+
+Because single string literals (`'Success'`, `'Failure'`, `'NOT_FOUND'`, `'FORBIDDEN'`) become 1-value GraphQL enums, client type generators such as `gql.tada` and `graphql-codegen` reading `.zelt/graphql/<key>.runtime.graphql` preserve narrow discriminated union types end to end.
+
+### Output Type Conversion Policy {#output-type-policy}
+
+Code-first resolvers convert TypeScript return types directly from `ts.Type` to GraphQL SDL according to three principles:
+
+#### 1. Error when unrepresentable in GraphQL SDL
+
+Types that have no valid GraphQL output representation fail at build time instead of silently degrading:
+
+- `void` (including `Result.Success<void>` where `value: void` has no GraphQL field type), empty objects `{}` (0 GraphQL fields), and bare `null` or `undefined`.
+- `any`, `unknown`, `never`, `bigint`, `symbol`, and unresolved generic type parameters.
+- Functions, methods, and non-public (`private` / `protected` / `#private`) properties on objects (such as class instances with methods, `Date` or `Map` without a custom `gqlScalar`, and nested `Promise` properties).
+- Index-signature dictionaries (`Record<string, T>`), empty or heterogeneous tuples (`[]`, `[string, number]`), mixed unions (`string | number`, `Account | string`), runtime-indistinguishable object unions, and name collisions between distinct TypeScript declarations (`GraphQL type name conflict`).
+
+#### 2. Build warning + OK when client types widen
+
+Types that can be represented in GraphQL SDL only by widening their TypeScript type succeed while emitting a build warning (via `ctx.warn` during `zelt build` / `zelt dev`, or `onWarning` in codegen APIs):
+
+- Single boolean literals (`true`, `false`) widen to `Boolean` (union discriminants such as `ok: true | false` still resolve accurately at runtime via `unionLiterals`).
+- Numeric literals, numeric literal unions, and numeric enums (`200`, `200 | 404`) widen to `Float`.
+- Homogeneous tuples (`readonly [string, string]`) widen to GraphQL lists (`[String!]!`).
+- String subtypes such as template literals (`` `user_${string}` ``) or string literals that cannot form distinct GraphQL enum identifiers (`""`, `'a-b' | 'a_b'`) widen to `String`.
+
+#### 3. Exact mapping + deterministic GraphQL-path auto-naming
+
+SDL names never depend on line numbers or file paths — moving declarations across lines or files keeps the generated schema stable:
+
+- **String literals & enums**: Single string literals with identifier characters (`'Success'`, `'true'`), multi-string literal unions (`'draft' | 'published'`), and TypeScript string `enum`s emit GraphQL `enum` types with alphabetically sorted values and automatic runtime mapping (including nested lists such as `[['draft']]` → `[['DRAFT']]`).
+- **Named & generic types**: Declared types keep their declared name (`Account`). Generic instantiations append named type arguments (`Page<Account>` → `PageAccount`, `Result.Result<Account, NotFound>` → `ResultAccountNotFound`).
+- **Inline & projected types**: Unnamed types (`Pick<Account, 'id' | 'email'>`, `Omit<Account, 'passwordHash'>`, inline objects, inline unions, or generic instantiations with an unnamed type argument like `Result.Result<Account, NotFound | Forbidden>`) are auto-named from their GraphQL schema path (`QueryAccountPreview`, `MutationUpdateAccount`, `MutationUpdateAccountFailure`, `MutationUpdateAccountFailureError`).
+
+---
+
+## Model Layer: On-Demand ID Resolution & Batching {#model-layer}
+
+On top of the Code-first base layer, Zelt provides an on-demand **Model layer** for entity hydration, relation traversal, and operation-local DataLoader batching.
+
+Models are **not** a separate mode that locks down a resolver class. Whenever any `@Query()`, `@Mutation()`, or `@ResolveField()` return type contains a single-key **`Pick<Model, 'id'>`** — whether directly, inside a pagination wrapper (`{ items: readonly Pick<User, 'id'>[]; pageInfo }`), or inside `Result.Result<Pick<User, 'id'>, NotFound>` — Zelt resolves `Model` fields on demand using `@ResolveMultiField`, `@ResolveField`, and `@Relation`. Multi-key picks such as `Pick<Account, 'id' | 'email'>` remain ordinary value objects.
+
+The model type declares public fields (supporting the full Code-first output type engine: scalars, enums, custom scalars, value objects, and unions/`Result`) and `$`-prefixed private properties used only during server-side resolution.
 
 ![How Zelt calls only the resolvers a request needs](/img/docs/graphql-resolution.en.svg)
 
@@ -149,7 +259,7 @@ type User {
 
 Use `@ResolveMultiField` to resolve several properties together. Its return type `Pick<User, ...>` declares which properties it supplies; `name` is resolved separately by `@ResolveField`.
 
-**`@ResolveMultiField`** solves this by hydrating model source data for batched IDs in a single operation.
+**`@ResolveMultiField`** hydrates model source data for batched IDs in a single operation.
 
 #### 1. Expanding the Model and Private Properties (`$`)
 
@@ -633,6 +743,86 @@ Relations return target model IDs. A batch `@ResolveMultiField` can supply prope
 
 ---
 
+### Composing Models with Pagination, `Result`, and `@Mutation` {#model-composition}
+
+Because the Model layer sits directly on top of the Code-first output engine, `Pick<User, 'id'>` composes naturally inside pagination objects, `@praha/byethrow` `Result` unions, and `@Mutation()` methods in the **same** resolver class — and Model fields themselves can be enums, custom scalars, value objects, or `Result` unions:
+
+```ts
+// @filename: models.ts
+import type { ID } from '@zeltjs/graphql';
+
+export type User = {
+  readonly id: ID;
+  readonly name: string;
+  readonly role: 'admin' | 'member';
+};
+
+export type NotFound = {
+  readonly kind: 'NOT_FOUND';
+  readonly userId: string;
+};
+
+// @filename: user.resolver.ts
+// ---cut---
+import { Result } from '@praha/byethrow';
+import { args, Mutation, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import * as v from 'valibot';
+import type { NotFound, User } from './models';
+
+export const FindUserInput = v.object({ id: v.string() });
+
+const USERS = new Map<string, Pick<User, 'name' | 'role'>>([
+  ['u1', { name: 'Ada', role: 'admin' }],
+  ['u2', { name: 'Grace', role: 'member' }],
+]);
+
+@Resolver()
+export class ComposedUserResolver {
+  // Paginated query: items batch-hydrate through @ResolveMultiField
+  @Query()
+  users(): {
+    readonly items: readonly Pick<User, 'id'>[];
+    readonly pageInfo: { readonly hasNextPage: boolean; readonly nextCursor: string | null };
+  } {
+    return {
+      items: [{ id: 'u1' }, { id: 'u2' }],
+      pageInfo: { hasNextPage: false, nextCursor: null },
+    };
+  }
+
+  // Result union carrying a Model reference
+  @Query()
+  findUser(input = args(FindUserInput)): Result.Result<Pick<User, 'id'>, NotFound> {
+    if (!USERS.has(input.id)) {
+      return Result.fail({ kind: 'NOT_FOUND', userId: input.id });
+    }
+    return Result.succeed({ id: input.id });
+  }
+
+  // @Mutation in the same resolver class, returning a hydrated Model inside Result
+  @Mutation()
+  promoteUser(input = args(FindUserInput)): Result.Result<Pick<User, 'id'>, NotFound> {
+    const existing = USERS.get(input.id);
+    if (!existing) return Result.fail({ kind: 'NOT_FOUND', userId: input.id });
+    USERS.set(input.id, { ...existing, role: 'admin' });
+    return Result.succeed({ id: input.id });
+  }
+
+  @ResolveMultiField()
+  values(
+    refs: readonly Pick<User, 'id'>[],
+  ): ReadonlyMap<User['id'], Pick<User, 'name' | 'role'>> {
+    return new Map(refs.map(({ id }) => {
+      const user = USERS.get(id);
+      if (!user) throw new Error(`User ${id} not found`);
+      return [id, user] as const;
+    }));
+  }
+}
+```
+
+---
+
 ## Invocation Modes: Single and Batch {#invocation-modes}
 
 `ResolveMultiField`, `Relation`, and `ResolveField` share a consistent calling convention. **Whether the parent parameter is an array** determines single vs. batch execution:
@@ -683,7 +873,7 @@ export class UserResolver {
     return input.ids.map(id => ({ id }));
   }
 
-  // Receives an array of IDs and supplies source data in a single batch
+  // Receives a single ID and supplies source data
 // ---cut---
 @ResolveMultiField()
 values(
@@ -713,10 +903,10 @@ Single-item mode deduplicates identical IDs within an operation, but distinct ID
 ## Runtime Rules, Caching, and Contracts {#runtime-contract}
 
 - **Model declarations and resolution**: Declare public fields in the model type. Each property is supplied by `@ResolveMultiField` or resolved by a corresponding `@ResolveField` or `@Relation`. Undeclared fields, missing or duplicate resolutions, and mismatched declared and returned types are build errors. `@ResolveMultiField` is unnecessary when fields can be resolved using only the ID.
-- **ID Objects**: Query and Relation methods return objects containing IDs (`Pick<Model, 'id'>`), e.g. `{ id: input.id }`.
+- **ID Objects**: Single-key `Pick<Model, 'id'>` references (e.g. `{ id: input.id }`) hydrate on demand anywhere they appear in `@Query`, `@Mutation`, `@Relation`, or nested output objects/unions. Multi-key `Pick<Model, 'id' | 'name'>` remains an ordinary value object.
 - **On-demand execution**: Zelt calls only the resolvers of the fields a client requests. The properties a resolver declares with `Pick<Model, ...>` are resolved first by the `@ResolveMultiField` or `@ResolveField` that resolves them. A resolver that is neither requested nor depended on is not called. A dependency cycle is a build error.
 - **Deduplication**: Batch methods receive deduplicated arrays of IDs.
-- **IDs and existence**: An ID returned by a Query or Relation means the model exists. `@ResolveMultiField` cannot return `null` for an ID; when no data exists for an ID, throw. Only the Query or Relation that selects IDs decides `null`, through its own return type.
+- **IDs and existence**: An ID returned by a Query, Mutation, or Relation means the model exists. `@ResolveMultiField` cannot return `null` for an ID; when no data exists for an ID, throw. Only the operation selecting IDs decides `null` or a `Result` failure, through its own return type.
 - **Map Integrity**: Return `ReadonlyMap` must include every input ID as a key. Each value must follow the declared result type. Return an empty array when a non-null list relation has no targets.
 - **Cache Scope**: Hydrated model data is **scoped strictly to a single GraphQL operation**.
 - **Error Handling**: Failures propagate as GraphQL errors according to schema nullability.
@@ -948,7 +1138,7 @@ export default defineConfig({
 });
 ```
 
-Running `zelt build` or `zelt dev` automatically analyzes schemas and emits precompiled artifacts to `.zelt/prebuilt.ts`.
+Running `zelt build` or `zelt dev` automatically analyzes schemas and emits precompiled artifacts to `.zelt/prebuilt.ts` alongside `.zelt/graphql/<key>.runtime.graphql`.
 
 In your platform entry file (`node.ts`, etc.), pass the generated `zeltPrebuilt` into the adapter:
 
@@ -1017,7 +1207,7 @@ const nodeApp = await onNode(app, { prebuilt: zeltPrebuilt });
 
 GraphQL requires a prebuilt module generated at build time. If prebuilt artifacts or endpoint entries are missing, startup throws immediately to fail fast.
 
-- **Build Time (`zelt build` / `zelt dev`)**: TypeScript analysis engine inspects model types, providers, field dependencies, and relations to generate the manifest and SDL.
+- **Build Time (`zelt build` / `zelt dev`)**: TypeScript analysis engine inspects output types, model declarations, providers, field dependencies, and relations to generate the manifest and SDL.
 - **Runtime Startup**: Validates prebuilt entries, endpoint paths, resolver names, decorator types, and exposed field names. Type and relation nullability/list checks compare the prebuilt manifest with the SDL; startup does not re-analyze the resolver TypeScript types. Regenerate prebuilt output after type changes and deploy it with the application.
 
 ---
@@ -1029,141 +1219,3 @@ HTTP transport conforms to `graphql-http` and execution is powered by `graphql-j
 - **Methods**: `GET` accepts queries; `POST` accepts queries and mutations.
 - **Headers**: Supports `Content-Type: application/json` and `Accept: application/graphql-response+json`.
 - **Status Codes**: When using `application/graphql-response+json`, syntax errors, validation errors, and variable errors return HTTP 400; execution results return HTTP 200.
-
-## Queries without model resolution
-
-`@QueryData()` publishes the returned value directly. No `id` or model definition is required.
-
-```ts
-import { QueryData, Resolver } from '@zeltjs/graphql';
-
-@Resolver()
-export class StatusResolver {
-  @QueryData()
-  health() {
-    return { status: true };
-  }
-}
-```
-
-The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@QueryData('fieldName')` for an explicit field name. An `id` property remains ordinary data. Direct data and model queries can share a resolver class.
-
----
-
-## Output Type Conversion Policy {#output-type-policy}
-
-Code-first resolvers convert TypeScript return types directly from `ts.Type` to GraphQL SDL according to three principles:
-
-### 1. Error when unrepresentable in GraphQL SDL
-
-Types that have no valid GraphQL output representation fail at build time instead of silently degrading:
-
-- `void` (including `Result.Success<void>` where `value: void` has no GraphQL field type), empty objects `{}` (0 GraphQL fields), and bare `null` or `undefined`.
-- `any`, `unknown`, `never`, `bigint`, `symbol`, and unresolved generic type parameters.
-- Functions and methods on objects (such as class instances with methods, `Date` or `Map` without a custom `gqlScalar`, and nested `Promise` properties).
-- Index-signature dictionaries (`Record<string, T>`), empty or heterogeneous tuples (`[]`, `[string, number]`), mixed unions (`string | number`, `Account | string`), runtime-indistinguishable object unions, and name collisions between distinct TypeScript declarations (`GraphQL type name conflict`).
-
-### 2. Build warning + OK when client types widen
-
-Types that can be represented in GraphQL SDL only by widening their TypeScript type succeed while emitting a build warning (via `ctx.warn` during `zelt build` / `zelt dev`, or `onWarning` in codegen APIs):
-
-- Single boolean literals (`true`, `false`) widen to `Boolean` (union discriminants such as `ok: true | false` still resolve accurately at runtime via `unionLiterals`).
-- Numeric literals, numeric literal unions, and numeric enums (`200`, `200 | 404`) widen to `Float`.
-- Homogeneous tuples (`readonly [string, string]`) widen to GraphQL lists (`[String!]!`).
-- String subtypes such as template literals (`` `user_${string}` ``) or string literals that cannot form distinct GraphQL enum identifiers (`""`, `'a-b' | 'a_b'`) widen to `String`.
-
-### 3. Exact mapping + deterministic GraphQL-path auto-naming
-
-SDL names never depend on line numbers or file paths — moving declarations across lines or files keeps the generated schema stable:
-
-- **String literals & enums**: Single string literals with identifier characters (`'Success'`, `'true'`), multi-string literal unions (`'draft' | 'published'`), and TypeScript string `enum`s emit GraphQL `enum` types with alphabetically sorted values and automatic runtime mapping (including nested lists such as `[['draft']]` → `[['DRAFT']]`).
-- **Named & generic types**: Declared types keep their declared name (`Account`). Generic instantiations append named type arguments (`Page<Account>` → `PageAccount`, `Result.Result<Account, NotFound>` → `ResultAccountNotFound`).
-- **Inline & projected types**: Unnamed types (`Pick<Account, 'id' | 'email'>`, `Omit<Account, 'passwordHash'>`, inline objects, inline unions, or generic instantiations with an unnamed type argument like `Result.Result<Account, NotFound | Forbidden>`) are auto-named from their GraphQL schema path (`QueryAccountPreview`, `MutationUpdateAccount`, `MutationUpdateAccountFailure`, `MutationUpdateAccountFailureError`).
-
----
-
-## Returning `Result` Unions, Generics, Recursion, and `Pick`/`Omit` {#result-and-unions}
-
-Resolvers can return `@praha/byethrow` `Result.Result<T, E>` / `Result.ResultAsync<T, E>`, discriminated or structural object unions, generic wrappers, recursive types, and `Pick`/`Omit` projections directly:
-
-```ts
-import { Result } from '@praha/byethrow';
-import type { ID } from '@zeltjs/graphql';
-import { Mutation, Query, QueryData, Resolver } from '@zeltjs/graphql';
-
-type Account = {
-  readonly id: ID;
-  readonly email: string;
-  readonly passwordHash: string;
-};
-
-type NotFound = {
-  readonly kind: 'NOT_FOUND';
-  readonly accountId: string;
-};
-
-type Forbidden = {
-  readonly kind: 'FORBIDDEN';
-  readonly reason: string;
-};
-
-type Page<T> = {
-  readonly items: readonly T[];
-  readonly nextCursor: string | null;
-};
-
-type Category = {
-  readonly name: string;
-  readonly children: readonly Category[];
-};
-
-@Resolver()
-export class AccountResolver {
-  @QueryData()
-  accountPreview(): Pick<Account, 'id' | 'email'> {
-    return { id: 'acc-1', email: 'ada@example.com' };
-  }
-
-  @Query()
-  asyncAccount(): Result.ResultAsync<Account, NotFound> {
-    return Promise.resolve(
-      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
-    );
-  }
-
-  @Query()
-  accountPage(): Page<Account> {
-    return { items: [], nextCursor: null };
-  }
-
-  @Query()
-  categories(): Category {
-    return { name: 'root', children: [] };
-  }
-
-  @Mutation()
-  updateAccount(): Result.Result<Account, NotFound | Forbidden> {
-    return Result.fail({ kind: 'FORBIDDEN', reason: 'insufficient_role' });
-  }
-}
-```
-
-Key generated SDL behaviors:
-
-```graphql
-union ResultAccountNotFound = FailureNotFound | SuccessAccount
-
-union MutationUpdateAccount = MutationUpdateAccountFailure | SuccessAccount
-
-union MutationUpdateAccountFailureError = Forbidden | NotFound
-
-enum SuccessAccountType {
-  SUCCESS
-}
-
-enum FailureNotFoundType {
-  FAILURE
-}
-```
-
-Because single string literals (`'Success'`, `'Failure'`, `'NOT_FOUND'`, `'FORBIDDEN'`) become 1-value GraphQL enums, client type generators such as `gql.tada` and `graphql-codegen` reading `.zelt/graphql/<key>.runtime.graphql` preserve narrow discriminated union types end to end.

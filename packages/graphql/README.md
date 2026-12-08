@@ -63,7 +63,6 @@ Application code may use these APIs directly:
 - `graphql()`
 - `Resolver`
 - `Query`
-- `QueryData`
 - `Mutation`
 - `ResolveField`
 - `ResolveMultiField`
@@ -121,28 +120,27 @@ Runtime integration APIs used by adapters and framework internals remain on
 Generation, TypeScript inspection, GraphQL metadata getters, and type
 conversion helpers are available from `@zeltjs/graphql/codegen`.
 
-## Direct query data and output type conversion
+## Code-first output type conversion
 
-Use `@QueryData()` for a query that returns values directly, without model IDs
-or field providers:
+Code-first `@Query()`, `@Mutation()`, and `@ResolveField()` convert TypeScript
+return types directly from `ts.Type` to `.zelt/graphql/<key>.runtime.graphql` SDL:
 
 ```ts
-import { QueryData, Resolver } from '@zeltjs/graphql';
+import { Query, Resolver } from '@zeltjs/graphql';
 
 @Resolver()
 class StatusResolver {
-  @QueryData()
+  @Query()
   health() {
     return { status: true };
   }
 }
 ```
 
-Code-first converts resolver return types directly from the TypeScript `ts.Type`
-graph. `args(schema)` and an explicit field name (`@QueryData('health')`) work
-as with `@Query()`. A returned `id` is ordinary data and does not trigger model
-resolution. `@QueryData()` and model operations may share a resolver class. In
-schema-first mode it binds a root Query field in the supplied SDL.
+`args(schema)` and explicit field names (`@Query('health')`) work uniformly on
+every query and mutation. Plain objects, `Pick<T, 'id' | 'email'>` (multi-key
+picks), `@praha/byethrow` `Result`, unions, generics, recursion, and Model
+references (`Pick<Model, 'id'>`) all compose freely in the same resolver class.
 
 ### 3-Principle TypeScript to GraphQL SDL conversion policy
 
@@ -190,7 +188,7 @@ generic types (`Page<T>`), recursive types, and `Pick`/`Omit` projections direct
 ```ts
 import { Result } from '@praha/byethrow';
 import type { ID } from '@zeltjs/graphql';
-import { Mutation, Query, QueryData, Resolver } from '@zeltjs/graphql';
+import { Mutation, Query, Resolver } from '@zeltjs/graphql';
 
 type Account = {
   readonly id: ID;
@@ -204,7 +202,7 @@ type Page<T> = { readonly items: readonly T[]; readonly nextCursor: string | nul
 
 @Resolver()
 class AccountResolver {
-  @QueryData()
+  @Query()
   accountPreview(): Pick<Account, 'id' | 'email'> {
     return { id: 'acc-1', email: 'ada@example.com' };
   }
@@ -234,27 +232,34 @@ Single string literal discriminants such as `Result`'s `type: 'Success' | 'Failu
 against the generated `.zelt/graphql/<key>.runtime.graphql` schema keep narrow discriminated
 union types instead of widening to `string`.
 
-## Model IDs and field providers
+## Model layer (on-demand ID resolution and batching)
 
-GraphQL scalar names follow the declared TypeScript type. After upgrading,
-`id: string` generates `String!` instead of the previously inferred `ID!`.
-To keep `ID!`, import `ID` from `@zeltjs/graphql` and declare `id: ID`.
+Model resolution builds on top of the code-first output engine rather than
+locking a resolver class into a separate mode.
+
+GraphQL scalar names follow the declared TypeScript type. `id: string` generates
+`String!`; to emit `ID!`, import `ID` from `@zeltjs/graphql` and declare `id: ID`.
 `ID<T extends string = string>` keeps the brand of a branded string (for example
 `id: ID<UserId>`). Other branded strings and numbers map to `String` and `Float`.
-Regenerate prebuilt output and check client operations and schema compatibility
-when migrating an existing endpoint.
 
-Declare public fields and private resolution properties in a named model.
+Declare public fields and `$`-prefixed private resolution properties in a named
+model type. Model public fields support the full code-first output type engine
+(scalars, enums, custom `gqlScalar` types, value objects, and unions / `Result`).
 `@ResolveField()` and `@Relation()` resolve declared fields; `@ResolveMultiField()`
-may supply several properties together. It is optional when fields need only the ID. Queries
-and `@Relation()` methods return `Pick<Model, 'id'>`; the runtime
-hydrates data for those IDs through an operation-local DataLoader. All three
-method kinds use the same contract: a single parent returns its result,
-and an array of parents returns a Map from parent ID to each result. Both
-forms may return a value or a Promise for the whole result. Batch parent
-Picks must include `id`. `@ResolveField()` may be async and may perform I/O,
-just like a relation or provider. Single-parent I/O can cause N+1; choosing
-that form is permitted and does not produce a build warning.
+may supply several properties together and is optional when fields need only the ID.
+
+Any single-key `Pick<Model, 'id'>` anywhere in a `@Query()`, `@Mutation()`, or
+direct `@ResolveField()` return type — whether returned directly, inside a
+pagination wrapper (`{ items: readonly Pick<User, 'id'>[]; pageInfo }`), inside
+`@praha/byethrow` `Result.Result<Pick<User, 'id'>, NotFound>`, or inside a union
+— triggers on-demand ID hydration and operation-local DataLoader batching.
+Multi-key picks such as `Pick<Account, 'id' | 'email'>` remain ordinary value
+objects. All three model method kinds (`@ResolveMultiField`, `@ResolveField`,
+`@Relation`) share the same contract: a single parent returns its result, and an
+array of parents returns a `ReadonlyMap` keyed by parent ID. Both forms may return
+a value or a `Promise` for the whole result. Batch parent Picks must include `id`.
+`@ResolveField()` may be async and perform I/O; single-parent I/O is permitted
+without a build warning.
 
 Properties beginning with `$` remain available to providers and dependent
 methods but are excluded from the GraphQL schema. A provider returns the
@@ -266,20 +271,12 @@ that provider: returning `Model` assigns all public fields, while returning
 `Pick<Model, keys>` assigns only those keys. A field must have exactly one
 supplier, so exclude fields resolved by `@ResolveField()` or `@Relation()` from
 the provider Pick; supplying the same field twice is a build error.
-Write `Pick<Model, keys>` directly; a `Pick` reached through another type alias
-or a custom generic is reported as a build error.
-Single providers still cache by model and ID
-within an operation, but distinct IDs invoke them individually.
+Single providers still cache by model and ID within an operation, but distinct
+IDs invoke them individually.
 
-Regenerate prebuilt output after upgrading: provider and computed-field
-metadata now record their invocation mode, and computed metadata records
-the per-parent result type. Incomplete older model metadata is rejected.
-
-The [GraphQL guide](https://zeltjs.com/docs/graphql) defines the model contract,
-nullability, batching behavior, and source examples. Legacy resolvers without
-a provider retain their direct-value behavior. Model providers are code-first
-only; dynamic column projection and computed-field dependencies are outside
-this initial scope.
+The [GraphQL guide](https://zeltjs.com/docs/graphql) covers the code-first base
+layer, output conversion policy, model layer (Levels 1–3), pagination and
+`Result` composition, and runtime contracts.
 
 ## HTTP transport and dependencies
 

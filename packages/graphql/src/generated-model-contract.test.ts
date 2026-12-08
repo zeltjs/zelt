@@ -193,8 +193,13 @@ class UnsupportedComputedResolver {
 
 @Resolver()
 class LiteralComputedResolver {
+  @Query()
+  toggle(): Pick<ToggleModel, 'id'> {
+    return { id: 't1' };
+  }
+
   @ResolveField()
-  state(_post: Pick<OpaqueModel, 'id'>): 'on' | 'off' {
+  state(_post: Pick<ToggleModel, 'id'>): 'on' | 'off' {
     return 'on';
   }
 }
@@ -208,10 +213,13 @@ class BigintComputedResolver {
 }
 
 type WrongMapKey = { readonly id: ID<PostId>; readonly broken: string };
+type ToggleModel = {
+  readonly id: ID;
+  readonly state: 'on' | 'off';
+};
 type OpaqueModel = {
   readonly id: ID;
   readonly date: Date;
-  readonly state: 'on' | 'off';
   readonly big: bigint;
 };
 
@@ -233,14 +241,24 @@ beforeEach(() => {
 it.each([
   [DuplicateColumnResolver, 'the provider already supplies it'],
   [WrongMapKeyResolver, 'Map key must match model id type'],
-  [UnsupportedComputedResolver, 'OpaqueModel.date is not a scalar field'],
-  [LiteralComputedResolver, 'OpaqueModel.state is not a scalar field'],
-  [BigintComputedResolver, 'OpaqueModel.big is not a scalar field'],
+  [UnsupportedComputedResolver, /OpaqueModel\.date.*method or function/i],
+  [BigintComputedResolver, /bigint.*OpaqueModel\.big/i],
   [MissingAugmentedResolver, 'GeneratedUser.displayName has no resolver'],
 ])('rejects invalid generated-model extensions: %s', async (resolver, message) => {
   await expect(generateGraphqlRuntimeForResolvers([resolver], { tsconfig })).rejects.toThrow(
     message,
   );
+});
+
+it('converts literal-union computed fields on models into GraphQL enums', async () => {
+  const literalRuntime = await generateGraphqlRuntimeForResolvers([LiteralComputedResolver], {
+    tsconfig,
+  });
+  expect(literalRuntime.schemaSdl).toContain(
+    'type ToggleModel {\n  id: ID!\n  state: ToggleModelState!\n}',
+  );
+  expect(literalRuntime.schemaSdl).toContain('enum ToggleModelState {\n  OFF\n  ON\n}');
+  expect(literalRuntime.enumFields?.['ToggleModel']?.['state']).toEqual({ off: 'OFF', on: 'ON' });
 });
 
 it('preserves generic ID assignability and rejects incompatible brands', () => {

@@ -1,7 +1,7 @@
 import type { GraphqlModelResultShape } from './graphql-model.types';
 import type { ModelTypeReader } from './graphql-model-checker.lib';
-import { arrayElement, typeText, withoutNullish } from './graphql-model-checker.lib';
-import { readPick } from './graphql-model-pick.lib';
+import { arrayElement, withoutNullish } from './graphql-model-checker.lib';
+import { readModelIdPick } from './graphql-model-pick.lib';
 import type { Read } from './graphql-model-read.lib';
 import { ok, rejected } from './graphql-model-read.lib';
 
@@ -37,15 +37,10 @@ export type Reference = { readonly model: Type; readonly shape: GraphqlModelResu
 
 export const readReference = (type: Type, reader: ModelTypeReader): Read<Reference> => {
   const shaped = readShape(type, reader);
-  const pick = readPick(shaped.target, reader);
-  if (pick.kind !== 'ok') return pick;
-  const { model, keys } = pick.value;
-  if (keys.length !== 1 || keys[0] !== 'id')
-    return rejected(
-      `must return Pick<Model, 'id'>, an array of it, or a nullable form; got ${typeText(type, reader)}`,
-    );
+  const model = readModelIdPick(shaped.target, reader);
+  if (model.kind !== 'ok') return model;
   if (shaped.undefinable) return rejected('references cannot be undefined; return null instead');
-  return ok({ model, shape: shaped.shape });
+  return ok({ model: model.value, shape: shaped.shape });
 };
 
 /** A reference fits a declared shape when it is never less null-safe or of another cardinality. */

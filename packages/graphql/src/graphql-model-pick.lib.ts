@@ -44,3 +44,12 @@ export const readPick = (type: Type, reader: ModelTypeReader): Read<PickRef> => 
   const keys = reader.checker.getPropertiesOfType(type).map((property) => property.name);
   return ok({ model, keys });
 };
+
+/** Reads a single-key `Pick<Model, 'id'>`, returning `absent` for multi-key or non-id Picks. */
+export const readModelIdPick = (type: Type, reader: ModelTypeReader): Read<Type> => {
+  if (!isPickInstance(type, reader)) return absent;
+  const keys = reader.checker.getPropertiesOfType(type).map((property) => property.name);
+  if (keys.length !== 1 || keys[0] !== 'id') return absent;
+  const pick = readPick(type, reader);
+  return pick.kind === 'ok' ? ok(pick.value.model) : pick;
+};

@@ -20,6 +20,7 @@ export const renderGraphqlModelValue = (value: GraphqlModelValue): string =>
     .with({ kind: 'array' }, ({ item }) => `[${renderGraphqlModelValue(item)}]!`)
     .with({ kind: 'nullable' }, ({ inner }) => nullableType(renderGraphqlModelValue(inner), true))
     .with({ kind: 'optional' }, ({ inner }) => nullableType(renderGraphqlModelValue(inner), true))
+    .with({ kind: 'output' }, ({ sdlType }) => sdlType)
     .with({ kind: 'opaque' }, () => {
       throw new Error('Opaque model data cannot be exposed in GraphQL');
     })

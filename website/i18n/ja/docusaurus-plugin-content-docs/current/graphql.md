@@ -4,7 +4,7 @@ sidebar_label: GraphQL
 
 # GraphQL
 
-Zelt の `@zeltjs/graphql` は、TypeScript の型からスキーマを生成する **Code-first**、および GraphQL SDL から型定義を生成する **Schema-first** の両方に対応した GraphQL フレームワークです。
+Zelt の `@zeltjs/graphql` は、TypeScript の型からスキーマを直接生成する **Code-first**、および GraphQL SDL から型付きヘルパーを生成する **Schema-first** の両方に対応した GraphQL フレームワークです。
 
 この例では、次のパッケージをインストールしたプロジェクトを使います。
 
@@ -18,33 +18,14 @@ pnpm add -D @zeltjs/cli typescript tsdown @rollup/plugin-swc @swc/core
 まずは `graphql()` を使ってエンドポイントを宣言します。
 
 ```ts
-// @filename: models.ts
-import type { ID } from '@zeltjs/graphql';
-
-export type User = {
-  readonly id: ID;
-  readonly name: string;
-};
-
-// @filename: user.resolver.ts
-import { args, Query, ResolveField, Resolver } from '@zeltjs/graphql';
-import * as v from 'valibot';
-import type { User } from './models';
-
-export const GetUserInput = v.object({ id: v.string() });
+// @filename: status.resolver.ts
+import { Query, Resolver } from '@zeltjs/graphql';
 
 @Resolver()
-export class UserResolver {
-  // ① Query は対象の ID のみを返す
+export class StatusResolver {
   @Query()
-  user(input = args(GetUserInput)): Pick<User, 'id'> {
-    return { id: input.id };
-  }
-
-  // ② 親の ID を受け取って、フィールドの値を個別に解決する
-  @ResolveField()
-  name(parent: Pick<User, 'id'>): User['name'] {
-    return `User ${parent.id}`;
+  health(): { readonly status: boolean } {
+    return { status: true };
   }
 }
 
@@ -52,14 +33,14 @@ export class UserResolver {
 // ---cut---
 import { createApp, http } from '@zeltjs/core';
 import { graphql } from '@zeltjs/graphql';
-import { UserResolver } from './user.resolver';
+import { StatusResolver } from './status.resolver';
 
 export const app = createApp([
   http({
     children: [
       graphql({
         path: '/graphql',
-        resolvers: [UserResolver],
+        resolvers: [StatusResolver],
       }),
     ],
   }),
@@ -68,19 +49,142 @@ export const app = createApp([
 
 ---
 
-## Code-first {#code-first}
+## Code-first ベースレイヤー {#code-first}
 
-Zelt の GraphQL では、IDの選定とフィールドの解決を明確に分けています。
-**`@Query` は対象の ID（`Pick<Model, 'id'>`）を返し、`@ResolveField` はその ID からフィールドの値を解決する** という原則に基づいています。
+Code-first の `@Query()`、`@Mutation()`、`@ResolveField()` は、TypeScript の戻り値型（`ts.Type`）を `.zelt/graphql/<key>.runtime.graphql` の SDL と prebuilt ランタイム manifest へ直接変換します。
 
-- Model 型を宣言
-- `@Query` でModelの ID / ID List を返す
-- `@ResolveField` で ID から実データを解決して返す
+通常のオブジェクト・配列・nullable・Promise・enum・カスタム `gqlScalar`・判別可能／構造的ユニオン・`@praha/byethrow` の `Result` / `ResultAsync`・ジェネリック型・再帰型・`Pick` / `Omit` がそのまま変換されます。専用のデコレータや冗長なスキーマ定義は不要です。
 
-が基本の流れとなります
+生成された `.zelt/graphql/<key>.runtime.graphql` は、`gql.tada` や `graphql-codegen` などのクライアントツールにそのまま渡せます。
+
+### `Result` ユニオン・ジェネリクス・再帰型・`Pick`/`Omit` の返却 {#result-and-unions}
+
+リゾルバの `@Query()` / `@Mutation()` から `@praha/byethrow` の `Result.Result<T, E>` / `Result.ResultAsync<T, E>`、オブジェクトユニオン、ジェネリック型、再帰型、複数キーの `Pick` / `Omit` をそのまま返せます。
+
+```ts
+// @filename: account.resolver.ts
+import { Result } from '@praha/byethrow';
+import type { ID } from '@zeltjs/graphql';
+import { Mutation, Query, Resolver } from '@zeltjs/graphql';
+
+type Account = {
+  readonly id: ID;
+  readonly email: string;
+  readonly passwordHash: string;
+};
+
+type NotFound = {
+  readonly kind: 'NOT_FOUND';
+  readonly accountId: string;
+};
+
+type Forbidden = {
+  readonly kind: 'FORBIDDEN';
+  readonly reason: string;
+};
+
+type Page<T> = {
+  readonly items: readonly T[];
+  readonly nextCursor: string | null;
+};
+
+type Category = {
+  readonly name: string;
+  readonly children: readonly Category[];
+};
+
+@Resolver()
+export class AccountResolver {
+  @Query()
+  accountPreview(): Pick<Account, 'id' | 'email'> {
+    return { id: 'acc-1', email: 'ada@example.com' };
+  }
+
+  @Query()
+  asyncAccount(): Result.ResultAsync<Account, NotFound> {
+    return Promise.resolve(
+      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
+    );
+  }
+
+  @Query()
+  accountPage(): Page<Account> {
+    return { items: [], nextCursor: null };
+  }
+
+  @Query()
+  categories(): Category {
+    return { name: 'root', children: [] };
+  }
+
+  @Mutation()
+  updateAccount(): Result.Result<Account, NotFound | Forbidden> {
+    return Result.fail({ kind: 'FORBIDDEN', reason: 'insufficient_role' });
+  }
+}
+```
+
+生成される SDL の例：
+
+```graphql
+union ResultAccountNotFound = FailureNotFound | SuccessAccount
+
+union MutationUpdateAccount = MutationUpdateAccountFailure | SuccessAccount
+
+union MutationUpdateAccountFailureError = Forbidden | NotFound
+
+enum SuccessAccountType {
+  SUCCESS
+}
+
+enum FailureNotFoundType {
+  FAILURE
+}
+```
+
+`'Success'`・`'Failure'`・`'NOT_FOUND'`・`'FORBIDDEN'` のような単一文字列リテラルは 1 値の GraphQL `enum` として出力されるため、`.zelt/graphql/<key>.runtime.graphql` を読み込む `gql.tada` や `graphql-codegen` でもクライアント側の判別可能ユニオン型が `string` に広がらず狭い型のまま保たれます。
+
+### 出力型の変換ポリシー {#output-type-policy}
+
+Code-first のリゾルバでは、TypeScript の戻り値型（`ts.Type`）を次の 3 原則に従って GraphQL SDL へ直接変換します。
+
+#### 1. SDL で表現できない型はビルドエラー
+
+GraphQL の出力型として正しく表現できない型は、暗黙に丸めずビルド時にエラーにします。
+
+- `void`（`value: void` となる `Result.Success<void>` を含む）、フィールドを持たない空オブジェクト `{}`、単独の `null` / `undefined`。
+- `any`、`unknown`、`never`、`bigint`、`symbol`、未解決のジェネリック型パラメータ。
+- メソッド・関数・非公開プロパティ（`private` / `protected` / `#private`）を持つオブジェクト（メソッド付きクラスインスタンス、カスタム `gqlScalar` 未登録の `Date` / `Map`、ネストした `Promise` プロパティなど）。
+- インデックスシグネチャ型（`Record<string, T>`）、空または異種タプル（`[]`、`[string, number]`）、プリミティブとオブジェクトの混在ユニオン（`string | number`、`Account | string`）、実行時に判別できないオブジェクトユニオン、異なる TypeScript 宣言同士の名前衝突（`GraphQL type name conflict`）。
+
+#### 2. クライアント側の型が広がる場合はビルド警告を出して許可
+
+GraphQL SDL 上で型を広げれば表現できる型は、ビルド警告（`zelt build` / `zelt dev` では `ctx.warn`、codegen API では `onWarning`）を出力した上で変換を成功させます。
+
+- 単一の boolean リテラル（`true`、`false`）は `Boolean` に広げられます（ユニオン判別子としての `ok: true | false` は実行時に `unionLiterals` で正確に判別されます）。
+- 数値リテラル・数値リテラルユニオン・数値 enum（`200`、`200 | 404`）は `Float` に広げられます。
+- 同種要素のタプル（`readonly [string, string]`）は GraphQL リスト（`[String!]!`）に広げられます。
+- テンプレートリテラル等の文字列サブタイプ（`` `user_${string}` ``）や、一意な GraphQL enum 識別子にできない文字列リテラル（`""`、`'a-b' | 'a_b'`）は `String` に広げられます。
+
+#### 3. 厳密マッピングと GraphQL パスベースの決定論的自動命名
+
+生成される SDL 名は行番号やファイルパスに一切依存しません。宣言の行移動やファイル移動を行ってもスキーマ名は変わりません。
+
+- **文字列リテラルと enum**: 識別子文字を含む単一文字列リテラル（`'Success'`、`'true'`）、複数文字列リテラルユニオン（`'draft' | 'published'`）、TypeScript の文字列 `enum` は、アルファベット順に並んだ GraphQL `enum` を生成し、実行時の値変換（`[['draft']]` → `[['DRAFT']]` のようなネスト配列を含む）を自動で行います。
+- **名前付き型・ジェネリック型**: 宣言名を持つ型はその名前を維持します（`Account`）。ジェネリック型のインスタンス化は名前付き型引数を連結します（`Page<Account>` → `PageAccount`、`Result.Result<Account, NotFound>` → `ResultAccountNotFound`）。
+- **無名型・`Pick` / `Omit`**: `Pick<Account, 'id' | 'email'>`、`Omit<Account, 'passwordHash'>`、インラインオブジェクト、インラインユニオン、あるいは無名型引数を含むジェネリック型（`Result.Result<Account, NotFound | Forbidden>` など）は、GraphQL スキーマ上のパスから決定論的に命名されます（`QueryAccountPreview`、`MutationUpdateAccount`、`MutationUpdateAccountFailure`、`MutationUpdateAccountFailureError`）。
+
+---
+
+## Model レイヤー: オンデマンド ID 解決とバッチ化 {#model-layer}
+
+Code-first ベースレイヤーの上に、Zelt はエンティティのオンデマンド解決・リレーション辿り・operation スコープの DataLoader バッチ化を行う **Model レイヤー** を提供します。
+
+Model はリゾルバクラスを縛る別モードでは**ありません**。`@Query()`、`@Mutation()`、`@ResolveField()` の戻り値型のどこかに単一キーの **`Pick<Model, 'id'>`** が現れると — 直接返す場合も、ページネーションオブジェクト（`{ items: readonly Pick<User, 'id'>[]; pageInfo }`）や `Result.Result<Pick<User, 'id'>, NotFound>` の中に含める場合も — Zelt が `@ResolveMultiField`、`@ResolveField`、`@Relation` を使って必要なフィールドだけをオンデマンド解決・バッチ化します。複数キーの `Pick<Account, 'id' | 'email'>` は通常の値オブジェクトのまま扱われます。
+
+モデル型には公開フィールド（スカラー・enum・カスタムスカラー・値オブジェクト・ユニオン／`Result` を含む Code-first の全出力型に対応）と、`$` 始まりのサーバー内部専用プロパティを宣言します。
 
 ![リクエストに応じて Zelt が必要な resolver だけを呼ぶ流れ](/img/docs/graphql-resolution.ja.svg)
-
 
 ### Level 1: 最小構成（`@Query` と `@ResolveField`）
 
@@ -155,7 +259,7 @@ type User {
 
 複数のフィールドをまとめて解決する場合は、`@ResolveMultiField` を使います。戻り値の `Pick<User, ...>` で担当するプロパティを宣言し、`name` は `@ResolveField` で解決します。
 
-そこで **`@ResolveMultiField`** を使って、ID から複数プロパティの値をまとめて一度に供給します。
+**`@ResolveMultiField`** を使うと、ID から複数プロパティの値をまとめて一度に供給できます。
 
 #### 1. モデルの拡張と非公開プロパティ (`$`)
 
@@ -639,6 +743,86 @@ flowchart TD
 
 ---
 
+### ページネーション・`Result`・`@Mutation` との組み合わせ {#model-composition}
+
+Model レイヤーは Code-first 出力エンジン上に構築されているため、`Pick<User, 'id'>` をページネーションオブジェクトや `@praha/byethrow` の `Result` ユニオン、同じリゾルバクラス内の `@Mutation()` とそのまま組み合わせられます。モデル自身のフィールドにも enum・カスタムスカラー・値オブジェクト・`Result` ユニオンを使えます。
+
+```ts
+// @filename: models.ts
+import type { ID } from '@zeltjs/graphql';
+
+export type User = {
+  readonly id: ID;
+  readonly name: string;
+  readonly role: 'admin' | 'member';
+};
+
+export type NotFound = {
+  readonly kind: 'NOT_FOUND';
+  readonly userId: string;
+};
+
+// @filename: user.resolver.ts
+// ---cut---
+import { Result } from '@praha/byethrow';
+import { args, Mutation, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import * as v from 'valibot';
+import type { NotFound, User } from './models';
+
+export const FindUserInput = v.object({ id: v.string() });
+
+const USERS = new Map<string, Pick<User, 'name' | 'role'>>([
+  ['u1', { name: 'Ada', role: 'admin' }],
+  ['u2', { name: 'Grace', role: 'member' }],
+]);
+
+@Resolver()
+export class ComposedUserResolver {
+  // ページネーション付き Query: items は @ResolveMultiField でバッチ解決される
+  @Query()
+  users(): {
+    readonly items: readonly Pick<User, 'id'>[];
+    readonly pageInfo: { readonly hasNextPage: boolean; readonly nextCursor: string | null };
+  } {
+    return {
+      items: [{ id: 'u1' }, { id: 'u2' }],
+      pageInfo: { hasNextPage: false, nextCursor: null },
+    };
+  }
+
+  // Model 参照を包んだ Result ユニオン
+  @Query()
+  findUser(input = args(FindUserInput)): Result.Result<Pick<User, 'id'>, NotFound> {
+    if (!USERS.has(input.id)) {
+      return Result.fail({ kind: 'NOT_FOUND', userId: input.id });
+    }
+    return Result.succeed({ id: input.id });
+  }
+
+  // 同じリゾルバクラス内の @Mutation でも Result + Model 参照をそのまま返せる
+  @Mutation()
+  promoteUser(input = args(FindUserInput)): Result.Result<Pick<User, 'id'>, NotFound> {
+    const existing = USERS.get(input.id);
+    if (!existing) return Result.fail({ kind: 'NOT_FOUND', userId: input.id });
+    USERS.set(input.id, { ...existing, role: 'admin' });
+    return Result.succeed({ id: input.id });
+  }
+
+  @ResolveMultiField()
+  values(
+    refs: readonly Pick<User, 'id'>[],
+  ): ReadonlyMap<User['id'], Pick<User, 'name' | 'role'>> {
+    return new Map(refs.map(({ id }) => {
+      const user = USERS.get(id);
+      if (!user) throw new Error(`User ${id} not found`);
+      return [id, user] as const;
+    }));
+  }
+}
+```
+
+---
+
 ## 呼び出し形式（単体・バッチ） {#invocation-modes}
 
 `ResolveMultiField`、`Relation`、`ResolveField` はすべて統一された規約に従います。**引数の型が配列かどうか** で自動的に単体実行かバッチ実行かが決まります。
@@ -689,7 +873,7 @@ export class UserResolver {
     return input.ids.map(id => ({ id }));
   }
 
-  // ID の配列を受け取り、複数プロパティの値を一括供給する
+  // 単体 ID を受け取りプロパティを供給する
 // ---cut---
 @ResolveMultiField()
 values(
@@ -719,10 +903,10 @@ values(
 ## 実行・キャッシュ・契約のルール {#runtime-contract}
 
 - **モデル型と解決方法**: 公開フィールドはモデル型に宣言します。各プロパティは `@ResolveMultiField` または対応する `@ResolveField`・`@Relation` で解決します。未宣言フィールド、解決方法の欠落・重複、宣言と戻り値の型の不一致はビルド時エラーです。ID だけを使って各フィールドを解決する場合、`@ResolveMultiField` は不要です。
-- **ID オブジェクトの返却**: Query や Relation は、`{ id: input.id }` のように ID をプロパティに持つオブジェクト（`Pick<Model, 'id'>`）を返します。
+- **ID オブジェクトの返却**: 単一キーの `Pick<Model, 'id'>`（例: `{ id: input.id }`）は、`@Query`・`@Mutation`・`@Relation`・ネストした出力オブジェクトやユニオンのどこに現れてもオンデマンド解決されます。複数キーの `Pick<Model, 'id' | 'name'>` は通常の値オブジェクトのまま扱われます。
 - **必要な resolver だけを実行**: Zelt は、クライアントが要求したフィールドの resolver だけを呼びます。resolver が `Pick<Model, ...>` で宣言した依存プロパティは、それを解決する `@ResolveMultiField` または `@ResolveField` が先に解決します。要求にも依存にも含まれない resolver は呼ばれません。依存の循環はビルド時エラーです。
 - **入力の重複排除**: バッチ形式のメソッドには、重複のない ID 配列が渡されます。
-- **ID と存在**: Query や Relation が返した ID は、そのモデルが存在することを意味します。`@ResolveMultiField` は ID に対して `null` を返せません。ID に対応するデータがない場合は throw します。`null` を返すかどうかは、ID を選ぶ Query や Relation が戻り値の型で決めます。
+- **ID と存在**: Query・Mutation・Relation が返した ID は、そのモデルが存在することを意味します。`@ResolveMultiField` は ID に対して `null` を返せません。ID に対応するデータがない場合は throw します。`null` や `Result` の失敗を返すかどうかは、ID を選ぶ操作側の戻り値の型で決めます。
 - **Map の整合性**: バッチ形式の戻り値 `ReadonlyMap` は、入力されたすべての ID をキーとして含める必要があります。各値は戻り値の型に従います。非 null のリスト型リレーションに関連先がない場合は空配列を返します。
 - **キャッシュのスコープ**: 取得データは **1 回の GraphQL operation 内でのみ共有** されます。別リクエストや別認可コンテキストへ漏洩することはありません。
 - **エラーハンドリング**: 取得失敗や例外は自動でフォールバックされず、GraphQL エラーとして schema の nullability に従って上位へ伝播します。
@@ -954,7 +1138,7 @@ export default defineConfig({
 });
 ```
 
-`zelt build` または `zelt dev` を実行すると、プラグインがスキーマ解析と `.zelt/prebuilt.ts` への事前コンパイルを自動で行います。
+`zelt build` または `zelt dev` を実行すると、プラグインがスキーマ解析と `.zelt/prebuilt.ts`・`.zelt/graphql/<key>.runtime.graphql` への事前コンパイルを自動で行います。
 
 プラットフォームのエントリファイル（`node.ts` 等）では、生成された `zeltPrebuilt` をアダプターに渡します。
 
@@ -1026,7 +1210,7 @@ GraphQL 機能の動作にはビルド時に生成された prebuilt モジュ�
 検査の役割はビルド時と起動時で明確に分かれています：
 
 - **ビルド時 (`zelt build` / `zelt dev`)**:
-  TypeScript の解析エンジンがモデルの型・供給元・依存関係・リレーションを解析し、最新の manifest と SDL を生成します。
+  TypeScript の解析エンジンが出力型・モデル定義・供給元・依存関係・リレーションを解析し、最新の manifest と SDL を生成します。
 - **起動時**:
   prebuilt entry の存在、エンドポイントの path、リゾルバ名、デコレータの種類、公開フィールド名を検証します。型とリレーションの nullability / 配列を照合する対象は、prebuilt の manifest と SDL です。起動時にはリゾルバの TypeScript 型を再解析しません。型を変更したら prebuilt を再生成し、アプリと一緒にデプロイします。
 
@@ -1039,141 +1223,3 @@ HTTP レベルの処理は `graphql-http`、実行は `graphql-js` に準拠し�
 - **メソッド**: `GET` は Query のみ、`POST` は Query と Mutation を受け付けます。
 - **ヘッダー**: `POST` 時の `Content-Type: application/json` をサポートし、`Accept: application/graphql-response+json` に対応しています。
 - **ステータスコード**: `application/graphql-response+json` 利用時、構文エラー・検証エラー・変数エラーは HTTP 400、実行結果は HTTP 200 となります。
-
-## model と連携しない Query
-
-`@QueryData()` は戻り値をそのまま公開します。`id` や model 定義は不要です。
-
-```ts
-import { QueryData, Resolver } from '@zeltjs/graphql';
-
-@Resolver()
-export class StatusResolver {
-  @QueryData()
-  health() {
-    return { status: true };
-  }
-}
-```
-
-戻り値の型から出力型を生成します。ネストしたオブジェクト・配列・nullable・Promise に対応し、`args(schema)` や `@QueryData('公開名')` も使えます。戻り値に `id` があっても model 参照には変換しません。同じ Resolver に model を解決する `@Query()` と併記できます。
-
----
-
-## 出力型の変換ポリシー {#output-type-policy}
-
-Code-first のリゾルバでは、TypeScript の戻り値型（`ts.Type`）を次の 3 原則に従って GraphQL SDL へ直接変換します。
-
-### 1. SDL で表現できない型はビルドエラー
-
-GraphQL の出力型として正しく表現できない型は、暗黙に丸めずビルド時にエラーにします。
-
-- `void`（`value: void` となる `Result.Success<void>` を含む）、フィールドを持たない空オブジェクト `{}`、単独の `null` / `undefined`。
-- `any`、`unknown`、`never`、`bigint`、`symbol`、未解決のジェネリック型パラメータ。
-- メソッドや関数プロパティを持つオブジェクト（メソッド付きクラスインスタンス、カスタム `gqlScalar` 未登録の `Date` / `Map`、ネストした `Promise` プロパティなど）。
-- インデックスシグネチャ型（`Record<string, T>`）、空または異種タプル（`[]`、`[string, number]`）、プリミティブとオブジェクトの混在ユニオン（`string | number`、`Account | string`）、実行時に判別できないオブジェクトユニオン、異なる TypeScript 宣言同士の名前衝突（`GraphQL type name conflict`）。
-
-### 2. クライアント側の型が広がる場合はビルド警告を出して許可
-
-GraphQL SDL 上で型を広げれば表現できる型は、ビルド警告（`zelt build` / `zelt dev` では `ctx.warn`、codegen API では `onWarning`）を出力した上で変換を成功させます。
-
-- 単一の boolean リテラル（`true`、`false`）は `Boolean` に広げられます（ユニオン判別子としての `ok: true | false` は実行時に `unionLiterals` で正確に判別されます）。
-- 数値リテラル・数値リテラルユニオン・数値 enum（`200`、`200 | 404`）は `Float` に広げられます。
-- 同種要素のタプル（`readonly [string, string]`）は GraphQL リスト（`[String!]!`）に広げられます。
-- テンプレートリテラル等の文字列サブタイプ（`` `user_${string}` ``）や、一意な GraphQL enum 識別子にできない文字列リテラル（`""`、`'a-b' | 'a_b'`）は `String` に広げられます。
-
-### 3. 厳密マッピングと GraphQL パスベースの決定論的自動命名
-
-生成される SDL 名は行番号やファイルパスに一切依存しません。宣言の行移動やファイル移動を行ってもスキーマ名は変わりません。
-
-- **文字列リテラルと enum**: 識別子文字を含む単一文字列リテラル（`'Success'`、`'true'`）、複数文字列リテラルユニオン（`'draft' | 'published'`）、TypeScript の文字列 `enum` は、アルファベット順に並んだ GraphQL `enum` を生成し、実行時の値変換（`[['draft']]` → `[['DRAFT']]` のようなネスト配列を含む）を自動で行います。
-- **名前付き型・ジェネリック型**: 宣言名を持つ型はその名前を維持します（`Account`）。ジェネリック型のインスタンス化は名前付き型引数を連結します（`Page<Account>` → `PageAccount`、`Result.Result<Account, NotFound>` → `ResultAccountNotFound`）。
-- **無名型・`Pick` / `Omit`**: `Pick<Account, 'id' | 'email'>`、`Omit<Account, 'passwordHash'>`、インラインオブジェクト、インラインユニオン、あるいは無名型引数を含むジェネリック型（`Result.Result<Account, NotFound | Forbidden>` など）は、GraphQL スキーマ上のパスから決定論的に命名されます（`QueryAccountPreview`、`MutationUpdateAccount`、`MutationUpdateAccountFailure`、`MutationUpdateAccountFailureError`）。
-
----
-
-## `Result` ユニオン・ジェネリクス・再帰型・`Pick`/`Omit` の返却 {#result-and-unions}
-
-リゾルバから `@praha/byethrow` の `Result.Result<T, E>` / `Result.ResultAsync<T, E>`、判別可能ユニオン・構造的オブジェクトユニオン、ジェネリック型、再帰型、`Pick` / `Omit` をそのまま返せます。
-
-```ts
-import { Result } from '@praha/byethrow';
-import type { ID } from '@zeltjs/graphql';
-import { Mutation, Query, QueryData, Resolver } from '@zeltjs/graphql';
-
-type Account = {
-  readonly id: ID;
-  readonly email: string;
-  readonly passwordHash: string;
-};
-
-type NotFound = {
-  readonly kind: 'NOT_FOUND';
-  readonly accountId: string;
-};
-
-type Forbidden = {
-  readonly kind: 'FORBIDDEN';
-  readonly reason: string;
-};
-
-type Page<T> = {
-  readonly items: readonly T[];
-  readonly nextCursor: string | null;
-};
-
-type Category = {
-  readonly name: string;
-  readonly children: readonly Category[];
-};
-
-@Resolver()
-export class AccountResolver {
-  @QueryData()
-  accountPreview(): Pick<Account, 'id' | 'email'> {
-    return { id: 'acc-1', email: 'ada@example.com' };
-  }
-
-  @Query()
-  asyncAccount(): Result.ResultAsync<Account, NotFound> {
-    return Promise.resolve(
-      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
-    );
-  }
-
-  @Query()
-  accountPage(): Page<Account> {
-    return { items: [], nextCursor: null };
-  }
-
-  @Query()
-  categories(): Category {
-    return { name: 'root', children: [] };
-  }
-
-  @Mutation()
-  updateAccount(): Result.Result<Account, NotFound | Forbidden> {
-    return Result.fail({ kind: 'FORBIDDEN', reason: 'insufficient_role' });
-  }
-}
-```
-
-生成される SDL の例：
-
-```graphql
-union ResultAccountNotFound = FailureNotFound | SuccessAccount
-
-union MutationUpdateAccount = MutationUpdateAccountFailure | SuccessAccount
-
-union MutationUpdateAccountFailureError = Forbidden | NotFound
-
-enum SuccessAccountType {
-  SUCCESS
-}
-
-enum FailureNotFoundType {
-  FAILURE
-}
-```
-
-`'Success'`・`'Failure'`・`'NOT_FOUND'`・`'FORBIDDEN'` のような単一文字列リテラルは 1 値の GraphQL `enum` として出力されるため、`.zelt/graphql/<key>.runtime.graphql` を読み込む `gql.tada` や `graphql-codegen` でもクライアント側の判別可能ユニオン型が `string` に広がらず狭い型のまま保たれます。

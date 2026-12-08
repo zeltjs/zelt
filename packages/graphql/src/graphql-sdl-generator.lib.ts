@@ -11,17 +11,21 @@ import {
   createLegacyScalarLoader,
   resolveLegacyScalarRefFromNode,
 } from './graphql-legacy-scalar.lib';
-import type { GraphqlOperationMetadata, GraphqlResolverClass } from './graphql-metadata.lib';
-import { readDirectOperationKind } from './graphql-metadata.lib';
-import { analyzeGraphqlModels } from './graphql-model-analysis.lib';
-import type { ModelResolverInput, RuntimeResolverMetadata } from './graphql-model-method.lib';
-import { findImplementationMethod } from './graphql-model-method.lib';
+import type { GraphqlResolverClass } from './graphql-metadata.lib';
+import type { DirectMethodEntry, ModelAnalysis } from './graphql-model-analysis.lib';
+import { discoverGraphqlModels, resolveGraphqlModelAnalysis } from './graphql-model-analysis.lib';
+import type {
+  ModelMethod,
+  ModelResolverInput,
+  RuntimeResolverMetadata,
+} from './graphql-model-method.lib';
+import { readModelIdPick } from './graphql-model-pick.lib';
 import {
   renderGraphqlModelProperty,
   renderGraphqlModelResult,
   renderGraphqlModelValue,
 } from './graphql-model-shape.lib';
-import { isValidGraphqlFieldName, toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
+import { toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
 import { readOwnEntry } from './graphql-record.lib';
 import type { GeneratedGraphqlRuntime } from './graphql-runtime.lib';
 import type { TsOutputReader } from './graphql-ts-name.lib';
@@ -47,6 +51,7 @@ import type { GraphqlSchemaAdapter } from './json-schema-to-graphql-args.lib';
 import { renderGraphqlArgs } from './json-schema-to-graphql-args.lib';
 
 type TSMethodDeclaration = import('typescript').MethodDeclaration;
+type TSType = import('typescript').Type;
 type CachedProgram = Awaited<ReturnType<typeof loadResolverProgram>>;
 
 export type GenerateSdlOptions = {
@@ -56,8 +61,6 @@ export type GenerateSdlOptions = {
   readonly scalarResolver?: GqlSchemaResolver;
   readonly onWarning?: (warning: string) => void;
 };
-
-type DirectOperationKind = 'query' | 'mutation' | 'resolveField';
 
 type RootFields = {
   readonly query: Map<string, string>;
@@ -69,61 +72,11 @@ type RuntimeBindings = Record<
   Record<string, { readonly resolver: string; readonly method: string }>
 >;
 
-type DirectMethodEntry = {
-  readonly resolverName: string;
-  readonly methodName: string;
-  readonly fieldName: string;
-  readonly kind: DirectOperationKind;
-  readonly declaration: TSMethodDeclaration;
-  readonly argsSchemaRef: GraphqlArgsSchemaRef | undefined;
-};
-
 type AnalysisState = {
   readonly registry: GraphqlTypeRegistry;
   readonly outputCtx: TsOutputContext;
   readonly roots: RootFields;
   readonly bindings: RuntimeBindings;
-};
-
-const isQueryDataProps = (props: readonly object[]): boolean =>
-  props.some((prop) => Reflect.get(prop, 'kind') === 'queryData');
-
-const findQueryOperation = (
-  props: readonly object[],
-): { readonly fieldName?: string } | undefined => {
-  for (const prop of props) {
-    if (Reflect.get(prop, 'kind') === 'query') {
-      const fieldName: unknown = Reflect.get(prop, 'fieldName');
-      return typeof fieldName === 'string' ? { fieldName } : {};
-    }
-  }
-  return undefined;
-};
-
-/** @throws {Error} */
-const getDirectOperationFromProps = (
-  props: readonly object[],
-  resolverName: string,
-  methodName: string,
-): GraphqlOperationMetadata | undefined => {
-  const hasModelDecorator = props.some((prop) => {
-    const kind: unknown = Reflect.get(prop, 'kind');
-    return kind === 'relation' || kind === 'resolveMultiField';
-  });
-  if (hasModelDecorator) {
-    throw new Error(`Unexpected model operation: ${resolverName}.${methodName}`);
-  }
-  for (const prop of props) {
-    const kind = readDirectOperationKind(Reflect.get(prop, 'kind'));
-    if (kind) {
-      const fieldName: unknown = Reflect.get(prop, 'fieldName');
-      return {
-        kind,
-        ...(typeof fieldName === 'string' ? { fieldName } : {}),
-      };
-    }
-  }
-  return undefined;
 };
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
@@ -198,71 +151,6 @@ const renderMethodArgs = async (
   const args = await resolveGraphqlArgs(ref, options.schemaAdapter, options.schemaResolver);
   return renderGraphqlArgs(args);
 };
-
-/** @throws {Error} */
-const assertDirectOperationKind = (
-  kind: GraphqlOperationMetadata['kind'],
-  label: string,
-): DirectOperationKind => {
-  if (kind === 'query' || kind === 'mutation' || kind === 'resolveField') return kind;
-  throw new Error(`Unexpected model operation: ${label}`);
-};
-
-/** @throws {Error} */
-const buildDirectMethodEntry = (
-  input: ModelResolverInput,
-  methodName: string,
-  operation: GraphqlOperationMetadata,
-): DirectMethodEntry => {
-  const kind = assertDirectOperationKind(operation.kind, `${input.resolver}.${methodName}`);
-  const reader = { checker: input.checker, ts: input.ts };
-  const declaration = findImplementationMethod(input.classNode, methodName, reader);
-  if (!declaration) {
-    throw new Error(`Cannot locate method declaration ${input.resolver}.${methodName}`);
-  }
-  if (declaration.typeParameters && declaration.typeParameters.length > 0) {
-    throw new Error(
-      `Generic GraphQL resolver method ${input.resolver}.${methodName} cannot be published in GraphQL SDL`,
-    );
-  }
-  const fieldName = operation.fieldName ?? methodName;
-  if (!isValidGraphqlFieldName(fieldName)) {
-    throw new Error(`Invalid GraphQL field name: ${input.resolver}.${fieldName}`);
-  }
-  return {
-    resolverName: input.resolver,
-    methodName,
-    fieldName,
-    kind,
-    declaration,
-    argsSchemaRef: extractGraphqlArgsRef(declaration, declaration.getSourceFile(), input.ts),
-  };
-};
-
-/** @throws {Error} */
-const collectDirectMethodsForResolver = (
-  input: ModelResolverInput,
-  dataOnly: boolean,
-): readonly DirectMethodEntry[] => {
-  const entries: DirectMethodEntry[] = [];
-  for (const method of input.metadata.methods) {
-    if (typeof method.name !== 'string') continue;
-    if (dataOnly && !isQueryDataProps(method.props)) continue;
-    const operation = getDirectOperationFromProps(method.props, input.resolver, method.name);
-    if (!operation) continue;
-    entries.push(buildDirectMethodEntry(input, method.name, operation));
-  }
-  return entries;
-};
-
-/** @throws {Error} */
-const collectDirectMethods = (
-  inputs: readonly ModelResolverInput[],
-  modelResolvers: ReadonlySet<string>,
-): readonly DirectMethodEntry[] =>
-  inputs.flatMap((input) =>
-    collectDirectMethodsForResolver(input, modelResolvers.has(input.resolver)),
-  );
 
 /** @throws {Error} */
 const readAwaitedReturn = (
@@ -422,8 +310,8 @@ const assertModelNameAvailable = (name: string, registry: GraphqlTypeRegistry): 
 /** @throws {Error} */
 const renderSingleModelType = (
   name: string,
-  model: ReturnType<typeof analyzeGraphqlModels>['models'][string],
-  analysis: ReturnType<typeof analyzeGraphqlModels>,
+  model: ModelAnalysis['models'][string],
+  analysis: ModelAnalysis,
   state: AnalysisState,
 ): string => {
   assertModelNameAvailable(name, state.registry);
@@ -445,65 +333,42 @@ const renderSingleModelType = (
 
 /** @throws {Error} */
 const registerModelQueryMethod = async (
-  input: ModelResolverInput,
-  methodName: string,
-  fieldName: string,
-  analysis: ReturnType<typeof analyzeGraphqlModels>,
+  method: ModelMethod,
+  analysis: ModelAnalysis,
   state: AnalysisState,
   options: GenerateSdlOptions,
 ): Promise<void> => {
-  const field = analysis.fields['Query']?.[fieldName];
+  const field = analysis.fields['Query']?.[method.fieldName];
   if (field?.kind !== 'query') {
-    throw new Error(`Missing model query ${input.resolver}.${methodName}`);
+    throw new Error(`Missing model query ${method.resolver}.${method.name}`);
   }
-  if (state.roots.query.has(fieldName)) {
-    throw new Error(`Duplicate GraphQL root field: ${fieldName}`);
+  if (state.roots.query.has(method.fieldName)) {
+    throw new Error(`Duplicate GraphQL root field: ${method.fieldName}`);
   }
-  const reader = { checker: input.checker, ts: input.ts };
-  const decl = findImplementationMethod(input.classNode, methodName, reader);
-  const argsRef = decl ? extractGraphqlArgsRef(decl, decl.getSourceFile(), input.ts) : undefined;
-  const argsRendered = await renderMethodArgs(argsRef, input.resolver, methodName, options);
+  const argsRef = extractGraphqlArgsRef(
+    method.declaration,
+    method.declaration.getSourceFile(),
+    state.outputCtx.reader.ts,
+  );
+  const argsRendered = await renderMethodArgs(argsRef, method.resolver, method.name, options);
   state.roots.query.set(
-    fieldName,
+    method.fieldName,
     `${argsRendered}: ${renderGraphqlModelResult(field.target, field.shape)}`,
   );
-  addRuntimeBinding(state.bindings, 'Query', fieldName, input.resolver, methodName);
-};
-
-/** @throws {Error} */
-const registerModelResolverQueries = async (
-  input: ModelResolverInput,
-  analysis: ReturnType<typeof analyzeGraphqlModels>,
-  state: AnalysisState,
-  options: GenerateSdlOptions,
-): Promise<void> => {
-  for (const method of input.metadata.methods) {
-    if (typeof method.name !== 'string' || isQueryDataProps(method.props)) continue;
-    const op = findQueryOperation(method.props);
-    if (!op) continue;
-    await registerModelQueryMethod(
-      input,
-      method.name,
-      op.fieldName ?? method.name,
-      analysis,
-      state,
-      options,
-    );
-  }
+  addRuntimeBinding(state.bindings, 'Query', method.fieldName, method.resolver, method.name);
 };
 
 /** @throws {Error} */
 const renderModelDefinitions = async (
-  inputs: readonly ModelResolverInput[],
-  analysis: ReturnType<typeof analyzeGraphqlModels>,
+  analysis: ModelAnalysis,
   state: AnalysisState,
   options: GenerateSdlOptions,
 ): Promise<readonly string[]> => {
   const definitions = Object.entries(analysis.models).map(([name, model]) =>
     renderSingleModelType(name, model, analysis, state),
   );
-  for (const input of inputs.filter((item) => analysis.modelResolvers.has(item.resolver))) {
-    await registerModelResolverQueries(input, analysis, state, options);
+  for (const method of analysis.modelQueryMethods) {
+    await registerModelQueryMethod(method, analysis, state, options);
   }
   return definitions;
 };
@@ -525,15 +390,20 @@ const buildSdl = (roots: RootFields, definitions: readonly string[]): string => 
 
 const createAnalysisState = (
   cached: CachedProgram,
-  modelNames: ReadonlySet<string>,
+  modelNameByType: ReadonlyMap<TSType, string>,
   options: GenerateSdlOptions,
 ): AnalysisState => {
-  const registry = createGraphqlTypeRegistry(modelNames, options.onWarning);
+  const registry = createGraphqlTypeRegistry(new Set(modelNameByType.values()), options.onWarning);
   const loadLegacyScalar = createLegacyScalarLoader(options);
+  const modelReader = { checker: cached.checker, ts: cached.ts };
   const reader: TsOutputReader = {
     checker: cached.checker,
     program: cached.program,
     ts: cached.ts,
+    readModelName: (type) => {
+      const pick = readModelIdPick(type, modelReader);
+      return pick.kind === 'ok' ? modelNameByType.get(pick.value) : undefined;
+    },
   };
   const outputCtx: TsOutputContext = {
     reader,
@@ -556,7 +426,7 @@ const createAnalysisState = (
 const assembleGeneratedRuntime = (
   schemaSdl: string,
   state: AnalysisState,
-  analysis: ReturnType<typeof analyzeGraphqlModels>,
+  analysis: ModelAnalysis,
 ): GeneratedGraphqlRuntime => {
   const unionLiterals = buildRegistryUnionLiterals(state.registry);
   return {
@@ -580,17 +450,17 @@ const analyzeResolvers = async (
 ): Promise<{ readonly schemaSdl: string; readonly runtime: GeneratedGraphqlRuntime }> => {
   const cached = await loadResolverProgram(options);
   const inputs = resolvers.map((resolver) => inspectResolverInProgram(resolver, cached));
-  const analysis = analyzeGraphqlModels(inputs);
-  const state = createAnalysisState(cached, new Set(Object.keys(analysis.models)), options);
+  const discovery = discoverGraphqlModels(inputs);
+  const state = createAnalysisState(cached, discovery.modelNameByType, options);
+  const analysis = await resolveGraphqlModelAnalysis(discovery, state.outputCtx);
 
-  const directMethods = collectDirectMethods(inputs, analysis.modelResolvers);
-  for (const entry of directMethods) {
+  for (const entry of discovery.directMethods) {
     if (entry.kind === 'query' || entry.kind === 'mutation') {
       await registerDirectRootMethod(entry, entry.kind, state, options);
     }
   }
-  const modelDefinitions = await renderModelDefinitions(inputs, analysis, state, options);
-  for (const entry of directMethods) {
+  const modelDefinitions = await renderModelDefinitions(analysis, state, options);
+  for (const entry of discovery.directMethods) {
     if (entry.kind === 'resolveField') {
       await registerDirectFieldMethod(entry, state, options);
     }

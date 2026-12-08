@@ -8,7 +8,7 @@ import {
   generateSdlForResolvers,
 } from './graphql-sdl-generator.lib';
 import type { ID } from './index';
-import { Mutation, Query, QueryData, ResolveField, Resolver } from './index';
+import { Mutation, Query, ResolveField, Resolver } from './index';
 
 const tsconfig = resolve(__dirname, '../tsconfig.json');
 
@@ -88,7 +88,7 @@ class ByethrowAccountResolver {
 
 @Resolver()
 class AutoNamedAndRecursiveResolver {
-  @QueryData()
+  @Query()
   accountPreview(): Pick<Account, 'id' | 'email'> {
     return { id: 'acc-1', email: 'ada@example.com' };
   }
@@ -410,6 +410,68 @@ describe('output type conversion policy (PR 1)', () => {
       return [first, second] as const;
     })();
 
+    @Resolver()
+    class TemplateAmbiguousUnionResolver {
+      @Query()
+      ambiguous():
+        | { tag: 'user_1'; readonly label: string }
+        | { readonly tag: `user_${string}`; readonly label: string } {
+        return { tag: 'user_1', label: 'a' };
+      }
+    }
+
+    class WithPrivateField {
+      readonly id = '1';
+      private readonly secret = 'hidden';
+      static read(instance: WithPrivateField): string {
+        return instance.secret;
+      }
+    }
+
+    class WithProtectedField {
+      readonly id = '1';
+      protected readonly secret = 'hidden';
+      static read(instance: WithProtectedField): string {
+        return instance.secret;
+      }
+    }
+
+    class WithEsPrivateField {
+      readonly id = '1';
+      #token = 'hidden';
+      static read(instance: WithEsPrivateField): string {
+        return instance.#token;
+      }
+    }
+
+    @Resolver()
+    class PrivateFieldResolver {
+      @Query()
+      item(): WithPrivateField {
+        return new WithPrivateField();
+      }
+    }
+
+    @Resolver()
+    class ProtectedFieldResolver {
+      @Query()
+      item(): WithProtectedField {
+        return new WithProtectedField();
+      }
+    }
+
+    @Resolver()
+    class EsPrivateFieldResolver {
+      @Query()
+      item(): WithEsPrivateField {
+        return new WithEsPrivateField();
+      }
+    }
+
+    expect(WithPrivateField.read(new WithPrivateField())).toBe('hidden');
+    expect(WithProtectedField.read(new WithProtectedField())).toBe('hidden');
+    expect(WithEsPrivateField.read(new WithEsPrivateField())).toBe('hidden');
+
     await expect(generateSdlForResolvers([VoidResultResolver], { tsconfig })).rejects.toThrow(
       /void/i,
     );
@@ -424,6 +486,18 @@ describe('output type conversion policy (PR 1)', () => {
     );
     await expect(generateSdlForResolvers([AmbiguousUnionResolver], { tsconfig })).rejects.toThrow(
       /cannot distinguish/i,
+    );
+    await expect(
+      generateSdlForResolvers([TemplateAmbiguousUnionResolver], { tsconfig }),
+    ).rejects.toThrow(/cannot distinguish/i);
+    await expect(generateSdlForResolvers([PrivateFieldResolver], { tsconfig })).rejects.toThrow(
+      /non-public property/i,
+    );
+    await expect(generateSdlForResolvers([ProtectedFieldResolver], { tsconfig })).rejects.toThrow(
+      /non-public property/i,
+    );
+    await expect(generateSdlForResolvers([EsPrivateFieldResolver], { tsconfig })).rejects.toThrow(
+      /non-public property/i,
     );
     await expect(
       generateSdlForResolvers([HeterogeneousTupleResolver], { tsconfig }),

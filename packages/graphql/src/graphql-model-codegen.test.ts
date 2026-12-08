@@ -157,16 +157,6 @@ const rejecting = {
     }
     return BatchWithoutId;
   })(),
-  queryReturnsData: (() => {
-    @Resolver()
-    class QueryReturnsData {
-      @QueryDecorator()
-      thing(): Pick<Thing, 'id' | 'label'> {
-        return { id: '1', label: '' };
-      }
-    }
-    return QueryReturnsData;
-  })(),
   fakeMap: (() => {
     @Resolver()
     class FakeMap {
@@ -217,17 +207,6 @@ const rejecting = {
       }
     }
     return NumericIdResolver;
-  })(),
-  unsupportedProperty: (() => {
-    type Status = { readonly id: string; readonly state: 'on' | 'off' };
-    @Resolver()
-    class UnsupportedProperty {
-      @ResolveMultiField()
-      load(_ref: Pick<Status, 'id'>): Status {
-        throw new Error('not found');
-      }
-    }
-    return UnsupportedProperty;
   })(),
   undeclaredField: (() => {
     @Resolver()
@@ -418,20 +397,6 @@ const rejecting = {
     }
     return ResolvedTwice;
   })(),
-  modelMutation: (() => {
-    @Resolver()
-    class ModelMutation {
-      @QueryDecorator()
-      member(): Pick<Member, 'id'> {
-        return { id: '1' };
-      }
-      @MutationDecorator()
-      rename(): string {
-        return '';
-      }
-    }
-    return ModelMutation;
-  })(),
   sameName: (() => {
     type Member = { readonly id: string };
     @Resolver()
@@ -502,6 +467,40 @@ const rejecting = {
     return InheritedOwner;
   })(),
 };
+
+// Multi-key Pick queries, enum properties on models, and mutations beside model queries all compose.
+@Resolver()
+class QueryReturnsDataResolver {
+  @QueryDecorator()
+  thing(): Pick<Thing, 'id' | 'label'> {
+    return { id: '1', label: 'plain' };
+  }
+}
+
+type StatusModel = { readonly id: string; readonly state: 'on' | 'off' };
+@Resolver()
+class EnumPropertyModelResolver {
+  @ResolveMultiField()
+  load(_ref: Pick<StatusModel, 'id'>): StatusModel {
+    throw new Error('not found');
+  }
+}
+
+@Resolver()
+class ModelMutationResolver {
+  @QueryDecorator()
+  member(): Pick<Member, 'id'> {
+    return { id: '1' };
+  }
+  @ResolveField()
+  name(parent: Pick<Member, 'id'>): Member['name'] {
+    return parent.id;
+  }
+  @MutationDecorator()
+  rename(): string {
+    return '';
+  }
+}
 
 // A model named like an Object.prototype key must not find inherited fields.
 type constructor = { readonly id: string; readonly name: string };
@@ -788,9 +787,31 @@ describe('model code generation', () => {
     });
   });
 
+  it('treats multi-key Pick queries as normal value objects rather than model references', async () => {
+    const runtime = await generate([QueryReturnsDataResolver]);
+    expect(runtime.models).toBeUndefined();
+    expect(runtime.schemaSdl).toContain('thing: QueryThing!');
+    expect(runtime.schemaSdl).toContain('type QueryThing {\n  id: String!\n  label: String!\n}');
+  });
+
+  it('converts string-literal union properties on models into GraphQL enums', async () => {
+    const runtime = await generate([EnumPropertyModelResolver]);
+    expect(runtime.schemaSdl).toContain(
+      'type StatusModel {\n  id: String!\n  state: StatusModelState!\n}',
+    );
+    expect(runtime.schemaSdl).toContain('enum StatusModelState {\n  OFF\n  ON\n}');
+    expect(runtime.enumFields?.['StatusModel']?.['state']).toEqual({ off: 'OFF', on: 'ON' });
+  });
+
+  it('allows @Mutation alongside model @Query and @ResolveField in the same resolver class', async () => {
+    const runtime = await generate([ModelMutationResolver]);
+    expect(runtime.schemaSdl).toContain('type Query {\n  member: Member!\n}');
+    expect(runtime.schemaSdl).toContain('type Mutation {\n  rename: String!\n}');
+    expect(runtime.schemaSdl).toContain('type Member {\n  id: ID!\n  name: String!\n}');
+  });
+
   it.each([
     ['a batch parent without id', [rejecting.batchWithoutId], 'batch parent Pick requires id'],
-    ['a query returning data', [rejecting.queryReturnsData], "must return Pick<Model, 'id'>"],
     ['a Map look-alike', [rejecting.fakeMap], 'batch methods must return a Map'],
     ['a Map keyed by another type', [rejecting.wrongMapKey], 'Map key must match model id type'],
     ['Promise Map values', [rejecting.promiseMapValues], 'batch Map values cannot be Promise'],
@@ -800,7 +821,6 @@ describe('model code generation', () => {
       'duplicate provider for model Thing',
     ],
     ['a numeric id', [rejecting.numericId], 'requires a non-null scalar id'],
-    ['a literal union property', [rejecting.unsupportedProperty], 'unsupported public property'],
     ['an undeclared field', [rejecting.undeclaredField], 'must be declared in Thing'],
     ['an unsupplied dependency', [rejecting.unsuppliedDependency], 'unknown source dependency'],
     ['a provider returning null', [rejecting.nullableProvider], 'provider result cannot be null'],
@@ -830,7 +850,6 @@ describe('model code generation', () => {
       'the provider already supplies it',
     ],
     ['a field resolved twice', [rejecting.resolvedTwice], 'duplicate field Thing.label'],
-    ['a mutation in a model resolver', [rejecting.modelMutation], 'cannot declare mutations'],
     ['two model types named alike', [MemberResolver, rejecting.sameName], 'already named Member'],
     ['an invalid field name', [rejecting.reservedField], 'invalid GraphQL field name'],
     ['a provider returning undefined', [rejecting.undefinedProvider], 'provider result must be'],

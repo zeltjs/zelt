@@ -359,12 +359,13 @@ A column can be exposed when the TypeScript type Drizzle infers for it is one of
 | `string` | `String` |
 | `number` | `Float` |
 | `boolean` | `Boolean` |
+| String literal union (e.g. `'draft' \| 'published'`) | GraphQL `enum` |
 | An array of the above | `[T!]` |
 | The above `\| null` (without `notNull()`) | nullable |
 
 A `string` / `number` branded with `$type<>()` (such as `UserId`) is exposed as its underlying type.
 
-Exposing a column of any other type (`Date`, `bigint`, JSON, a union of string literals, and so on) is a build error. Make it `graphqlHidden` and [expose it in a different form](#replace-field).
+Exposing a column whose TypeScript type cannot be represented in GraphQL SDL (`Date`, `bigint`, `unknown`, index-signature JSON such as `Record<string, unknown>`, and so on) is a build error. Make it `graphqlHidden` and [expose it in a different form](#replace-field).
 
 ## Relations {#relations}
 

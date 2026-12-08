@@ -1,6 +1,12 @@
 import type { CapturedContext } from '@zeltjs/core';
 import { captureContext, runInContext } from '@zeltjs/core';
-import type { ExecutionArgs, ExecutionResult, GraphQLSchema, ValidationRule } from 'graphql';
+import type {
+  ExecutionArgs,
+  ExecutionResult,
+  GraphQLOutputType,
+  GraphQLSchema,
+  ValidationRule,
+} from 'graphql';
 import {
   buildSchema,
   execute,
@@ -8,6 +14,9 @@ import {
   GraphQLObjectType,
   GraphQLScalarType,
   GraphQLUnionType,
+  getNamedType,
+  isListType,
+  isNonNullType,
   parse,
   specifiedRules,
   validate,
@@ -23,7 +32,12 @@ import type {
   GraphqlModels,
 } from './graphql-model.types';
 import { parseGraphqlModelManifest } from './graphql-model-manifest.lib';
-import { createGraphqlModelExecution } from './graphql-model-runtime.lib';
+import {
+  createGraphqlModelExecution,
+  hydrateModelOutput,
+  readModelIdentity,
+  resolveModelReferenceResult,
+} from './graphql-model-runtime.lib';
 import { validateGraphqlModelSchema } from './graphql-model-schema.lib';
 import { readOwnEntry } from './graphql-record.lib';
 
@@ -442,25 +456,58 @@ type BoundFieldResolver = (
   context: OperationContext,
 ) => Promise<unknown>;
 
-const createBoundFieldResolver = (
-  binding: GeneratedGraphqlBinding,
-  typeName: string,
-  fieldName: string,
-  invoke: InvokeResolver,
-  enumMapping: Readonly<Record<string, string>> | undefined,
-  modelField: GraphqlModelField | undefined,
-): BoundFieldResolver => {
+const isListOutputType = (outputType: GraphQLOutputType): boolean =>
+  isListType(isNonNullType(outputType) ? outputType.ofType : outputType);
+
+const hasModelOutputTarget = (
+  outputType: GraphQLOutputType,
+  models: GraphqlModels | undefined,
+): boolean => {
+  const named = getNamedType(outputType);
+  return named instanceof GraphQLObjectType && readOwnEntry(models, named.name) !== undefined;
+};
+
+type BoundFieldOptions = {
+  readonly binding: GeneratedGraphqlBinding;
+  readonly typeName: string;
+  readonly fieldName: string;
+  readonly outputType: GraphQLOutputType;
+  readonly hydratesModel: boolean;
+  readonly invoke: InvokeResolver;
+  readonly enumMapping: Readonly<Record<string, string>> | undefined;
+  readonly modelField: GraphqlModelField | undefined;
+};
+
+/** @throws {Error} */
+const resolveDirectBoundField = async (
+  opts: BoundFieldOptions,
+  isList: boolean,
+  parent: unknown,
+  args: Readonly<Record<string, unknown>>,
+  context: OperationContext,
+): Promise<unknown> => {
+  const isRoot = opts.typeName === 'Query' || opts.typeName === 'Mutation';
+  const result = await opts.invoke(opts.binding, isRoot ? [] : [parent], args, context.captured);
+  if (opts.hydratesModel) {
+    const resolved = await resolveModelReferenceResult(result, isList);
+    return hydrateModelOutput(resolved.value, opts.outputType);
+  }
+  const value = await result.value;
+  return opts.enumMapping ? normalizeEnumValue(value, opts.enumMapping) : value;
+};
+
+const createBoundFieldResolver = (opts: BoundFieldOptions): BoundFieldResolver => {
+  const { binding, typeName, fieldName, enumMapping, modelField } = opts;
+  const isList = isListOutputType(opts.outputType);
   return async (parent, args, context) => {
     if (modelField?.kind === 'query') {
       return context.models.resolveQuery(typeName, fieldName, binding, args);
     }
     if (modelField) {
-      return context.models.resolveField(typeName, fieldName, parent, args);
+      const value = await context.models.resolveField(typeName, fieldName, parent, args);
+      return enumMapping ? normalizeEnumValue(value, enumMapping) : value;
     }
-    const isRoot = typeName === 'Query' || typeName === 'Mutation';
-    const result = await invoke(binding, isRoot ? [] : [parent], args, context.captured);
-    const value = await result.value;
-    return enumMapping ? normalizeEnumValue(value, enumMapping) : value;
+    return resolveDirectBoundField(opts, isList, parent, args, context);
   };
 };
 
@@ -476,14 +523,17 @@ const attachTypeBindings = (
   for (const [fieldName, binding] of Object.entries(bindings)) {
     const field = fields[fieldName];
     if (!field) continue;
-    field.resolve = createBoundFieldResolver(
+    const modelField = readOwnEntry(modelFields, fieldName);
+    field.resolve = createBoundFieldResolver({
       binding,
-      type.name,
+      typeName: type.name,
       fieldName,
+      outputType: field.type,
+      hydratesModel: !modelField && hasModelOutputTarget(field.type, runtime.models),
       invoke,
-      readOwnEntry(enumFields, fieldName),
-      readOwnEntry(modelFields, fieldName),
-    );
+      enumMapping: readOwnEntry(enumFields, fieldName),
+      modelField,
+    });
   }
 };
 
@@ -519,6 +569,10 @@ const attachPropertyResolvers = (
   enumFields: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined,
 ): void => {
   const graphqlFields = type.getFields();
+  const idField = graphqlFields['id'];
+  if (idField && !idField.resolve) {
+    idField.resolve = (parent: unknown) => readModelIdentity(parent);
+  }
   for (const { name } of properties) {
     const field = graphqlFields[name];
     if (!field || field.resolve || name === 'id') continue;
@@ -531,6 +585,37 @@ const attachPropertyResolvers = (
       const value = await context.models.resolveField(type.name, name, parent, args);
       return mapping ? normalizeEnumValue(value, mapping) : value;
     };
+  }
+};
+
+const readFieldProperty = (parent: unknown, fieldName: string): unknown => {
+  const record = toObject(parent);
+  return record ? readProperty(record, fieldName) : undefined;
+};
+
+const attachTypeModelOutputHydration = (type: GraphQLObjectType, models: GraphqlModels): void => {
+  for (const [fieldName, field] of Object.entries(type.getFields())) {
+    if (field.resolve || !hasModelOutputTarget(field.type, models)) continue;
+    const isList = isListOutputType(field.type);
+    const outputType = field.type;
+    field.resolve = async (parent: unknown) => {
+      const resolved = await resolveModelReferenceResult(
+        { value: readFieldProperty(parent, fieldName) },
+        isList,
+      );
+      return hydrateModelOutput(resolved.value, outputType);
+    };
+  }
+};
+
+const attachModelOutputHydration = (
+  schema: GraphQLSchema,
+  runtime: GeneratedGraphqlRuntime,
+): void => {
+  if (!runtime.models || Object.keys(runtime.models).length === 0) return;
+  for (const [typeName, type] of Object.entries(schema.getTypeMap())) {
+    if (typeName.startsWith('__') || !(type instanceof GraphQLObjectType)) continue;
+    attachTypeModelOutputHydration(type, runtime.models);
   }
 };
 
@@ -651,6 +736,7 @@ export const createGraphqlExecution = (options: CreateGraphqlExecutorOptions): G
   attachBindingResolvers(schema, options.runtime, invoke);
   attachModelPropertyResolvers(schema, options.runtime);
   attachEnumFieldResolvers(schema, options.runtime);
+  attachModelOutputHydration(schema, options.runtime);
   const validationRules = options.validationRules ?? [];
 
   const executeOperation = async (

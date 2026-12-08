@@ -532,7 +532,7 @@ const readDeclaredPropertyTypeNode = (
   return ts.isPropertySignature(decl) || ts.isPropertyDeclaration(decl) ? decl.type : undefined;
 };
 
-const matchingPropertyTypeNode = (
+export const matchingPropertyTypeNode = (
   prop: TSSymbol,
   propType: TSType,
   reader: TsOutputReader,
@@ -559,6 +559,46 @@ const validatePlainObjectShape = (type: TSType, path: string, reader: TsOutputRe
   }
 };
 
+const isNonPublicClassProperty = (
+  prop: TSSymbol,
+  name: string,
+  ts: TsOutputReader['ts'],
+): boolean => {
+  if (name.startsWith('#') || name.startsWith('__#')) return true;
+  const nonPublicMask = ts.ModifierFlags.Private | ts.ModifierFlags.Protected;
+  return (prop.declarations ?? []).some(
+    (decl) => (ts.getCombinedModifierFlags(decl) & nonPublicMask) !== 0,
+  );
+};
+
+/** @throws {Error} */
+const validateObjectProperty = (
+  prop: TSSymbol,
+  objectLabel: string,
+  path: string,
+  reader: TsOutputReader,
+): void => {
+  const name = prop.getName();
+  if (isNonPublicClassProperty(prop, name, reader.ts)) {
+    throw new Error(
+      `Object type '${objectLabel}' at ${path} has non-public property '${name}', which cannot be represented in GraphQL SDL`,
+    );
+  }
+  const propType = reader.checker.getTypeOfSymbol(prop);
+  const nonNullProp = reader.checker.getNonNullableType(propType);
+  if (
+    (prop.flags & reader.ts.SymbolFlags.Method) !== 0 ||
+    nonNullProp.getCallSignatures().length > 0
+  ) {
+    throw new Error(
+      `Object type '${objectLabel}' at ${path} has method or function property '${name}', which cannot be represented in GraphQL SDL`,
+    );
+  }
+  if (!isValidGraphqlFieldName(name)) {
+    throw new Error(`Invalid GraphQL field name: ${objectLabel}.${name}`);
+  }
+};
+
 /** @throws {Error} */
 const collectValidObjectProperties = (
   type: TSType,
@@ -571,20 +611,7 @@ const collectValidObjectProperties = (
     .filter((prop) => !isInternalPropertyName(prop.getName()));
 
   for (const prop of props) {
-    const name = prop.getName();
-    const propType = reader.checker.getTypeOfSymbol(prop);
-    const nonNullProp = reader.checker.getNonNullableType(propType);
-    if (
-      (prop.flags & reader.ts.SymbolFlags.Method) !== 0 ||
-      nonNullProp.getCallSignatures().length > 0
-    ) {
-      throw new Error(
-        `Object type '${objectLabel}' at ${path} has method or function property '${name}', which cannot be represented in GraphQL SDL`,
-      );
-    }
-    if (!isValidGraphqlFieldName(name)) {
-      throw new Error(`Invalid GraphQL field name: ${objectLabel}.${name}`);
-    }
+    validateObjectProperty(prop, objectLabel, path, reader);
   }
 
   if (props.length === 0) {

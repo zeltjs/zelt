@@ -359,12 +359,13 @@ export class PostResolver extends GeneratedPostResolver {
 | `string` | `String` |
 | `number` | `Float` |
 | `boolean` | `Boolean` |
+| 文字列リテラルのユニオン（例: `'draft' \| 'published'`） | GraphQL の `enum` |
 | 上記の配列 | `[T!]` |
 | 上記の `\| null`（`notNull()` なし） | nullable |
 
 `$type<>()` で brand を付けた `string` / `number`（`UserId` など）は、元の型として公開されます。
 
-上記以外の型（`Date`、`bigint`、JSON、文字列リテラルのユニオンなど）のカラムを公開しようとすると、ビルド時にエラーになります。`graphqlHidden` にして、[別の形で公開](#replace-field)してください。
+GraphQL SDL で表現できない型（`Date`、`bigint`、`unknown`、`Record<string, unknown>` のようなインデックスシグネチャ JSON など）のカラムを公開しようとすると、ビルド時にエラーになります。`graphqlHidden` にして、[別の形で公開](#replace-field)してください。
 
 ## リレーション {#relations}
 

@@ -45,6 +45,9 @@ const parseValue = (value: unknown, depth = 0): GraphqlModelValue | undefined =>
       const inner = parseValue(optional['inner'], depth + 1);
       return inner ? { kind: 'optional', inner } : undefined;
     })
+    .with({ kind: 'output', sdlType: P.string }, ({ sdlType }) =>
+      sdlType.length > 0 ? { kind: 'output', sdlType } : undefined,
+    )
     .otherwise(() => undefined);
 };
 
@@ -143,6 +146,7 @@ const isPublicValue = (value: GraphqlModelValue): boolean =>
   match(value)
     .with({ kind: 'opaque' }, () => false)
     .with({ kind: 'scalar' }, () => true)
+    .with({ kind: 'output' }, () => true)
     .with({ kind: 'array' }, ({ item }) => isPublicValue(item))
     .with({ kind: P.union('nullable', 'optional') }, ({ inner }) => isPublicValue(inner))
     .exhaustive();

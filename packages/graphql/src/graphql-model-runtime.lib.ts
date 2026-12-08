@@ -1,4 +1,6 @@
 import DataLoader from 'dataloader';
+import type { GraphQLOutputType } from 'graphql';
+import { isListType, isNonNullType } from 'graphql';
 import { match } from 'ts-pattern';
 import type {
   GraphqlModelBinding,
@@ -56,9 +58,9 @@ const record = (value: unknown, properties: readonly string[] = []): Source => {
 const isModelId = (value: unknown): boolean => typeof value === 'string';
 
 /**
- * @throws {Error} from graphql-model-runtime.lib.ts:identity
+ * @throws {Error} from graphql-model-runtime.lib.ts:readModelIdentity
  */
-const identity = (value: unknown): string => {
+export const readModelIdentity = (value: unknown): string => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('GraphQL model reference must be an object');
   }
@@ -66,6 +68,8 @@ const identity = (value: unknown): string => {
   if (typeof id === 'string') return id;
   throw new Error('GraphQL model reference must have a string id');
 };
+
+const identity = readModelIdentity;
 
 const matchesScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
   match(name)
@@ -78,6 +82,10 @@ const matchesScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
 const matchesValue = (value: unknown, descriptor: GraphqlModelValue): boolean =>
   match(descriptor)
     .with({ kind: 'opaque' }, () => true)
+    .with(
+      { kind: 'output' },
+      ({ sdlType }) => !sdlType.endsWith('!') || (value !== null && value !== undefined),
+    )
     .with({ kind: 'scalar' }, ({ name }) => matchesScalar(value, name))
     .with({ kind: 'nullable' }, ({ inner }) => value === null || matchesValue(value, inner))
     .with({ kind: 'optional' }, ({ inner }) => value === undefined || matchesValue(value, inner))
@@ -277,17 +285,79 @@ const isReferenceObject = (value: unknown): boolean =>
   !Array.isArray(value) &&
   isModelId(Reflect.get(value, 'id'));
 
+const unwrapNullableType = (outputType: GraphQLOutputType) =>
+  isNonNullType(outputType)
+    ? { inner: outputType.ofType, nullable: false }
+    : { inner: outputType, nullable: true };
+
+/** @throws {Error} from graphql-model-runtime.lib.ts:readModelIdentity */
+const hydrateSingleModel = async (
+  value: unknown,
+  nullable: boolean,
+  allowUndefined: boolean,
+): Promise<Handle | null> => {
+  if (nullable && (value === null || (allowUndefined && value === undefined))) return null;
+  return { id: identity(value) };
+};
+
+/** @throws {Error} */
+const failMissingModelReference = async (): Promise<never> => {
+  throw new Error('GraphQL model reference must be an object');
+};
+
+/** @throws {Error} */
+const hydrateListEntry = (
+  list: readonly unknown[],
+  index: number,
+  elementType: GraphQLOutputType,
+): unknown => {
+  if (Object.getOwnPropertyDescriptor(list, index) === undefined) {
+    return failMissingModelReference();
+  }
+  return hydrateModelOutputInternal(list[index], elementType, false);
+};
+
+/** @throws {Error} from graphql-model-runtime.lib.ts:hydrateModelOutputInternal */
+const hydrateModelOutputInternal = (
+  value: unknown,
+  outputType: GraphQLOutputType,
+  allowUndefined: boolean,
+): unknown => {
+  const { inner, nullable } = unwrapNullableType(outputType);
+  if (isListType(inner)) {
+    if (nullable && (value === null || (allowUndefined && value === undefined))) return null;
+    if (!Array.isArray(value)) throw new Error('GraphQL model reference list must be an array');
+    return Array.from({ length: value.length }, (_, index) =>
+      hydrateListEntry(value, index, inner.ofType),
+    );
+  }
+  return hydrateSingleModel(value, nullable, allowUndefined);
+};
+
+/**
+ * Hydrates model references at any GraphQL output position (single, nullable, list,
+ * or nested list) while preserving sparse-array error paths and never reading extra getters.
+ * @throws {Error} from graphql-model-runtime.lib.ts:hydrateModelOutputInternal
+ */
+export const hydrateModelOutput = (value: unknown, outputType: GraphQLOutputType): unknown =>
+  hydrateModelOutputInternal(value, outputType, true);
+
 // Preserve reference extras while accepting Promise-compatible query implementations.
-const referenceResult = async (
+export const resolveModelReferenceResult = async (
   result: MethodResult,
-  shape: GraphqlModelResultShape,
+  isList: boolean,
 ): Promise<MethodResult> => {
   const value = result.value;
   if (value instanceof Promise) return { value: await value };
-  const immediate = shape.kind === 'many' ? Array.isArray(value) : isReferenceObject(value);
-  if (value === null || immediate) return result;
+  const immediate = isList ? Array.isArray(value) : isReferenceObject(value);
+  if (value === null || value === undefined || immediate) return result;
   return { value: await value };
 };
+
+const referenceResult = (
+  result: MethodResult,
+  shape: GraphqlModelResultShape,
+): Promise<MethodResult> => resolveModelReferenceResult(result, shape.kind === 'many');
 
 const batchField = (
   operation: Operation,

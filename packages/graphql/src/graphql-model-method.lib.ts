@@ -58,7 +58,10 @@ export const findImplementationMethod = (
   return methods.find((method) => method.body !== undefined) ?? methods[0];
 };
 
-/** The resolver's decorated methods, driven by the runtime metadata rather than the syntax. */
+/**
+ * The resolver's decorated methods, driven by the runtime metadata rather than the syntax.
+ * @throws {Error}
+ */
 export const readModelMethods = (
   input: ModelResolverInput,
   reader: ModelTypeReader,
@@ -67,8 +70,11 @@ export const readModelMethods = (
     // Symbol-keyed methods have no GraphQL field name to resolve.
     if (typeof name !== 'string') return [];
     const decorated = decoration(props);
-    const declaration = decorated && findImplementationMethod(input.classNode, name, reader);
-    if (!decorated || !declaration) return [];
+    if (!decorated) return [];
+    const declaration = findImplementationMethod(input.classNode, name, reader);
+    if (!declaration) {
+      throw new Error(`Cannot locate method declaration ${input.resolver}.${name}`);
+    }
     const { kind, fieldName } = decorated;
     const field = typeof fieldName === 'string' ? fieldName : name;
     return [{ resolver: input.resolver, name, kind, fieldName: field, declaration }];

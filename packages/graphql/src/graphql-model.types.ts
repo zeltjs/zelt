@@ -10,6 +10,7 @@ export type GraphqlModelValue =
   | { kind: 'array'; readonly item: GraphqlModelValue }
   | { kind: 'nullable'; readonly inner: GraphqlModelValue }
   | { kind: 'optional'; readonly inner: GraphqlModelValue }
+  | { kind: 'output'; readonly sdlType: string }
   | { kind: 'opaque' };
 
 export type GraphqlModelProperty = {

@@ -85,9 +85,10 @@ const matchesSingleLiteral = (
   ts: TS,
 ): boolean => {
   if (typeof literal === 'string') {
+    const stringFlags =
+      ts.TypeFlags.String | ts.TypeFlags.TemplateLiteral | ts.TypeFlags.StringMapping;
     return (
-      (member.flags & ts.TypeFlags.String) !== 0 ||
-      (member.isStringLiteral() && member.value === literal)
+      (member.flags & stringFlags) !== 0 || (member.isStringLiteral() && member.value === literal)
     );
   }
   if (typeof literal === 'number') {

@@ -3,7 +3,6 @@ import type { ModelTypeReader } from './graphql-model-checker.lib';
 import { typeText } from './graphql-model-checker.lib';
 import type { Result } from './graphql-model-read.lib';
 import { ok, rejected } from './graphql-model-read.lib';
-import { isPublicValue, readModelValue } from './graphql-model-value.lib';
 
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
@@ -39,22 +38,6 @@ export const readModelDeclaration = (
     reader.checker.getPropertiesOfType(type).map((symbol) => [symbol.name, symbol]),
   );
   return ok({ name, type, properties });
-};
-
-/** A property is public unless its name starts with `$`; public ones must have a GraphQL value. */
-export const readModelProperty = (
-  model: ModelDeclaration,
-  name: string,
-  reader: ModelTypeReader,
-): Result<GraphqlModelProperty> => {
-  const symbol = model.properties.get(name);
-  if (!symbol) return rejected(`${model.name} has no property ${name}`);
-  const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
-  const value = readModelValue(reader.checker.getTypeOfSymbol(symbol), reader);
-  if (name.startsWith('$')) return ok({ name, optional, value });
-  if (!isPublicName(name)) return rejected(`invalid public property ${name}`);
-  if (!isPublicValue(value)) return rejected(`unsupported public property ${model.name}.${name}`);
-  return ok({ name, optional, value });
 };
 
 export const isScalarId = (property: GraphqlModelProperty): boolean =>

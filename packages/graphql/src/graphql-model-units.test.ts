@@ -113,10 +113,7 @@ describe('model reference', () => {
       "readonly (Pick<Thing, 'id'> | undefined)[]",
       'rejected: references cannot be undefined; return null instead',
     ],
-    [
-      "Pick<Thing, 'id' | 'label'>",
-      'rejected: must return Pick<Model, \'id\'>, an array of it, or a nullable form; got Pick<Thing, "id" | "label">',
-    ],
+    ["Pick<Thing, 'id' | 'label'>", 'absent'],
     ['string', 'absent'],
   ])('%s → %s', (form, expected) => {
     const { type, reader } = read(form);

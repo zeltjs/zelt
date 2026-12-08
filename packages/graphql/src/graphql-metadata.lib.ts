@@ -13,7 +13,6 @@ export type GraphqlResolverMetadata = {
 
 export type GraphqlOperationKind =
   | 'query'
-  | 'queryData'
   | 'mutation'
   | 'resolveField'
   | 'relation'
@@ -60,7 +59,6 @@ export const getGraphqlControllerMetadata = (
 export const readDirectOperationKind = (
   kind: unknown,
 ): 'query' | 'mutation' | 'resolveField' | undefined => {
-  if (kind === 'queryData') return 'query';
   if (kind === 'query' || kind === 'mutation' || kind === 'resolveField') return kind;
   return undefined;
 };
