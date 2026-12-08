@@ -88,13 +88,13 @@ const collectProviders = (
 };
 
 /** @throws {Error} from graphql-model-discovery.lib.ts:resolvePublicModelValue */
-const resolveSuppliedProperty = async (
+const resolveSuppliedProperty = (
   declaration: ModelDeclaration,
   key: string,
   modelTypes: ReadonlySet<Type>,
   reader: ModelTypeReader,
   outputCtx: TsOutputContext,
-): Promise<Outcome<GraphqlModelProperty>> => {
+): Outcome<GraphqlModelProperty> => {
   const symbol = declaration.properties.get(key);
   if (!symbol) return rejected(`${declaration.name} has no property ${key}`);
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
@@ -108,7 +108,7 @@ const resolveSuppliedProperty = async (
       `${declaration.name}.${key} is a model relation; resolve model references with @Relation`,
     );
   }
-  const value = await resolvePublicModelValue(
+  const value = resolvePublicModelValue(
     declaration.name,
     key,
     symbol,
@@ -124,23 +124,17 @@ const resolveSuppliedProperty = async (
  * The properties a reference is hydrated with; they always include a scalar id.
  * @throws {Error} from graphql-model-ownership.lib.ts:resolveSuppliedProperty
  */
-const hydratedProperties = async (
+const hydratedProperties = (
   model: CollectedModel,
   method: ModelMethod,
   keys: readonly string[],
   modelTypes: ReadonlySet<Type>,
   reader: ModelTypeReader,
   outputCtx: TsOutputContext,
-): Promise<Outcome<readonly GraphqlModelProperty[]>> => {
+): Outcome<readonly GraphqlModelProperty[]> => {
   const properties: GraphqlModelProperty[] = [];
   for (const key of keys) {
-    const property = await resolveSuppliedProperty(
-      model.declaration,
-      key,
-      modelTypes,
-      reader,
-      outputCtx,
-    );
+    const property = resolveSuppliedProperty(model.declaration, key, modelTypes, reader, outputCtx);
     if (property.kind === 'rejected') return at(method, property.reason);
     properties.push(property.value);
   }
@@ -153,34 +147,20 @@ const hydratedProperties = async (
  * A model with a provider is hydrated from it; without one, only its id is known.
  * @throws {Error} from graphql-model-ownership.lib.ts:hydratedProperties
  */
-const defineModel = async (
+const defineModel = (
   model: CollectedModel,
   provider: Provider | undefined,
   modelTypes: ReadonlySet<Type>,
   reader: ModelTypeReader,
   outputCtx: TsOutputContext,
-): Promise<Outcome<GraphqlModelDefinition>> => {
+): Outcome<GraphqlModelDefinition> => {
   if (!provider) {
-    const props = await hydratedProperties(
-      model,
-      model.origin,
-      ['id'],
-      modelTypes,
-      reader,
-      outputCtx,
-    );
+    const props = hydratedProperties(model, model.origin, ['id'], modelTypes, reader, outputCtx);
     return props.kind === 'rejected' ? props : ok({ kind: 'identity', properties: props.value });
   }
   // The input id is part of every supplied row even when the provider's Pick omits it.
   const keys = [...new Set(['id', ...provider.supplies])];
-  const props = await hydratedProperties(
-    model,
-    provider.method,
-    keys,
-    modelTypes,
-    reader,
-    outputCtx,
-  );
+  const props = hydratedProperties(model, provider.method, keys, modelTypes, reader, outputCtx);
   if (props.kind === 'rejected') return props;
   return ok({
     kind: 'provided',
@@ -191,16 +171,16 @@ const defineModel = async (
 };
 
 /** @throws {Error} from graphql-model-ownership.lib.ts:defineModel */
-const defineModels = async (
+const defineModels = (
   models: Models,
   providers: ReadonlyMap<Type, Provider>,
   modelTypes: ReadonlySet<Type>,
   reader: ModelTypeReader,
   outputCtx: TsOutputContext,
-): Promise<Outcome<Definitions>> => {
+): Outcome<Definitions> => {
   const definitions = new Map<Type, GraphqlModelDefinition>();
   for (const [type, model] of models) {
-    const definition = await defineModel(model, providers.get(type), modelTypes, reader, outputCtx);
+    const definition = defineModel(model, providers.get(type), modelTypes, reader, outputCtx);
     if (definition.kind === 'rejected') return definition;
     definitions.set(type, definition.value);
   }
@@ -227,13 +207,13 @@ const checkAgainstSupply = (
 };
 
 /** @throws {Error} from graphql-model-discovery.lib.ts:resolvePublicModelValue */
-const resolveComputedField = async (
+const resolveComputedField = (
   operation: ComputedOperation,
   owner: string,
   modelTypes: ReadonlySet<Type>,
   reader: ModelTypeReader,
   outputCtx: TsOutputContext,
-): Promise<Outcome<GraphqlModelField>> => {
+): Outcome<GraphqlModelField> => {
   const { method, parent, symbol, declaredType, resultType } = operation;
   const qualified = `${owner}.${method.fieldName}`;
   if (isModelRelationType(declaredType, modelTypes, reader)) {
@@ -246,7 +226,7 @@ const resolveComputedField = async (
     );
   }
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
-  const resolved = await resolvePublicModelValue(
+  const resolved = resolvePublicModelValue(
     owner,
     method.fieldName,
     symbol,
@@ -268,20 +248,20 @@ const resolveComputedField = async (
 };
 
 /** @throws {Error} from graphql-model-ownership.lib.ts:resolveComputedField */
-const resolveFieldOperation = async (
+const resolveFieldOperation = (
   operation: FieldOperation,
   models: Models,
   modelTypes: ReadonlySet<Type>,
   reader: ModelTypeReader,
   outputCtx: TsOutputContext,
-): Promise<Outcome<{ readonly owner: string; readonly field: GraphqlModelField }>> => {
+): Outcome<{ readonly owner: string; readonly field: GraphqlModelField }> => {
   if (operation.kind === 'query') {
     const { model, shape } = operation.reference;
     return ok({ owner: 'Query', field: { kind: 'query', target: nameOf(models, model), shape } });
   }
   const owner = nameOf(models, operation.parent.ref.model);
   if (operation.kind === 'computed') {
-    const computed = await resolveComputedField(operation, owner, modelTypes, reader, outputCtx);
+    const computed = resolveComputedField(operation, owner, modelTypes, reader, outputCtx);
     return computed.kind === 'rejected' ? computed : ok({ owner, field: computed.value });
   }
   const target = nameOf(models, operation.target);
@@ -315,14 +295,14 @@ const registerResolvedField = (
 };
 
 /** @throws {Error} from graphql-model-ownership.lib.ts:resolveFieldOperation */
-const collectFields = async (
+const collectFields = (
   operations: readonly ModelOperation[],
   models: Models,
   definitions: Definitions,
   modelTypes: ReadonlySet<Type>,
   reader: ModelTypeReader,
   outputCtx: TsOutputContext,
-): Promise<Outcome<Fields>> => {
+): Outcome<Fields> => {
   const fields: Fields = new Map();
   for (const operation of operations) {
     if (operation.kind === 'provider') continue;
@@ -330,7 +310,7 @@ const collectFields = async (
       operation.kind === 'query' ? 'Query' : nameOf(models, operation.parent.ref.model);
     const supply = checkAgainstSupply(operation, ownerName, definitions);
     if (supply.kind === 'rejected') return supply;
-    const resolved = await resolveFieldOperation(operation, models, modelTypes, reader, outputCtx);
+    const resolved = resolveFieldOperation(operation, models, modelTypes, reader, outputCtx);
     if (resolved.kind === 'rejected') return resolved;
     const added = registerResolvedField(
       fields,
@@ -456,18 +436,18 @@ const namedDefinitions = (
  * @throws {Error} from graphql-model-ownership.lib.ts:defineModels
  * @throws {Error} from graphql-model-ownership.lib.ts:collectFields
  */
-export const resolveOwnership = async (
+export const resolveOwnership = (
   operations: readonly ModelOperation[],
   models: Models,
   reader: ModelTypeReader,
   outputCtx: TsOutputContext,
-): Promise<Outcome<ModelContract>> => {
+): Outcome<ModelContract> => {
   const providers = collectProviders(operations, models);
   if (providers.kind === 'rejected') return providers;
   const modelTypes = new Set(models.keys());
-  const definitions = await defineModels(models, providers.value, modelTypes, reader, outputCtx);
+  const definitions = defineModels(models, providers.value, modelTypes, reader, outputCtx);
   if (definitions.kind === 'rejected') return definitions;
-  const fields = await collectFields(
+  const fields = collectFields(
     operations,
     models,
     definitions.value,

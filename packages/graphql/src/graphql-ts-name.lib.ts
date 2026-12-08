@@ -1,5 +1,6 @@
 import { getReferenceTypeArguments } from '@zeltjs/decorator-metadata/inspect';
 import { compareCodeUnits, toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
+import { readGraphqlScalarMarker } from './graphql-scalar-marker.lib';
 
 type TS = typeof import('typescript');
 type TSType = import('typescript').Type;
@@ -14,7 +15,6 @@ export type TsOutputReader = {
   readonly program: TSProgram;
   readonly ts: TS;
   readonly readModelName?: (type: TSType) => string | undefined;
-  readonly readCustomScalarName?: (type: TSType, typeNode?: TSTypeNode) => string | undefined;
 };
 
 export type DeclaredGraphqlName = {
@@ -48,13 +48,6 @@ export const isDefaultLibDeclaration = (decl: TSDeclaration, program: TSProgram)
 
 export const isDefaultLibSymbol = (symbol: TSSymbol | undefined, program: TSProgram): boolean =>
   Boolean(symbol?.declarations?.some((decl) => isDefaultLibDeclaration(decl, program)));
-
-export const isGraphqlIdMarker = (type: TSType, { checker }: TsOutputReader): boolean => {
-  const brand = checker.getPropertyOfType(type, '__zeltGraphqlScalar');
-  if (!brand || !checker.isTypeAssignableTo(type, checker.getStringType())) return false;
-  const value = checker.getNonNullableType(checker.getTypeOfSymbol(brand));
-  return value.isStringLiteral() && value.value === 'ID';
-};
 
 const symbolIdentity = (symbol: TSSymbol): string => {
   const decl = symbol.declarations?.[0];
@@ -116,9 +109,6 @@ const primitiveArgName = (
 ): DeclaredGraphqlName | undefined => {
   const { flags } = type;
   const { TypeFlags } = reader.ts;
-  if (isGraphqlIdMarker(type, reader)) {
-    return { name: 'ID', identity: 'scalar:ID', label: 'ID', baseName: 'ID' };
-  }
   if ((flags & TypeFlags.Boolean) !== 0) {
     return { name: 'Boolean', identity: 'prim:Boolean', label: 'boolean', baseName: 'Boolean' };
   }
@@ -158,9 +148,23 @@ const literalArgName = (type: TSType, reader: TsOutputReader): DeclaredGraphqlNa
   return { name, identity: `lit:bool:${text}`, label: text, baseName: name };
 };
 
+const nameMarkedScalarArgument = (
+  type: TSType,
+  reader: TsOutputReader,
+): DeclaredGraphqlName | undefined => {
+  const marker = readGraphqlScalarMarker(type, reader);
+  if (marker?.kind === 'id') {
+    return { name: 'ID', identity: 'scalar:ID', label: 'ID', baseName: 'ID' };
+  }
+  if (marker?.kind === 'scalar') {
+    const gql = toGraphqlTypeName(marker.name);
+    return { name: gql, identity: `scalar:${gql}`, label: marker.name, baseName: gql };
+  }
+  return undefined;
+};
+
 const nameSpecialTypeArgument = (
   type: TSType,
-  typeNode: TSTypeNode | undefined,
   reader: TsOutputReader,
 ): DeclaredGraphqlName | undefined => {
   const modelName = reader.readModelName?.(type);
@@ -172,12 +176,11 @@ const nameSpecialTypeArgument = (
       baseName: modelName,
     };
   }
-  const scalarName = reader.readCustomScalarName?.(type, typeNode);
-  if (scalarName) {
-    const gql = toGraphqlTypeName(scalarName);
-    return { name: gql, identity: `scalar:${gql}`, label: scalarName, baseName: gql };
-  }
-  return primitiveArgName(type, reader) ?? literalArgName(type, reader);
+  return (
+    nameMarkedScalarArgument(type, reader) ??
+    primitiveArgName(type, reader) ??
+    literalArgName(type, reader)
+  );
 };
 
 const nameArrayTypeArgument = (
@@ -203,7 +206,7 @@ export const nameTypeArgument = (
   depth = 0,
 ): DeclaredGraphqlName | undefined => {
   if (depth > 20) return undefined;
-  const special = nameSpecialTypeArgument(type, typeNode, reader);
+  const special = nameSpecialTypeArgument(type, reader);
   if (special) return special;
   if (reader.checker.isArrayType(type)) return nameArrayTypeArgument(type, reader, depth);
   return nameNullableOrDeclaredArg(type, typeNode, reader, depth);

@@ -1,10 +1,4 @@
-import type { AnyGqlScalar } from './gql-scalar.lib';
 import { compareCodeUnits, toEnumValue, toGraphqlTypeName } from './graphql-name.lib';
-
-export type GraphqlScalarRef = {
-  readonly modulePath: string;
-  readonly exportName: string;
-};
 
 export type GraphqlTypeRef = {
   readonly type: string;
@@ -23,8 +17,6 @@ export type UnionMemberRegistration = {
 type ScalarOwner = {
   kind: 'scalar';
   readonly name: string;
-  readonly ref?: GraphqlScalarRef;
-  readonly scalar?: AnyGqlScalar;
 };
 
 type ObjectOwner = {
@@ -138,27 +130,18 @@ function throwNameConflict(
   );
 }
 
-const isSameScalarRef = (
-  a: GraphqlScalarRef | undefined,
-  b: GraphqlScalarRef | undefined,
-): boolean => a?.modulePath === b?.modulePath && a?.exportName === b?.exportName;
-
 /** @throws {Error} */
 export const claimGraphqlScalar = (
   registry: GraphqlTypeRegistry,
   rawName: string,
-  entry: { readonly ref?: GraphqlScalarRef; readonly scalar?: AnyGqlScalar } = {},
 ): GraphqlTypeRef => {
   const name = toGraphqlTypeName(rawName);
   const existing = registry.owners.get(name);
   if (existing) {
     if (existing.kind !== 'scalar') throwNameConflict(name, existing, 'scalar');
-    if (!isSameScalarRef(existing.ref, entry.ref)) {
-      throw new Error(`Duplicate GraphQL scalar with incompatible refs: ${name}`);
-    }
     return { type: name, nullable: false };
   }
-  registry.owners.set(name, { kind: 'scalar', name, ...entry });
+  registry.owners.set(name, { kind: 'scalar', name });
   return { type: name, nullable: false };
 };
 
@@ -368,24 +351,12 @@ export const buildRegistryEnumFields = (
     ]),
   );
 
-export const buildRegistryScalarRefs = (
-  registry: GraphqlTypeRegistry,
-): Record<string, GraphqlScalarRef> => {
-  const entries: [string, GraphqlScalarRef][] = [];
+export const buildRegistryScalarNames = (registry: GraphqlTypeRegistry): readonly string[] => {
+  const names: string[] = [];
   for (const owner of registry.owners.values()) {
-    if (owner.kind === 'scalar' && owner.ref) entries.push([owner.name, owner.ref]);
+    if (owner.kind === 'scalar') names.push(owner.name);
   }
-  return Object.fromEntries(entries);
-};
-
-export const buildRegistryScalars = (
-  registry: GraphqlTypeRegistry,
-): Record<string, AnyGqlScalar> => {
-  const entries: [string, AnyGqlScalar][] = [];
-  for (const owner of registry.owners.values()) {
-    if (owner.kind === 'scalar' && owner.scalar) entries.push([owner.name, owner.scalar]);
-  }
-  return Object.fromEntries(entries);
+  return names.toSorted(compareCodeUnits);
 };
 
 export const buildRegistryUnions = (

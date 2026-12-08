@@ -1,3 +1,5 @@
+import type { AnyGqlScalar } from './gql-scalar.lib';
+
 export type GraphqlResolverClass = new (...args: never[]) => object;
 
 // Presence of `schema` distinguishes a schema-first line from a code-first
@@ -27,6 +29,7 @@ export type GraphqlControllerMetadata = {
   readonly key: string;
   readonly path: string;
   readonly resolvers: readonly GraphqlResolverClass[];
+  readonly scalars?: readonly AnyGqlScalar[];
   readonly schema?: GqlSchemaRef;
 };
 

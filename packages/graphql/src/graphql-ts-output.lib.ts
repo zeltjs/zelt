@@ -1,10 +1,14 @@
+import type { AnyGqlScalar } from './gql-scalar.lib';
 import { isValidGraphqlFieldName, toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
+import {
+  isGraphqlScalarMarkerProperty,
+  readGraphqlScalarMarker,
+} from './graphql-scalar-marker.lib';
 import type { TsOutputReader, UnnamedMemberDescriptor } from './graphql-ts-name.lib';
 import {
   genericBaseSymbolName,
   isDefaultLibDeclaration,
   isDefaultLibSymbol,
-  isGraphqlIdMarker,
   nameUnnamedUnionMember,
   readDeclaredGraphqlName,
 } from './graphql-ts-name.lib';
@@ -18,6 +22,7 @@ import {
   buildEnumValues,
   claimGraphqlEnum,
   claimGraphqlObject,
+  claimGraphqlScalar,
   claimGraphqlUnion,
   recordGraphqlEnumField,
   renderGraphqlTypeRef,
@@ -26,6 +31,7 @@ import {
 import {
   analyzeObjectUnionMember,
   assertUnionMembersDistinguishable,
+  classifyUnionMember,
 } from './graphql-union-check.lib';
 
 type TSType = import('typescript').Type;
@@ -43,11 +49,8 @@ export type OutputSite = {
 export type TsOutputContext = {
   readonly reader: TsOutputReader;
   readonly registry: GraphqlTypeRegistry;
-  readonly resolveCustomScalar: (
-    type: TSType,
-    typeNode: TSTypeNode | undefined,
-    path: string,
-  ) => Promise<GraphqlTypeRef | undefined>;
+  readonly registeredScalars: ReadonlyMap<string, AnyGqlScalar>;
+  readonly scalarValueTypes: Map<string, TSType[]>;
 };
 
 type TraversalState = {
@@ -59,7 +62,7 @@ const INITIAL_TRAVERSAL: TraversalState = { depth: 0, inlineStack: new Set() };
 const MAX_GENERIC_EXPANSION_DEPTH = 64;
 
 const isInternalPropertyName = (name: string): boolean =>
-  name.startsWith('__@') || name === '__zeltGraphqlScalar';
+  name.startsWith('__@') || isGraphqlScalarMarkerProperty(name);
 
 const isNullishFlag = (flags: number, ts: TsOutputReader['ts']): boolean =>
   (flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)) !== 0;
@@ -353,12 +356,12 @@ const tryConvertScalarOrEnum = (
   tryConvertNumberScalar(type, site, ctx);
 
 /** @throws {Error} */
-const convertTupleType = async (
+const convertTupleType = (
   type: TSType,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
-): Promise<GraphqlTypeRef> => {
+): GraphqlTypeRef => {
   const { reader, registry } = ctx;
   const elemType = reader.checker.getIndexTypeOfType(type, reader.ts.IndexKind.Number);
   if (!elemType || (elemType.flags & reader.ts.TypeFlags.Never) !== 0) {
@@ -366,7 +369,7 @@ const convertTupleType = async (
       `Empty tuple type '${reader.checker.typeToString(type)}' at ${site.path} cannot be represented in GraphQL SDL`,
     );
   }
-  const inner = await convertTsOutputTypeInternal(elemType, undefined, site, ctx, {
+  const inner = convertTsOutputTypeInternal(elemType, undefined, site, ctx, {
     depth: state.depth + 1,
     inlineStack: new Set([...state.inlineStack, type]),
   });
@@ -383,19 +386,19 @@ const convertTupleType = async (
 };
 
 /** @throws {Error} */
-const convertArrayType = async (
+const convertArrayType = (
   type: TSType,
   typeNode: TSTypeNode | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
-): Promise<GraphqlTypeRef> => {
+): GraphqlTypeRef => {
   const elemType = ctx.reader.checker.getIndexTypeOfType(type, ctx.reader.ts.IndexKind.Number);
   if (!elemType) {
     throw new Error(`Cannot read array element type at ${site.path}`);
   }
   const elemNode = unwrapArrayTypeNode(typeNode, ctx.reader);
-  const inner = await convertTsOutputTypeInternal(elemType, elemNode, site, ctx, {
+  const inner = convertTsOutputTypeInternal(elemType, elemNode, site, ctx, {
     depth: state.depth + 1,
     inlineStack: new Set([...state.inlineStack, type]),
   });
@@ -407,8 +410,7 @@ const convertArrayType = async (
 };
 
 const isNonObjectSpecialType = (type: TSType, reader: TsOutputReader): boolean =>
-  reader.readCustomScalarName?.(type) !== undefined ||
-  isGraphqlIdMarker(type, reader) ||
+  readGraphqlScalarMarker(type, reader) !== undefined ||
   reader.checker.isArrayType(type) ||
   reader.checker.isTupleType(type) ||
   isPureStringBrand(type, reader) ||
@@ -444,7 +446,9 @@ const assertAllObjectUnionMembers = (
   reader: TsOutputReader,
 ): void => {
   for (const member of type.types) {
-    if (!isObjectCandidate(member, reader)) {
+    if (reader.readModelName?.(member) !== undefined) continue;
+    const kind = classifyUnionMember(member, path, reader.checker, reader.ts);
+    if (kind !== 'object') {
       throw new Error(
         `GraphQL union '${reader.checker.typeToString(type)}' at ${path} mixes incompatible or non-object members and cannot be represented in SDL`,
       );
@@ -453,13 +457,13 @@ const assertAllObjectUnionMembers = (
 };
 
 /** @throws {Error} */
-const registerUnionMembers = async (
+const registerUnionMembers = (
   type: TSUnionType,
   unionName: string,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
-): Promise<readonly UnionMemberRegistration[]> => {
+): readonly UnionMemberRegistration[] => {
   const { reader } = ctx;
   const members = type.types;
   const memberDeclared = members.map((m) => readUnionMemberDeclaredName(m, reader));
@@ -485,7 +489,7 @@ const registerUnionMembers = async (
     if (!memberType || !analysis || !descriptor) continue;
     const hint =
       memberDeclared[i]?.name ?? nameUnnamedUnionMember(unionName, descriptor, descriptors);
-    const memberRef = await convertTsOutputTypeInternal(
+    const memberRef = convertTsOutputTypeInternal(
       memberType,
       undefined,
       { nameHint: hint, path: `${site.path}|${hint}` },
@@ -502,18 +506,18 @@ const registerUnionMembers = async (
 };
 
 /** @throws {Error} */
-const convertObjectUnionType = async (
+const convertObjectUnionType = (
   type: TSUnionType,
   typeNode: TSTypeNode | undefined,
   outerAliasName: string | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
-): Promise<GraphqlTypeRef> => {
+): GraphqlTypeRef => {
   assertAllObjectUnionMembers(type, site.path, ctx.reader);
   const declared = readDeclaredGraphqlName(type, typeNode, ctx.reader);
   const unionName = toGraphqlTypeName(declared?.name ?? outerAliasName ?? site.nameHint);
-  const registrations = await registerUnionMembers(type, unionName, site, ctx, state);
+  const registrations = registerUnionMembers(type, unionName, site, ctx, state);
   return claimGraphqlUnion(
     ctx.registry,
     unionName,
@@ -623,20 +627,20 @@ const collectValidObjectProperties = (
 };
 
 /** @throws {Error} */
-const populateObjectFields = async (
+const populateObjectFields = (
   claimed: import('./graphql-type-registry.lib').ClaimedObject,
   props: readonly TSSymbol[],
   site: OutputSite,
   ctx: TsOutputContext,
   nextState: TraversalState,
-): Promise<void> => {
+): void => {
   const { reader, registry } = ctx;
   for (const prop of props) {
     const propName = prop.getName();
     const propType = reader.checker.getTypeOfSymbol(prop);
     const propNode = matchingPropertyTypeNode(prop, propType, reader);
     const optional = (prop.flags & reader.ts.SymbolFlags.Optional) !== 0;
-    const propRef = await convertTsOutputTypeInternal(
+    const propRef = convertTsOutputTypeInternal(
       propType,
       propNode,
       {
@@ -670,14 +674,14 @@ const resolveObjectIdentity = (
 };
 
 /** @throws {Error} */
-const convertObjectType = async (
+const convertObjectType = (
   type: TSType,
   typeNode: TSTypeNode | undefined,
   outerAliasName: string | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
-): Promise<GraphqlTypeRef> => {
+): GraphqlTypeRef => {
   const { reader, registry } = ctx;
   validatePlainObjectShape(type, site.path, reader);
 
@@ -694,26 +698,83 @@ const convertObjectType = async (
     const inlineStack = target.isDeclared
       ? new Set<TSType>()
       : new Set([...state.inlineStack, type]);
-    await populateObjectFields(claimed, props, site, ctx, { depth: state.depth + 1, inlineStack });
+    populateObjectFields(claimed, props, site, ctx, { depth: state.depth + 1, inlineStack });
   }
 
   return { type: claimed.name, nullable: false };
 };
 
 /** @throws {Error} */
-const convertLeafOutputType = async (
+const assertRegisteredScalar = (name: string, path: string, ctx: TsOutputContext): string => {
+  const graphqlName = toGraphqlTypeName(name);
+  const registered = ctx.registeredScalars.get(graphqlName);
+  if (!registered) {
+    throw new Error(
+      `GraphQL scalar ${graphqlName} at ${path} is not registered. Register it on the endpoint: graphql({ scalars: [...] }).`,
+    );
+  }
+  if (registered.name !== name) {
+    throw new Error(
+      `GraphQL scalar ${name} at ${path} is not registered: the endpoint registers ${registered.name} (which also normalizes to ${graphqlName}). Register ${name} instead, or mark the value with ${registered.name}.`,
+    );
+  }
+  return graphqlName;
+};
+
+/** @throws {Error} */
+const recordScalarValueType = (
+  graphqlName: string,
+  value: TSType,
+  path: string,
+  ctx: TsOutputContext,
+): void => {
+  const previous = ctx.scalarValueTypes.get(graphqlName) ?? [];
+  const { checker } = ctx.reader;
+  const conflict = previous.find(
+    (existing) =>
+      !(checker.isTypeAssignableTo(existing, value) && checker.isTypeAssignableTo(value, existing)),
+  );
+  if (conflict) {
+    throw new Error(
+      `GraphQL scalar name conflict for ${graphqlName} at ${path}: value type '${checker.typeToString(value)}' is incompatible with '${checker.typeToString(conflict)}'.`,
+    );
+  }
+  if (!previous.includes(value)) {
+    ctx.scalarValueTypes.set(graphqlName, [...previous, value]);
+  }
+};
+
+/** @throws {Error} */
+const convertMarkedScalar = (
+  type: TSType,
+  site: OutputSite,
+  ctx: TsOutputContext,
+): GraphqlTypeRef | undefined => {
+  const marker = readGraphqlScalarMarker(type, ctx.reader);
+  if (!marker) return undefined;
+  if (marker.kind === 'broken') {
+    throw new Error(`${marker.problem} (at ${site.path})`);
+  }
+  if (marker.kind === 'id') return { type: 'ID', nullable: false };
+  const graphqlName = assertRegisteredScalar(marker.name, site.path, ctx);
+  recordScalarValueType(graphqlName, marker.value, site.path, ctx);
+  return claimGraphqlScalar(ctx.registry, graphqlName);
+};
+
+/** @throws {Error} */
+const convertLeafOutputType = (
   type: TSType,
   typeNode: TSTypeNode | undefined,
   outerAliasName: string | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
-): Promise<GraphqlTypeRef | undefined> => {
+): GraphqlTypeRef | undefined => {
   const modelName = ctx.reader.readModelName?.(type);
   if (modelName) return { type: modelName, nullable: false };
-  const customScalar = await ctx.resolveCustomScalar(type, typeNode, site.path);
-  if (customScalar) return customScalar;
-  if (isGraphqlIdMarker(type, ctx.reader)) return { type: 'ID', nullable: false };
-  return tryConvertScalarOrEnum(type, typeNode, outerAliasName, site, ctx);
+  return (
+    convertMarkedScalar(type, site, ctx) ??
+    tryConvertScalarOrEnum(type, typeNode, outerAliasName, site, ctx)
+  );
 };
 
 /** @throws {Error} */
@@ -724,7 +785,7 @@ const convertCompositeOutputType = (
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
-): Promise<GraphqlTypeRef> => {
+): GraphqlTypeRef => {
   const { reader } = ctx;
   if (reader.checker.isTupleType(type)) return convertTupleType(type, site, ctx, state);
   if (reader.checker.isArrayType(type)) return convertArrayType(type, typeNode, site, ctx, state);
@@ -740,16 +801,16 @@ const convertCompositeOutputType = (
 };
 
 /** @throws {Error} */
-const convertNonNullOutputType = async (
+const convertNonNullOutputType = (
   type: TSType,
   typeNode: TSTypeNode | undefined,
   outerAliasName: string | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
-): Promise<GraphqlTypeRef> => {
+): GraphqlTypeRef => {
   rejectUnsupportedFlags(type, site.path, ctx.reader);
-  const leaf = await convertLeafOutputType(type, typeNode, outerAliasName, site, ctx);
+  const leaf = convertLeafOutputType(type, typeNode, outerAliasName, site, ctx);
   if (leaf) return leaf;
   return convertCompositeOutputType(type, typeNode, outerAliasName, site, ctx, state);
 };
@@ -778,13 +839,13 @@ const assertValidTraversal = (
 };
 
 /** @throws {Error} */
-const convertTsOutputTypeInternal = async (
+const convertTsOutputTypeInternal = (
   type: TSType,
   typeNode: TSTypeNode | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
-): Promise<GraphqlTypeRef> => {
+): GraphqlTypeRef => {
   assertValidTraversal(type, site, ctx.reader, state);
 
   const nullable =
@@ -795,7 +856,7 @@ const convertTsOutputTypeInternal = async (
   }
 
   const unwrappedNode = unwrapNonNullTypeNode(typeNode, ctx.reader);
-  const inner = await convertNonNullOutputType(
+  const inner = convertNonNullOutputType(
     nonNull,
     unwrappedNode.node,
     unwrappedNode.outerAliasName,
@@ -812,5 +873,4 @@ export const convertTsOutputType = (
   typeNode: TSTypeNode | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
-): Promise<GraphqlTypeRef> =>
-  convertTsOutputTypeInternal(type, typeNode, site, ctx, INITIAL_TRAVERSAL);
+): GraphqlTypeRef => convertTsOutputTypeInternal(type, typeNode, site, ctx, INITIAL_TRAVERSAL);

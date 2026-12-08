@@ -7,10 +7,8 @@ import {
 import { assertName } from 'graphql';
 import type { GqlSchemaResolver, GraphqlArgsSchemaRef } from './analyze-gql-args.lib';
 import { extractGraphqlArgsRef, resolveGraphqlArgs } from './analyze-gql-args.lib';
-import {
-  createLegacyScalarLoader,
-  resolveLegacyScalarRefFromNode,
-} from './graphql-legacy-scalar.lib';
+import type { AnyGqlScalar } from './gql-scalar.lib';
+import { indexGqlScalars } from './gql-scalar.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import type { DirectMethodEntry, ModelAnalysis } from './graphql-model-analysis.lib';
 import { discoverGraphqlModels, resolveGraphqlModelAnalysis } from './graphql-model-analysis.lib';
@@ -36,12 +34,10 @@ import type { GraphqlTypeRegistry } from './graphql-type-registry.lib';
 import {
   addFieldToObject,
   buildRegistryEnumFields,
-  buildRegistryScalarRefs,
-  buildRegistryScalars,
+  buildRegistryScalarNames,
   buildRegistryUnionLiterals,
   buildRegistryUnions,
   claimGraphqlObject,
-  claimGraphqlScalar,
   createGraphqlTypeRegistry,
   recordGraphqlEnumField,
   renderGraphqlTypeRef,
@@ -58,7 +54,7 @@ export type GenerateSdlOptions = {
   readonly tsconfig?: string;
   readonly schemaAdapter?: GraphqlSchemaAdapter;
   readonly schemaResolver?: GqlSchemaResolver;
-  readonly scalarResolver?: GqlSchemaResolver;
+  readonly scalars?: readonly AnyGqlScalar[];
   readonly onWarning?: (warning: string) => void;
 };
 
@@ -186,7 +182,7 @@ const registerDirectRootMethod = async (
     state.outputCtx.reader,
     `${entry.resolverName}.${entry.methodName}`,
   );
-  const ref = await convertTsOutputType(
+  const ref = convertTsOutputType(
     returnType,
     returnNode,
     {
@@ -212,7 +208,7 @@ const registerDirectRootMethod = async (
 };
 
 /** @throws {Error} */
-const resolveDirectFieldParent = async (entry: DirectMethodEntry, state: AnalysisState) => {
+const resolveDirectFieldParent = (entry: DirectMethodEntry, state: AnalysisState) => {
   const param = entry.declaration.parameters[0];
   if (!param) {
     throw new Error(
@@ -238,7 +234,7 @@ const resolveDirectFieldParent = async (entry: DirectMethodEntry, state: Analysi
       `@ResolveField() ${entry.resolverName}.${entry.methodName} cannot attach field '${entry.fieldName}' to ${existingOwner.kind} type ${parentDeclared.name}`,
     );
   }
-  await convertTsOutputType(
+  convertTsOutputType(
     parentType,
     param.type,
     {
@@ -272,13 +268,13 @@ const registerDirectFieldMethod = async (
       `args() on @ResolveField() is not supported yet: ${entry.resolverName}.${entry.methodName}`,
     );
   }
-  const claimed = await resolveDirectFieldParent(entry, state);
+  const claimed = resolveDirectFieldParent(entry, state);
   const { returnType, returnNode } = readAwaitedReturn(
     entry.declaration,
     state.outputCtx.reader,
     `${entry.resolverName}.${entry.methodName}`,
   );
-  const ref = await convertTsOutputType(
+  const ref = convertTsOutputType(
     returnType,
     returnNode,
     {
@@ -388,13 +384,14 @@ const buildSdl = (roots: RootFields, definitions: readonly string[]): string => 
   return parts.length > 0 ? `${parts.join('\n\n')}\n` : '';
 };
 
+/** @throws {Error} */
 const createAnalysisState = (
   cached: CachedProgram,
   modelNameByType: ReadonlyMap<TSType, string>,
   options: GenerateSdlOptions,
 ): AnalysisState => {
   const registry = createGraphqlTypeRegistry(new Set(modelNameByType.values()), options.onWarning);
-  const loadLegacyScalar = createLegacyScalarLoader(options);
+  const registeredScalars = indexGqlScalars(options.scalars ?? []);
   const modelReader = { checker: cached.checker, ts: cached.ts };
   const reader: TsOutputReader = {
     checker: cached.checker,
@@ -408,12 +405,8 @@ const createAnalysisState = (
   const outputCtx: TsOutputContext = {
     reader,
     registry,
-    resolveCustomScalar: async (_type, typeNode) => {
-      const ref = resolveLegacyScalarRefFromNode(typeNode, cached.checker, cached.ts);
-      if (!ref) return undefined;
-      const loaded = await loadLegacyScalar(ref);
-      return claimGraphqlScalar(registry, loaded.name, { ref: loaded.ref, scalar: loaded.scalar });
-    },
+    registeredScalars,
+    scalarValueTypes: new Map(),
   };
   return {
     registry,
@@ -428,6 +421,7 @@ const assembleGeneratedRuntime = (
   state: AnalysisState,
   analysis: ModelAnalysis,
 ): GeneratedGraphqlRuntime => {
+  const scalarNames = buildRegistryScalarNames(state.registry);
   const unionLiterals = buildRegistryUnionLiterals(state.registry);
   return {
     schemaSdl,
@@ -436,8 +430,7 @@ const assembleGeneratedRuntime = (
       ? { models: analysis.models, modelFields: analysis.fields }
       : {}),
     enumFields: buildRegistryEnumFields(state.registry),
-    scalarRefs: buildRegistryScalarRefs(state.registry),
-    scalars: buildRegistryScalars(state.registry),
+    ...(scalarNames.length > 0 ? { scalarNames } : {}),
     unions: buildRegistryUnions(state.registry),
     ...(Object.keys(unionLiterals).length > 0 ? { unionLiterals } : {}),
   };
@@ -452,7 +445,7 @@ const analyzeResolvers = async (
   const inputs = resolvers.map((resolver) => inspectResolverInProgram(resolver, cached));
   const discovery = discoverGraphqlModels(inputs);
   const state = createAnalysisState(cached, discovery.modelNameByType, options);
-  const analysis = await resolveGraphqlModelAnalysis(discovery, state.outputCtx);
+  const analysis = resolveGraphqlModelAnalysis(discovery, state.outputCtx);
 
   for (const entry of discovery.directMethods) {
     if (entry.kind === 'query' || entry.kind === 'mutation') {

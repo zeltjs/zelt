@@ -23,7 +23,7 @@ import {
 } from 'graphql';
 import { GraphqlArgsValidationError, runWithGraphqlArgs } from './args.lib';
 import type { AnyGqlScalar } from './gql-scalar.lib';
-import { parseGqlScalar } from './gql-scalar.lib';
+import { indexGqlScalars } from './gql-scalar.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import type {
   GraphqlModelBinding,
@@ -60,11 +60,7 @@ export type GeneratedGraphqlRuntime = {
   readonly models?: GraphqlModels;
   readonly modelFields?: GraphqlModelFields;
   readonly enumFields?: Record<string, Record<string, Readonly<Record<string, string>>>>;
-  readonly scalarRefs?: Record<
-    string,
-    { readonly modulePath: string; readonly exportName: string }
-  >;
-  readonly scalars?: Record<string, AnyGqlScalar>;
+  readonly scalarNames?: readonly string[];
   readonly unions?: Record<string, Record<string, readonly string[]>>;
   readonly unionLiterals?: Record<
     string,
@@ -88,6 +84,7 @@ export type GraphqlRequestPayload = {
 export type CreateGraphqlExecutorOptions = {
   readonly runtime: GeneratedGraphqlRuntime;
   readonly resolvers: readonly GraphqlResolverClass[];
+  readonly scalars?: readonly AnyGqlScalar[];
   readonly resolveResolver: (resolver: GraphqlResolverClass) => object | Promise<object>;
   readonly validationRules?: readonly import('graphql').ValidationRule[];
 };
@@ -192,37 +189,6 @@ const parseRuntimeEnumFields = (
   return output;
 };
 
-const parseRuntimeScalarRefs = (
-  value: unknown,
-): NonNullable<GeneratedGraphqlRuntime['scalarRefs']> | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const output: NonNullable<GeneratedGraphqlRuntime['scalarRefs']> = {};
-  for (const [typeName, refValue] of Object.entries(record)) {
-    const ref = toObject(refValue);
-    if (!ref) return undefined;
-    const modulePath = readProperty(ref, 'modulePath');
-    const exportName = readProperty(ref, 'exportName');
-    if (typeof modulePath !== 'string' || typeof exportName !== 'string') return undefined;
-    output[typeName] = { modulePath, exportName };
-  }
-  return output;
-};
-
-const parseRuntimeScalars = (
-  value: unknown,
-): NonNullable<GeneratedGraphqlRuntime['scalars']> | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const output: NonNullable<GeneratedGraphqlRuntime['scalars']> = {};
-  for (const [typeName, scalarValue] of Object.entries(record)) {
-    const scalar = parseGqlScalar(scalarValue);
-    if (!scalar) return undefined;
-    output[typeName] = scalar;
-  }
-  return output;
-};
-
 const parseStringArray = (value: unknown): readonly string[] | undefined => {
   if (!Array.isArray(value)) return undefined;
   return value.every((entry) => typeof entry === 'string') ? value : undefined;
@@ -267,24 +233,14 @@ const addOptionalRuntimeEnumFields = (
   return enumFields ? { ...runtime, enumFields } : undefined;
 };
 
-const addOptionalRuntimeScalarRefs = (
+const addOptionalRuntimeScalarNames = (
   runtime: GeneratedGraphqlRuntime,
   record: object,
 ): GeneratedGraphqlRuntime | undefined => {
-  const scalarRefsValue = readProperty(record, 'scalarRefs');
-  if (scalarRefsValue === undefined) return runtime;
-  const scalarRefs = parseRuntimeScalarRefs(scalarRefsValue);
-  return scalarRefs ? { ...runtime, scalarRefs } : undefined;
-};
-
-const addOptionalRuntimeScalars = (
-  runtime: GeneratedGraphqlRuntime,
-  record: object,
-): GeneratedGraphqlRuntime | undefined => {
-  const scalarsValue = readProperty(record, 'scalars');
-  if (scalarsValue === undefined) return runtime;
-  const scalars = parseRuntimeScalars(scalarsValue);
-  return scalars ? { ...runtime, scalars } : undefined;
+  const scalarNamesValue = readProperty(record, 'scalarNames');
+  if (scalarNamesValue === undefined) return runtime;
+  const scalarNames = parseStringArray(scalarNamesValue);
+  return scalarNames ? { ...runtime, scalarNames } : undefined;
 };
 
 const toUnionLiteralValue = (value: unknown): readonly [string | number | boolean] | undefined =>
@@ -359,8 +315,7 @@ const addOptionalRuntimeModels = (
 
 const OPTIONAL_RUNTIME_PARSERS = [
   addOptionalRuntimeEnumFields,
-  addOptionalRuntimeScalarRefs,
-  addOptionalRuntimeScalars,
+  addOptionalRuntimeScalarNames,
   addOptionalRuntimeUnions,
   addOptionalRuntimeUnionLiterals,
   addOptionalRuntimeModels,
@@ -646,13 +601,37 @@ const attachEnumFieldResolvers = (
   }
 };
 
-const attachScalarSerializers = (schema: GraphQLSchema, runtime: GeneratedGraphqlRuntime): void => {
-  for (const [typeName, scalar] of Object.entries(runtime.scalars ?? {})) {
-    const type = schema.getType(typeName);
-    if (!(type instanceof GraphQLScalarType)) continue;
-    const serialize = scalar.codec.serialize;
-    if (typeof serialize !== 'function') continue;
-    type.coerceOutputValue = (value: unknown) => Reflect.apply(serialize, scalar.codec, [value]);
+const attachScalarCodec = (type: GraphQLScalarType, scalar: AnyGqlScalar): void => {
+  const { serialize, parseValue } = scalar.codec;
+  if (typeof serialize === 'function') {
+    const fn = (value: unknown): unknown => Reflect.apply(serialize, scalar.codec, [value]);
+    type.serialize = fn;
+    type.coerceOutputValue = fn;
+  }
+  if (typeof parseValue === 'function') {
+    const fn = (value: unknown): unknown => Reflect.apply(parseValue, scalar.codec, [value]);
+    type.parseValue = fn;
+    type.coerceInputValue = fn;
+  }
+};
+
+/** @throws {Error} */
+const attachScalarSerializers = (
+  schema: GraphQLSchema,
+  runtime: GeneratedGraphqlRuntime,
+  scalars: readonly AnyGqlScalar[],
+): void => {
+  const registered = indexGqlScalars(scalars);
+  for (const name of runtime.scalarNames ?? []) {
+    if (!registered.has(name)) {
+      throw new Error(
+        `GraphQL scalar ${name} is in the schema and is not registered. Add the scalar to the endpoint: graphql({ scalars: [...] }).`,
+      );
+    }
+  }
+  for (const [name, scalar] of registered) {
+    const type = schema.getType(name);
+    if (type instanceof GraphQLScalarType) attachScalarCodec(type, scalar);
   }
 };
 
@@ -726,12 +705,13 @@ const enrichValidationErrors = (result: ExecutionResult): ExecutionResult => {
 
 /** Builds a schema once while keeping model caches local to each operation.
  * @throws {Error} from graphql-model-schema.lib.ts:validateGraphqlModelSchema
+ * @throws {Error} from graphql-runtime.lib.ts:attachScalarSerializers
  */
 export const createGraphqlExecution = (options: CreateGraphqlExecutorOptions): GraphqlExecution => {
   const schema = buildSchema(options.runtime.schemaSdl);
   validateGraphqlModelSchema(options.runtime, schema);
   const invoke = createResolverInvoker(options);
-  attachScalarSerializers(schema, options.runtime);
+  attachScalarSerializers(schema, options.runtime, options.scalars ?? []);
   attachUnionResolvers(schema, options.runtime);
   attachBindingResolvers(schema, options.runtime, invoke);
   attachModelPropertyResolvers(schema, options.runtime);

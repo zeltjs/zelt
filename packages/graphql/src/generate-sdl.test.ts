@@ -101,8 +101,8 @@ type MoneyValue = {
   readonly cents: number;
 };
 
-export const MoneyScalar = gqlScalar<MoneyValue>('Money', {
-  serialize: (value) => value.cents,
+export const MoneyScalar = gqlScalar('Money', {
+  serialize: (value: MoneyValue) => value.cents,
 });
 
 type PricePublic = {
@@ -205,9 +205,10 @@ describe('generateSdlForResolvers', () => {
     });
   });
 
-  it('emits custom scalar SDL and runtime refs from GqlOutput scalar fields', async () => {
+  it('emits custom scalar SDL and runtime scalarNames from GqlOutput scalar fields', async () => {
     const runtime = await generateGraphqlRuntimeForResolvers([ScalarResolver], {
       tsconfig: resolve(__dirname, '../tsconfig.json'),
+      scalars: [MoneyScalar],
     });
 
     expect(runtime.schemaSdl).toContain('scalar Money');
@@ -218,10 +219,7 @@ describe('generateSdlForResolvers', () => {
   label: String!
   amount: Money!
 }`);
-    expect(runtime.scalarRefs).toEqual({
-      Money: { modulePath: __filename, exportName: 'MoneyScalar' },
-    });
-    expect(runtime.scalars?.['Money']?.codec.serialize).toBe(MoneyScalar.codec.serialize);
+    expect(runtime.scalarNames).toEqual(['Money']);
   });
 
   it('emits named object union SDL and runtime member fields', async () => {

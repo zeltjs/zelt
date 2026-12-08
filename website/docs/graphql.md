@@ -144,6 +144,96 @@ enum FailureNotFoundType {
 
 Because single string literals (`'Success'`, `'Failure'`, `'NOT_FOUND'`, `'FORBIDDEN'`) become 1-value GraphQL enums, client type generators such as `gql.tada` and `graphql-codegen` reading `.zelt/graphql/<key>.runtime.graphql` preserve narrow discriminated union types end to end.
 
+### Custom Scalars (`gqlScalar`, `GqlOutput`, and `scalars`) {#custom-scalars}
+
+Define a custom scalar with `gqlScalar('Name', { serialize })`, mark output types with `GqlOutput<typeof Scalar>`, and register the scalar codec on the endpoint via `graphql({ path, resolvers, scalars: [...] })`:
+
+```ts
+// @filename: scalars.ts
+import type { GqlOutput } from '@zeltjs/graphql';
+import { gqlScalar } from '@zeltjs/graphql';
+
+export type MoneyValue = { readonly cents: number };
+
+export const MoneyScalar = gqlScalar('Money', {
+  serialize: (value: MoneyValue) => `$${(value.cents / 100).toFixed(2)}`,
+});
+
+export type Money = GqlOutput<typeof MoneyScalar>;
+
+// @filename: billing.resolver.ts
+import { Result } from '@praha/byethrow';
+import type { ID } from '@zeltjs/graphql';
+import { Query, ResolveField, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import type { Money } from './scalars';
+
+type NotFound = { readonly kind: 'NOT_FOUND'; readonly sku: string };
+
+type Product = {
+  readonly id: ID;
+  readonly price: Money;
+  readonly discountedPrice: Money;
+};
+
+@Resolver()
+export class BillingResolver {
+  // Direct @Query returning a custom scalar
+  @Query()
+  shippingFee(): Money {
+    return { cents: 500 };
+  }
+
+  // Custom scalar inside @praha/byethrow Result -> ResultMoneyNotFound / SuccessMoney
+  @Query()
+  quotePrice(): Result.Result<Money, NotFound> {
+    return Result.succeed({ cents: 1299 });
+  }
+
+  // Model reference whose supplied and computed fields use custom scalars
+  @Query()
+  product(): Pick<Product, 'id'> {
+    return { id: 'p1' };
+  }
+
+  @ResolveMultiField()
+  loadProducts(
+    refs: readonly Pick<Product, 'id'>[],
+  ): ReadonlyMap<Product['id'], Pick<Product, 'price'>> {
+    return new Map(refs.map(({ id }) => [id, { price: { cents: 2000 } }]));
+  }
+
+  @ResolveField()
+  discountedPrice(parent: Pick<Product, 'price'>): Product['discountedPrice'] {
+    return { cents: parent.price.cents - 250 };
+  }
+}
+
+// @filename: app.ts
+// ---cut---
+import { createApp, http } from '@zeltjs/core';
+import { graphql } from '@zeltjs/graphql';
+import { BillingResolver } from './billing.resolver';
+import { MoneyScalar } from './scalars';
+
+export const app = createApp([
+  http({
+    children: [
+      graphql({
+        path: '/graphql',
+        resolvers: [BillingResolver],
+        scalars: [MoneyScalar],
+      }),
+    ],
+  }),
+]);
+```
+
+How type-level custom scalar markers work:
+
+- **Plain-value assignable & distinct**: `GqlOutput<typeof MoneyScalar>` attaches an optional type-level marker (`__zeltGraphqlScalar`) so plain `MoneyValue` objects stay assignable, while two distinct scalars over the same underlying TypeScript type (for example `CentsScalar` and `DollarsScalar`) remain distinct in TypeScript and GraphQL SDL.
+- **Works everywhere `ts.Type` flows**: The marker survives type aliases, inferred return types, generics, `Result` / object unions (producing deterministic names like `ResultMoneyNotFound` and `SuccessMoney`), and Model fields (both `@ResolveMultiField` properties and `@ResolveField` computed fields).
+- **Build-time & startup DI validation**: Every custom scalar used in an endpoint's schema must be registered in `graphql({ path, resolvers, scalars: [...] })`. Omitting a scalar fails SDL generation at build time and fails runtime initialization at startup if the prebuilt `scalarNames` list references an unregistered scalar. Generated `.zelt/graphql/<key>.runtime.ts` files remain pure JSON data with no generated scalar module imports.
+
 ### Output Type Conversion Policy {#output-type-policy}
 
 Code-first resolvers convert TypeScript return types directly from `ts.Type` to GraphQL SDL according to three principles:

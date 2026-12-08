@@ -144,6 +144,96 @@ enum FailureNotFoundType {
 
 `'Success'`・`'Failure'`・`'NOT_FOUND'`・`'FORBIDDEN'` のような単一文字列リテラルは 1 値の GraphQL `enum` として出力されるため、`.zelt/graphql/<key>.runtime.graphql` を読み込む `gql.tada` や `graphql-codegen` でもクライアント側の判別可能ユニオン型が `string` に広がらず狭い型のまま保たれます。
 
+### カスタムスカラー（`gqlScalar`・`GqlOutput`・`scalars` 登録） {#custom-scalars}
+
+カスタムスカラーは `gqlScalar('Name', { serialize })` で定義し、出力型には `GqlOutput<typeof Scalar>` を付けます。エンドポイント側では `graphql({ path, resolvers, scalars: [...] })` にスカラーコーデックを登録します。
+
+```ts
+// @filename: scalars.ts
+import type { GqlOutput } from '@zeltjs/graphql';
+import { gqlScalar } from '@zeltjs/graphql';
+
+export type MoneyValue = { readonly cents: number };
+
+export const MoneyScalar = gqlScalar('Money', {
+  serialize: (value: MoneyValue) => `$${(value.cents / 100).toFixed(2)}`,
+});
+
+export type Money = GqlOutput<typeof MoneyScalar>;
+
+// @filename: billing.resolver.ts
+import { Result } from '@praha/byethrow';
+import type { ID } from '@zeltjs/graphql';
+import { Query, ResolveField, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import type { Money } from './scalars';
+
+type NotFound = { readonly kind: 'NOT_FOUND'; readonly sku: string };
+
+type Product = {
+  readonly id: ID;
+  readonly price: Money;
+  readonly discountedPrice: Money;
+};
+
+@Resolver()
+export class BillingResolver {
+  // 直接 @Query からカスタムスカラーを返す
+  @Query()
+  shippingFee(): Money {
+    return { cents: 500 };
+  }
+
+  // @praha/byethrow の Result 内のカスタムスカラー -> ResultMoneyNotFound / SuccessMoney
+  @Query()
+  quotePrice(): Result.Result<Money, NotFound> {
+    return Result.succeed({ cents: 1299 });
+  }
+
+  // 供給プロパティ・計算フィールドの両方にカスタムスカラーを持つ Model
+  @Query()
+  product(): Pick<Product, 'id'> {
+    return { id: 'p1' };
+  }
+
+  @ResolveMultiField()
+  loadProducts(
+    refs: readonly Pick<Product, 'id'>[],
+  ): ReadonlyMap<Product['id'], Pick<Product, 'price'>> {
+    return new Map(refs.map(({ id }) => [id, { price: { cents: 2000 } }]));
+  }
+
+  @ResolveField()
+  discountedPrice(parent: Pick<Product, 'price'>): Product['discountedPrice'] {
+    return { cents: parent.price.cents - 250 };
+  }
+}
+
+// @filename: app.ts
+// ---cut---
+import { createApp, http } from '@zeltjs/core';
+import { graphql } from '@zeltjs/graphql';
+import { BillingResolver } from './billing.resolver';
+import { MoneyScalar } from './scalars';
+
+export const app = createApp([
+  http({
+    children: [
+      graphql({
+        path: '/graphql',
+        resolvers: [BillingResolver],
+        scalars: [MoneyScalar],
+      }),
+    ],
+  }),
+]);
+```
+
+型レベルのカスタムスカラーマーカーの特徴：
+
+- **元の値のまま代入可能かつスカラーごとに区別可能**: `GqlOutput<typeof MoneyScalar>` は省略可能な型マーカー（`__zeltGraphqlScalar`）を付与するため、通常の `MoneyValue` オブジェクトをそのまま代入できます。一方、同じ TypeScript 型を基盤とする別々のスカラー（例: `CentsScalar` と `DollarsScalar`）は TypeScript 上でも GraphQL SDL 上でも明確に区別されます。
+- **すべての出力位置で同一に動作**: マーカーは型エイリアス・推論された戻り値型・ジェネリクス・`Result` やオブジェクトユニオン（`ResultMoneyNotFound` や `SuccessMoney` を自動生成）・Model フィールド（`@ResolveMultiField` の供給プロパティおよび `@ResolveField` の計算フィールド）すべてでそのまま機能します。
+- **ビルド時・起動時の DI 検証**: エンドポイントのスキーマで使われるカスタムスカラーはすべて `graphql({ path, resolvers, scalars: [...] })` に登録する必要があります。`scalars` への登録漏れはビルド時の SDL 生成でエラーとなり、起動時にも prebuilt の `scalarNames` に対して未登録スカラーがあればエラーになります。生成される `.zelt/graphql/<key>.runtime.ts` はスカラーモジュールの `import` を持たない純粋な JSON データです。
+
 ### 出力型の変換ポリシー {#output-type-policy}
 
 Code-first のリゾルバでは、TypeScript の戻り値型（`ts.Type`）を次の 3 原則に従って GraphQL SDL へ直接変換します。

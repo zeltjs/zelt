@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { gqlScalar } from './gql-scalar.lib';
 import { Mutation, Query, ResolveMultiField, Resolver } from './graphql.decorator';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import { computeGraphqlPrebuiltHash } from './prebuilt-hash.lib';
@@ -155,5 +156,24 @@ describe('computeGraphqlPrebuiltHash', () => {
     ]);
 
     expect(a).not.toBe(b);
+  });
+
+  it('includes registered scalar names independent of scalar array order', async () => {
+    const MoneyScalar = gqlScalar('Money', { serialize: (v: number) => v });
+    const DateScalar = gqlScalar('DateTime', { serialize: (v: string) => v });
+    const none = await computeGraphqlPrebuiltHash('/graphql', [ResolverA as GraphqlResolverClass]);
+    const inOrder = await computeGraphqlPrebuiltHash(
+      '/graphql',
+      [ResolverA as GraphqlResolverClass],
+      [MoneyScalar, DateScalar],
+    );
+    const reversed = await computeGraphqlPrebuiltHash(
+      '/graphql',
+      [ResolverA as GraphqlResolverClass],
+      [DateScalar, MoneyScalar],
+    );
+
+    expect(inOrder).not.toBe(none);
+    expect(inOrder).toBe(reversed);
   });
 });

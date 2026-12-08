@@ -71,10 +71,12 @@ Application code may use these APIs directly:
 - `gqlScalar()`
 - `GqlOutput`
 
-`graphql({ path, resolvers, schema? })` declares the endpoint. Whether the
+`graphql({ path, resolvers, scalars?, schema? })` declares the endpoint. Whether the
 endpoint is code-first or schema-first is decided per endpoint, by whether
 `schema` is passed: omit it for code-first, or pass the `schema` export from
-a `zelt graphql codegen`-generated helper for schema-first. Either way,
+a `zelt graphql codegen`-generated helper for schema-first. Pass custom
+`gqlScalar()` codecs in `scalars` for any `GqlOutput<typeof Scalar>` types used
+by the endpoint's resolvers. Either way,
 `graphql()` never references the generated runtime directly — that is
 supplied separately, through the adapter's `prebuilt` option (see Build flow
 below).
@@ -231,6 +233,60 @@ Single string literal discriminants such as `Result`'s `type: 'Success' | 'Failu
 `enum FailureNotFoundType { FAILURE }`), so GraphQL clients using `gql.tada` or `graphql-codegen`
 against the generated `.zelt/graphql/<key>.runtime.graphql` schema keep narrow discriminated
 union types instead of widening to `string`.
+
+### Custom scalars (`gqlScalar`, `GqlOutput`, and `scalars`)
+
+Define a custom scalar with `gqlScalar('Name', { serialize })` and mark output
+types with `GqlOutput<typeof Scalar>`:
+
+```ts
+import { createApp, http } from '@zeltjs/core';
+import type { GqlOutput } from '@zeltjs/graphql';
+import { gqlScalar, graphql, Query, Resolver } from '@zeltjs/graphql';
+
+export const MoneyScalar = gqlScalar('Money', {
+  serialize: (value: { readonly cents: number }) => value.cents,
+});
+
+export type Money = GqlOutput<typeof MoneyScalar>;
+
+@Resolver()
+class BillingResolver {
+  @Query()
+  total(): Money {
+    return { cents: 1299 };
+  }
+}
+
+export const app = createApp([
+  http({
+    children: [
+      graphql({
+        path: '/graphql',
+        resolvers: [BillingResolver],
+        scalars: [MoneyScalar],
+      }),
+    ],
+  }),
+]);
+```
+
+`GqlOutput<typeof Scalar>` carries a type-level marker (`__zeltGraphqlScalar`)
+while remaining assignable from plain values of the scalar's underlying type.
+Because the marker lives in `ts.Type`, it works identically across direct
+queries and mutations, inferred return types, nested objects, `@praha/byethrow`
+`Result` / unions (producing names such as `ResultMoneyNotFound` and
+`SuccessMoney`), and Model fields (`@ResolveMultiField` properties and
+`@ResolveField` computed fields) — even when two distinct scalars share the same
+underlying TypeScript type.
+
+Register every custom scalar used by an endpoint in `graphql({ path, resolvers, scalars: [...] })`:
+- **Build-time validation**: omitting a scalar from `scalars` fails SDL
+  generation with an error pointing to `graphql({ scalars: [...] })`.
+- **Startup validation & pure-data prebuilt**: `.zelt/graphql/<key>.runtime.ts`
+  stores only JSON data (`scalarNames`) with no generated scalar imports, and
+  startup verifies every listed scalar is registered in `scalars` and included in
+  `resolversHash`.
 
 ## Model layer (on-demand ID resolution and batching)
 

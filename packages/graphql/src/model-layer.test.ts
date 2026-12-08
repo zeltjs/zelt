@@ -19,8 +19,8 @@ const tsconfig = resolve(__dirname, '../tsconfig.json');
 
 type TimestampValue = { readonly iso: string };
 
-export const TimestampScalar = gqlScalar<TimestampValue>('Timestamp', {
-  serialize: (value) => value.iso,
+export const TimestampScalar = gqlScalar('Timestamp', {
+  serialize: (value: TimestampValue) => value.iso,
 });
 
 type Address = {
@@ -181,6 +181,7 @@ describe('unified model layer on top of the output type engine', () => {
     const warnings: string[] = [];
     const runtime = await generateGraphqlRuntimeForResolvers([UserResolver, PostResolver], {
       tsconfig,
+      scalars: [TimestampScalar],
       onWarning: (w) => warnings.push(w),
     });
 
@@ -219,22 +220,21 @@ describe('unified model layer on top of the output type engine', () => {
     expect(runtime.schemaSdl).toContain('featuredPost: ResultPostNotFound!');
     expect(runtime.schemaSdl).toContain('publishedAt: Timestamp!');
 
-    // Manifest has no modelFields.Query (no top-level Pick<Model, 'id'> query) and survives JSON round-trip
+    // Manifest has no modelFields.Query (no top-level Pick<Model, 'id'> query) and survives pure JSON round-trip
     expect(runtime.modelFields?.['Query']).toBeUndefined();
-    const { scalars: _liveScalars, ...jsonRuntime } = runtime;
-    const serialized: unknown = JSON.parse(
-      JSON.stringify({ runtime: jsonRuntime, resolversHash: 'h1' }),
-    );
+    expect(runtime.scalarNames).toEqual(['Timestamp']);
+    const serialized: unknown = JSON.parse(JSON.stringify({ runtime, resolversHash: 'h1' }));
     const parsed = parseGraphqlPrebuiltEntry(serialized);
     expect(parsed).toBeDefined();
     expect(parsed?.runtime.models).toEqual(runtime.models);
     expect(parsed?.runtime.modelFields).toEqual(runtime.modelFields);
-    expect(parseGraphqlPrebuiltEntry({ runtime, resolversHash: 'h1' })).toBeDefined();
+    expect(parsed?.runtime.scalarNames).toEqual(['Timestamp']);
 
     // Execute paginated query + nested model fields + relations
     const pageResult = await executeGraphqlRequest({
       runtime,
       resolvers: [UserResolver, PostResolver],
+      scalars: [TimestampScalar],
       resolveResolver: (Cls) => new Cls(),
       request: {
         query: `{
@@ -341,6 +341,7 @@ describe('unified model layer on top of the output type engine', () => {
     const mixedResult = await executeGraphqlRequest({
       runtime,
       resolvers: [UserResolver, PostResolver],
+      scalars: [TimestampScalar],
       resolveResolver: (Cls) => new Cls(),
       request: {
         query: `{
@@ -400,6 +401,7 @@ describe('unified model layer on top of the output type engine', () => {
     const mutationResult = await executeGraphqlRequest({
       runtime,
       resolvers: [UserResolver, PostResolver],
+      scalars: [TimestampScalar],
       resolveResolver: (Cls) => new Cls(),
       request: {
         query: `mutation {

@@ -207,14 +207,14 @@ export const discoverGraphqlModels = (inputs: readonly ModelResolverInput[]): Mo
  * @throws {Error} from graphql-model-analysis.lib.ts:fail
  * @throws {Error} from graphql-model-ownership.lib.ts:resolveOwnership
  */
-export const resolveGraphqlModelAnalysis = async (
+export const resolveGraphqlModelAnalysis = (
   discovery: ModelDiscovery,
   outputCtx: TsOutputContext,
-): Promise<ModelAnalysis> => {
+): ModelAnalysis => {
   if (!discovery.reader || discovery.models.size === 0) {
     return { models: {}, fields: {}, bindings: {}, modelQueryMethods: [] };
   }
-  const contract = await resolveOwnership(
+  const contract = resolveOwnership(
     discovery.operations,
     discovery.models,
     discovery.reader,

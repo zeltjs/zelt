@@ -258,8 +258,8 @@ enum StockStatus {
   });
 });
 
-const RuntimeMoneyScalar = gqlScalar<{ readonly cents: number }>('Money', {
-  serialize: (value) => value.cents,
+const RuntimeMoneyScalar = gqlScalar('Money', {
+  serialize: (value: { readonly cents: number }) => value.cents,
 });
 
 type RuntimeSearchResult =
@@ -284,9 +284,7 @@ type PricePublic {
           price: { resolver: 'ScalarRuntimeResolver', method: 'price' },
         },
       },
-      scalars: {
-        Money: RuntimeMoneyScalar,
-      },
+      scalarNames: ['Money'],
     } satisfies GeneratedGraphqlRuntime;
 
     @Resolver()
@@ -300,6 +298,7 @@ type PricePublic {
     const result = await executeGraphqlRequest({
       runtime: scalarRuntime,
       resolvers: [ScalarRuntimeResolver],
+      scalars: [RuntimeMoneyScalar],
       resolveResolver: (resolver) => new resolver() as object,
       request: { query: '{ price { amount } }' },
     });

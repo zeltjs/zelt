@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { readGraphqlArgs } from './args.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import { getGraphqlControllerMetadata, getResolverMetadata } from './graphql-metadata.lib';
-import { graphql, Mutation, Query, ResolveField, Resolver } from './index';
+import { gqlScalar, graphql, Mutation, Query, ResolveField, Resolver } from './index';
 import { computeGraphqlPrebuiltHash } from './prebuilt-hash.lib';
 
 type UserPublic = {
@@ -91,6 +91,34 @@ describe('graphql HTTP child helper', () => {
       resolvers: [UserResolver],
       schema,
     });
+  });
+
+  it('carries `scalars` through to controller metadata and rejects duplicates eagerly', () => {
+    const MoneyScalar = gqlScalar('Money', {
+      serialize: (v: { readonly cents: number }) => v.cents,
+    });
+    const child = graphql({
+      path: '/graphql',
+      resolvers: [UserResolver],
+      scalars: [MoneyScalar],
+    });
+    const controller = child.blueprint().getControllers()[0];
+    if (!controller) throw new Error('missing controller');
+
+    expect(getGraphqlControllerMetadata(controller)).toEqual({
+      key: 'graphql',
+      path: '/graphql',
+      resolvers: [UserResolver],
+      scalars: [MoneyScalar],
+    });
+
+    expect(() =>
+      graphql({
+        path: '/graphql',
+        resolvers: [UserResolver],
+        scalars: [MoneyScalar, MoneyScalar],
+      }),
+    ).toThrow(/registered twice/);
   });
 
   it('accepts a `name` made only of letters, digits, underscores, and hyphens', () => {

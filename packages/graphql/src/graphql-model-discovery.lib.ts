@@ -1,4 +1,3 @@
-import { resolveLegacyScalarRefFromNode } from './graphql-legacy-scalar.lib';
 import type { GraphqlModelValue } from './graphql-model.types';
 import type { ModelTypeReader } from './graphql-model-checker.lib';
 import { arrayElement, withoutNullish } from './graphql-model-checker.lib';
@@ -8,17 +7,20 @@ import { ok } from './graphql-model-read.lib';
 import { readShape } from './graphql-model-reference.lib';
 import { isPublicValue, readModelValue } from './graphql-model-value.lib';
 import { toPascalCase } from './graphql-name.lib';
+import {
+  isGraphqlScalarMarkerProperty,
+  readGraphqlScalarMarker,
+} from './graphql-scalar-marker.lib';
 import type { TsOutputContext } from './graphql-ts-output.lib';
 import { convertTsOutputType, matchingPropertyTypeNode } from './graphql-ts-output.lib';
 import { recordGraphqlEnumField, renderGraphqlTypeRef } from './graphql-type-registry.lib';
 
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
-type TypeNode = import('typescript').TypeNode;
 
 const isIgnoredProperty = (prop: Symbol, ts: ModelTypeReader['ts']): boolean => {
   const name = prop.getName();
-  if (name.startsWith('__@') || name === '__zeltGraphqlScalar') return true;
+  if (name.startsWith('__@') || isGraphqlScalarMarkerProperty(name)) return true;
   if (name.startsWith('#') || name.startsWith('__#')) return true;
   return (prop.flags & ts.SymbolFlags.Method) !== 0;
 };
@@ -37,6 +39,7 @@ const walkModelReferences = (
 ): Result<null> => {
   if (visited.has(type)) return ok(null);
   visited.add(type);
+  if (readGraphqlScalarMarker(type, reader) !== undefined) return ok(null);
 
   const pick = readModelIdPick(type, reader);
   if (pick.kind === 'rejected') return pick;
@@ -148,24 +151,6 @@ export const isModelRelationType = (
   return models.has(target) || referencesRawModel(target, models, reader, new Set());
 };
 
-const hasLegacyScalarRefNode = (
-  node: import('typescript').TypeReferenceNode,
-  reader: ModelTypeReader,
-): boolean =>
-  resolveLegacyScalarRefFromNode(node, reader.checker, reader.ts) !== undefined ||
-  (node.typeArguments ?? []).some((arg) => hasLegacyScalarNode(arg, reader));
-
-const hasLegacyScalarNode = (node: TypeNode | undefined, reader: ModelTypeReader): boolean => {
-  if (!node) return false;
-  const { ts } = reader;
-  if (ts.isParenthesizedTypeNode(node) || ts.isTypeOperatorNode(node)) {
-    return hasLegacyScalarNode(node.type, reader);
-  }
-  if (ts.isArrayTypeNode(node)) return hasLegacyScalarNode(node.elementType, reader);
-  if (ts.isUnionTypeNode(node)) return node.types.some((t) => hasLegacyScalarNode(t, reader));
-  return ts.isTypeReferenceNode(node) && hasLegacyScalarRefNode(node, reader);
-};
-
 const isFullBoolean = (type: Type, reader: ModelTypeReader): boolean => {
   const { TypeFlags } = reader.ts;
   if ((type.flags & TypeFlags.Boolean) !== 0) return true;
@@ -175,20 +160,26 @@ const isFullBoolean = (type: Type, reader: ModelTypeReader): boolean => {
   return spellings.has('true') && spellings.has('false');
 };
 
-const containsNonPlainScalar = (type: Type, reader: ModelTypeReader): boolean => {
-  const inner = withoutNullish(type, reader).type;
-  const elem = arrayElement(inner, reader);
-  if (elem) return containsNonPlainScalar(elem, reader);
-  if (isFullBoolean(inner, reader) || inner.isIntersection()) return false;
-  if (inner.isUnion()) return inner.types.some((m) => containsNonPlainScalar(m, reader));
-  const { TypeFlags } = reader.ts;
+const isSpecialScalarFlag = (type: Type, ts: ModelTypeReader['ts']): boolean => {
+  const { TypeFlags } = ts;
   const specialFlags =
     TypeFlags.StringLiteral |
     TypeFlags.TemplateLiteral |
     TypeFlags.StringMapping |
     TypeFlags.NumberLiteral |
     TypeFlags.BooleanLiteral;
-  return (inner.flags & specialFlags) !== 0;
+  return (type.flags & specialFlags) !== 0;
+};
+
+const containsNonPlainScalar = (type: Type, reader: ModelTypeReader): boolean => {
+  const inner = withoutNullish(type, reader).type;
+  const elem = arrayElement(inner, reader);
+  if (elem) return containsNonPlainScalar(elem, reader);
+  const marker = readGraphqlScalarMarker(inner, reader);
+  if (marker !== undefined) return marker.kind !== 'id';
+  if (isFullBoolean(inner, reader) || inner.isIntersection()) return false;
+  if (inner.isUnion()) return inner.types.some((m) => containsNonPlainScalar(m, reader));
+  return isSpecialScalarFlag(inner, reader.ts);
 };
 
 /**
@@ -197,7 +188,7 @@ const containsNonPlainScalar = (type: Type, reader: ModelTypeReader): boolean =>
  * to `convertTsOutputType`.
  * @throws {Error} from graphql-ts-output.lib.ts:convertTsOutputType
  */
-export const resolvePublicModelValue = async (
+export const resolvePublicModelValue = (
   modelName: string,
   propName: string,
   symbol: Symbol,
@@ -205,13 +196,13 @@ export const resolvePublicModelValue = async (
   optional: boolean,
   reader: ModelTypeReader,
   outputCtx: TsOutputContext,
-): Promise<GraphqlModelValue> => {
+): GraphqlModelValue => {
   const propNode = matchingPropertyTypeNode(symbol, propType, outputCtx.reader);
-  if (!hasLegacyScalarNode(propNode, reader) && !containsNonPlainScalar(propType, reader)) {
+  if (!containsNonPlainScalar(propType, reader)) {
     const basic = readModelValue(propType, reader);
     if (isPublicValue(basic)) return basic;
   }
-  const ref = await convertTsOutputType(
+  const ref = convertTsOutputType(
     propType,
     propNode,
     {

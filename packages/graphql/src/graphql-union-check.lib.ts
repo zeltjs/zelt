@@ -1,3 +1,7 @@
+import {
+  isGraphqlScalarMarkerProperty,
+  readGraphqlScalarMarker,
+} from './graphql-scalar-marker.lib';
 import type { UnionMemberLiterals } from './graphql-type-registry.lib';
 
 type TS = typeof import('typescript');
@@ -13,7 +17,36 @@ export type UnionMemberAnalysis = {
 };
 
 const isInternalPropertyName = (name: string): boolean =>
-  name.startsWith('__@') || name === '__zeltGraphqlScalar';
+  name.startsWith('__@') || isGraphqlScalarMarkerProperty(name);
+
+export type UnionMemberKind = 'object' | 'scalar' | 'non-object';
+
+const isPlainObjectType = (member: TSType, ts: TS): boolean => {
+  if ((member.flags & ts.TypeFlags.Object) !== 0) return true;
+  return (
+    member.isIntersection() &&
+    member.types.every((part) => (part.flags & ts.TypeFlags.Object) !== 0)
+  );
+};
+
+/**
+ * Classifies a non-nullish union member type and surfaces broken scalar markers cleanly.
+ * @throws {Error}
+ */
+export const classifyUnionMember = (
+  member: TSType,
+  path: string,
+  checker: TSTypeChecker,
+  ts: TS,
+): UnionMemberKind => {
+  const marker = readGraphqlScalarMarker(member, { checker, ts });
+  if (marker?.kind === 'broken') {
+    throw new Error(`${marker.problem} (at ${path})`);
+  }
+  if (marker !== undefined) return 'scalar';
+  if (checker.isArrayType(member) || checker.isTupleType(member)) return 'non-object';
+  return isPlainObjectType(member, ts) ? 'object' : 'non-object';
+};
 
 const isPrototypeAccessor = (prop: TSSymbol, ts: TS): boolean => {
   const decls = prop.declarations ?? [];

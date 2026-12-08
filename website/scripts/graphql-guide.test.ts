@@ -1,8 +1,8 @@
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { App, ConfiguredFeature } from '@zeltjs/core';
-import type { GraphqlResolverClass } from '@zeltjs/graphql';
-import { computeGraphqlPrebuiltHash } from '@zeltjs/graphql';
+import type { AnyGqlScalar, GraphqlResolverClass } from '@zeltjs/graphql';
+import { computeGraphqlPrebuiltHash, isGqlScalar } from '@zeltjs/graphql';
 import { generateGraphqlRuntimeForResolvers } from '@zeltjs/graphql/codegen';
 import { valibotAdapter } from '@zeltjs/validator-valibot/openapi';
 import { buildSchema, printSchema } from 'graphql';
@@ -40,6 +40,12 @@ function asApp(value: unknown): unknown {
   return value;
 }
 
+function asScalar(value: unknown): AnyGqlScalar;
+function asScalar(value: unknown): unknown {
+  if (!isGqlScalar(value)) throw new Error('Guide module does not export a gqlScalar');
+  return value;
+}
+
 type Endpoint = {
   readonly schemaSdl: string;
   readonly query: (source: string) => Promise<unknown>;
@@ -49,17 +55,24 @@ const startGuideApp = async (
   dir: string,
   appFile: string,
   resolverExports: readonly (readonly [string, string])[],
+  scalarExports: readonly (readonly [string, string])[] = [],
 ): Promise<Endpoint> => {
   const resolvers = await Promise.all(
     resolverExports.map(async ([file, name]) =>
       asResolver((await importModule(join(dir, file)))[name]),
     ),
   );
+  const scalars = await Promise.all(
+    scalarExports.map(async ([file, name]) =>
+      asScalar((await importModule(join(dir, file)))[name]),
+    ),
+  );
   const runtime = await generateGraphqlRuntimeForResolvers(resolvers, {
     tsconfig: join(dir, 'tsconfig.json'),
     schemaAdapter: valibotAdapter,
+    scalars,
   });
-  const resolversHash = await computeGraphqlPrebuiltHash('/graphql', resolvers);
+  const resolversHash = await computeGraphqlPrebuiltHash('/graphql', resolvers, scalars);
   const app = asApp((await importModule(join(dir, appFile)))['app']);
   const running = await app.createRuntime({
     prebuilt: { version: 1, features: { graphql: { graphql: { runtime, resolversHash } } } },
@@ -171,6 +184,41 @@ describe.each(Object.entries(guides))('GraphQL guide (%s)', (lang, { path, names
           type: 'FAILURE',
           error: { kind: 'FORBIDDEN', reason: 'insufficient_role' },
         },
+      },
+    });
+  }, 15_000);
+
+  it('runs the custom scalar example across direct queries, Result unions, and Model fields', async () => {
+    const { ts } = await load();
+    const block = findBlock(
+      ts,
+      (code) => code.includes('class BillingResolver'),
+      'BillingResolver',
+    );
+    const dir = await project(block, 'custom-scalars');
+    const endpoint = await startGuideApp(
+      dir,
+      'app.ts',
+      [['billing.resolver.ts', 'BillingResolver']],
+      [['scalars.ts', 'MoneyScalar']],
+    );
+    expect(endpoint.schemaSdl).toContain('scalar Money');
+    expect(endpoint.schemaSdl).toContain(
+      'union ResultMoneyNotFound = FailureNotFound | SuccessMoney',
+    );
+    expect(endpoint.schemaSdl).toContain('price: Money!');
+    expect(endpoint.schemaSdl).toContain('discountedPrice: Money!');
+    expect(
+      await endpoint.query(`{
+        shippingFee
+        quotePrice { ... on SuccessMoney { type value } }
+        product { id price discountedPrice }
+      }`),
+    ).toEqual({
+      data: {
+        shippingFee: '$5.00',
+        quotePrice: { type: 'SUCCESS', value: '$12.99' },
+        product: { id: 'p1', price: '$20.00', discountedPrice: '$17.50' },
       },
     });
   }, 15_000);
