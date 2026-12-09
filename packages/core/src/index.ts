@@ -168,6 +168,7 @@ export { middlewareOptions, middlewareValue, request } from './features/http/req
 export type {
   ExtractRequestBody,
   ExtractRequestBodyInput,
+  ExtractRequestBodyIssue,
   HasRequestBody,
   RequestAccessor,
   RequestBodyAccessor,

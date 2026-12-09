@@ -139,10 +139,19 @@ requestBody:
   "code": "VALIDATION_FAILED",
   "issues": [
     {
+      "message": "Invalid email: Received \"x\"",
+      "path": ["email"],
       "kind": "validation",
       "type": "email",
-      "message": "Invalid email",
-      "path": ["email"]
+      "expected": null
+    },
+    {
+      "message": "Invalid length: Expected >=3 but received 2",
+      "path": ["name"],
+      "kind": "validation",
+      "type": "min_length",
+      "expected": ">=3",
+      "requirement": 3
     }
   ]
 }

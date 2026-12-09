@@ -125,6 +125,33 @@ describe('validated route request body', () => {
   });
 });
 
+type EmailIssue = {
+  readonly message: string;
+  readonly path: readonly (string | number)[];
+  type: 'email';
+};
+type LengthIssue = {
+  readonly message: string;
+  readonly path: readonly (string | number)[];
+  type: 'min_length';
+  requirement: 3;
+};
+type IssueHandler = (
+  req?: RequestBodyAccessor<ValidatedBody, ValidatedBody, EmailIssue | LengthIssue>,
+) => Promise<ReplyData<{ message: string }, 201, 'json'>>;
+type IssueClient = ReturnType<typeof hc<BuildAppType<[Route<'POST', '/issues', IssueHandler>]>>>;
+
+describe('validated route error body', () => {
+  it('types the validation issues by the schema behind the request body', () => {
+    type Response = Awaited<ReturnType<IssueClient['issues']['$post']>>;
+    type ErrorResponse = Extract<Response, { status: 400 }>;
+    type Issue = Awaited<ReturnType<ErrorResponse['json']>>['issues'][number];
+
+    expectTypeOf<Issue['type']>().toEqualTypeOf<'email' | 'min_length'>();
+    expectTypeOf<Extract<Issue, { type: 'min_length' }>['requirement']>().toEqualTypeOf<3>();
+  });
+});
+
 describe('reply data conversion', () => {
   const _mixedHandler = (found: boolean) => {
     if (!found)

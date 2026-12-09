@@ -2,11 +2,13 @@ import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { getCookie } from 'hono/cookie';
 import { captureContext } from '../../../../kernel';
 
+import type { ValidationIssue } from '../../error/error.types';
 import { UnsupportedMediaTypeException } from '../../http.exceptions';
 import {
   AsyncValidationUnsupportedException,
   ValidationFailedException,
 } from '../validated.exceptions';
+import type { ValidationIssueOf } from '../validation-issue.types';
 import { bodyRaw, getBody } from './body.lib';
 import { getHonoContext } from './hono-context.lib';
 import { pathParam } from './path-param.lib';
@@ -15,6 +17,7 @@ import { resolveClientIp } from './resolve-client-ip.lib';
 declare const __zeltRequestBodyBrand: unique symbol;
 declare const __zeltRequestBodyType: unique symbol;
 declare const __zeltRequestBodyInputType: unique symbol;
+declare const __zeltRequestBodyIssueType: unique symbol;
 
 type RequestAccessorBase<TBody> = {
   body(): Promise<TBody>;
@@ -33,10 +36,16 @@ type RequestAccessorBase<TBody> = {
 export type RequestAccessor<TBody = unknown> = RequestAccessorBase<TBody>;
 
 // TInput is what a client sends before the schema's transforms; TBody is what the handler receives after them.
-export type RequestBodyAccessor<TBody, TInput = TBody> = RequestAccessor<TBody> & {
+// TIssue is the shape of each issue a client receives when validation fails.
+export type RequestBodyAccessor<
+  TBody,
+  TInput = TBody,
+  TIssue extends ValidationIssue = ValidationIssue,
+> = RequestAccessor<TBody> & {
   [__zeltRequestBodyBrand]: true;
   readonly [__zeltRequestBodyType]: TBody;
   readonly [__zeltRequestBodyInputType]: TInput;
+  readonly [__zeltRequestBodyIssueType]: TIssue;
 };
 
 export type ExtractRequestBody<H> =
@@ -44,6 +53,11 @@ export type ExtractRequestBody<H> =
 
 export type ExtractRequestBodyInput<H> =
   NonNullable<H> extends Record<typeof __zeltRequestBodyInputType, infer T> ? T : never;
+
+export type ExtractRequestBodyIssue<H> =
+  NonNullable<H> extends Record<typeof __zeltRequestBodyIssueType, infer T extends ValidationIssue>
+    ? T
+    : never;
 
 export type HasRequestBody<H> =
   NonNullable<H> extends Record<typeof __zeltRequestBodyBrand, true> ? true : false;
@@ -75,7 +89,10 @@ const validateBody = <Schema extends StandardSchemaV1>(
     throw new AsyncValidationUnsupportedException({});
   }
   if (result.issues) {
-    throw new ValidationFailedException({ issues: result.issues });
+    throw new ValidationFailedException({
+      issues: result.issues,
+      vendor: schema['~standard'].vendor,
+    });
   }
   return result.value;
 };
@@ -86,7 +103,11 @@ export function request(): RequestAccessor<unknown>;
 export function request<Schema extends StandardSchemaV1>(
   schema: Schema,
   opts?: { target?: ValidationTarget },
-): RequestBodyAccessor<StandardSchemaV1.InferOutput<Schema>, StandardSchemaV1.InferInput<Schema>>;
+): RequestBodyAccessor<
+  StandardSchemaV1.InferOutput<Schema>,
+  StandardSchemaV1.InferInput<Schema>,
+  ValidationIssueOf<Schema>
+>;
 /** @throws {ZeltContextNotAvailableError | ZeltRouteConfigurationError | BadRequestException | UnsupportedMediaTypeException | AsyncValidationUnsupportedException | ValidationFailedException} */
 export function request<Schema extends StandardSchemaV1>(
   schema?: Schema,
