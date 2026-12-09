@@ -70,7 +70,7 @@ export const app = createApp([
 
 ## Code-first {#code-first}
 
-In Zelt's Code-first, **`@Query` must only return target IDs (`Pick<Model, 'id'>`)**. From this foundation, target selection and field resolution progress step by step.
+In Zelt's Code-first, **a `@Query` that resolves a model returns only target IDs (`Pick<Model, 'id'>`)**. From this foundation, target selection and field resolution progress step by step.
 
 The model type declares public fields and private properties used during resolution. The GraphQL type consists of the TypeScript model properties excluding keys starting with `$`. `@ResolveField` and `@Relation` define how declared model fields are resolved.
 
@@ -1032,18 +1032,18 @@ HTTP transport conforms to `graphql-http` and execution is powered by `graphql-j
 
 ## Queries without model resolution
 
-`@QueryData()` publishes the returned value directly. No `id` or model definition is required.
+A `@Query()` that does not return `Pick<Model, 'id'>` publishes the returned value directly. No `id` or model definition is required.
 
 ```ts
-import { QueryData, Resolver } from '@zeltjs/graphql';
+import { Query, Resolver } from '@zeltjs/graphql';
 
 @Resolver()
 export class StatusResolver {
-  @QueryData()
+  @Query()
   health() {
     return { status: true };
   }
 }
 ```
 
-The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@QueryData('fieldName')` for an explicit field name. An `id` property remains ordinary data. Direct data and model queries can share a resolver class.
+The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@Query('fieldName')` for an explicit field name. An `id` property remains ordinary data; only `Pick<Model, 'id'>` (or an array or nullable form of it) is resolved as a model. Direct data queries, mutations, and model queries can share a resolver class.
