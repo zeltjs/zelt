@@ -1,5 +1,6 @@
 import type {
   ExtractRequestBodyInput,
+  ExtractRequestBodyIssue,
   HasRequestBody,
   HttpReply,
   HttpReplyFormat,
@@ -21,20 +22,29 @@ export type ExtractPathParams<P extends string> = string extends P
       ? { [K in Param]: string }
       : Record<string, never>;
 
-export type ExtractHandlerBody<H extends (...args: never[]) => unknown> = H extends (
+// The parameter that requests a validated body; never when the handler reads no body.
+type BodyParam<H extends (...args: never[]) => unknown> = H extends (
   a0: infer A0,
   ...r0: infer _R0
 ) => unknown
-  ? ExtractRequestBodyInput<A0> extends never
-    ? H extends (b0: infer _B0, a1: infer A1, ...r1: infer _R1) => unknown
-      ? ExtractRequestBodyInput<A1> extends never
-        ? H extends (c0: infer _C0, c1: infer _C1, a2: infer A2, ...r2: infer _R2) => unknown
-          ? ExtractRequestBodyInput<A2>
+  ? HasRequestBody<A0> extends true
+    ? A0
+    : H extends (b0: infer _B0, a1: infer A1, ...r1: infer _R1) => unknown
+      ? HasRequestBody<A1> extends true
+        ? A1
+        : H extends (c0: infer _C0, c1: infer _C1, a2: infer A2, ...r2: infer _R2) => unknown
+          ? HasRequestBody<A2> extends true
+            ? A2
+            : never
           : never
-        : ExtractRequestBodyInput<A1>
       : never
-    : ExtractRequestBodyInput<A0>
   : never;
+
+export type ExtractHandlerBody<H extends (...args: never[]) => unknown> = [BodyParam<H>] extends [
+  never,
+]
+  ? never
+  : ExtractRequestBodyInput<BodyParam<H>>;
 
 type ReplyData = HttpReply<unknown, HttpStatusCode, HttpReplyFormat>;
 
@@ -59,23 +69,15 @@ export type ExtractResponse<H extends (...args: never[]) => unknown> = WrapRaw<
   Awaited<ReturnType<H>>
 >;
 
-export type ExtractValidationErrors<H extends (...args: never[]) => unknown> = (
-  H extends (a0: infer A0, ...r0: infer _R0) => unknown
-    ? HasRequestBody<A0> extends true
-      ? true
-      : H extends (b0: infer _B0, a1: infer A1, ...r1: infer _R1) => unknown
-        ? HasRequestBody<A1> extends true
-          ? true
-          : H extends (c0: infer _C0, c1: infer _C1, a2: infer A2, ...r2: infer _R2) => unknown
-            ? HasRequestBody<A2> extends true
-              ? true
-              : false
-            : false
-        : false
-    : false
-) extends true
-  ? TypedResponse<JSONParsed<ValidationErrorBody>, 400, 'json'>
-  : never;
+export type ExtractValidationErrors<H extends (...args: never[]) => unknown> = [
+  BodyParam<H>,
+] extends [never]
+  ? never
+  : TypedResponse<
+      JSONParsed<ValidationErrorBody<ExtractRequestBodyIssue<BodyParam<H>>>>,
+      400,
+      'json'
+    >;
 
 // === Route type ===
 

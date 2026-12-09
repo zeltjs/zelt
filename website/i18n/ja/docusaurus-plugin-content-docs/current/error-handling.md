@@ -27,14 +27,27 @@ Zeltは、Honoの`HTTPException`をベースにしたシンプルなエラーハ
   "code": "VALIDATION_FAILED",
   "issues": [
     {
+      "message": "Invalid email: Received \"x\"",
+      "path": ["email"],
       "kind": "validation",
       "type": "email",
-      "message": "Invalid email",
-      "path": ["email"]
+      "expected": null
+    },
+    {
+      "message": "Invalid length: Expected >=3 but received 2",
+      "path": ["name"],
+      "kind": "validation",
+      "type": "min_length",
+      "expected": ">=3",
+      "requirement": 3
     }
   ]
 }
 ```
+
+すべての issue に `message` と、不正なフィールドまでのキーの並び `path`(body 自体が不正なときは `[]`)が入ります。Valibot の schema では、さらに `kind`・`type`・`expected`・`requirement` が入ります。`requirement` は、長さや選択肢の一覧のように JSON で表せるときだけ入ります。検証に失敗した値そのものは返しません。
+
+`@zeltjs/hono-client` で生成した client では、issue の型が route の schema に合わせて決まります。`issue.type === 'min_length'` で判定すると、`issue.requirement` は設定した長さの型になります。
 
 ### INTERNAL_ERROR {#internal_error}
 

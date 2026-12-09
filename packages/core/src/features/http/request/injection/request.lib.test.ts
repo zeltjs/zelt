@@ -407,6 +407,46 @@ describe('request() — async body', () => {
     expect(json.code).toBe('VALIDATION_FAILED');
   });
 
+  it('sends only the message and key path of issues from schemas without known details', async () => {
+    const issueWithInput = {
+      message: 'Required',
+      path: [{ key: 'profile' }, 'name'],
+      input: 'secret',
+    };
+    const issues: StandardSchemaV1.Issue[] = [
+      issueWithInput,
+      { message: 'Too many', path: ['tags', 3] },
+      { message: 'Invalid body' },
+    ];
+    const schema = createStandardSchema<{ name: string }>({ validate: () => ({ issues }) });
+
+    @Controller('/')
+    class C {
+      @Post('/validated')
+      async handle(req = request(schema)) {
+        return await req.body();
+      }
+    }
+
+    const ready = await createApp([http({ controllers: [C] })]).createRuntime();
+    const res = await ready.http.fetch(
+      new Request('http://localhost/validated', {
+        method: 'POST',
+        body: JSON.stringify({}),
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      code: 'VALIDATION_FAILED',
+      issues: [
+        { message: 'Required', path: ['profile', 'name'] },
+        { message: 'Too many', path: ['tags', 3] },
+        { message: 'Invalid body', path: [] },
+      ],
+    });
+  });
+
   it('returns 500 when schema validation is async', async () => {
     const asyncSchema = createStandardSchema<{ ok: true }>({
       validate: async () => ({ value: { ok: true } }),

@@ -1,13 +1,11 @@
 export type ValidationIssue = {
-  readonly kind: string;
-  readonly type: string;
   readonly message: string;
-  readonly path?: readonly unknown[];
+  readonly path: readonly (string | number)[];
 };
 
-export type ValidationErrorBody = {
+export type ValidationErrorBody<TIssue extends ValidationIssue = ValidationIssue> = {
   code: 'VALIDATION_FAILED';
-  readonly issues: readonly ValidationIssue[];
+  readonly issues: readonly TIssue[];
 };
 
 export type InternalErrorBody = {

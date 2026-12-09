@@ -15,8 +15,11 @@ describe('ValidationErrorBody', () => {
     }>();
   });
 
-  it('issues can have optional path', () => {
-    expectTypeOf<ValidationIssue['path']>().toEqualTypeOf<readonly unknown[] | undefined>();
+  it('issues carry the message and the key path to the invalid field', () => {
+    expectTypeOf<ValidationIssue>().toEqualTypeOf<{
+      readonly message: string;
+      readonly path: readonly (string | number)[];
+    }>();
   });
 });
 

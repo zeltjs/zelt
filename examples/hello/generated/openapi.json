@@ -118,24 +118,22 @@
             "items": {
               "type": "object",
               "properties": {
-                "kind": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string"
-                },
                 "message": {
                   "type": "string"
                 },
                 "path": {
                   "type": "array",
-                  "items": {}
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  }
                 }
               },
               "required": [
-                "kind",
-                "type",
-                "message"
+                "message",
+                "path"
               ]
             }
           }
