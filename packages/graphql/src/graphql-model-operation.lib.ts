@@ -56,21 +56,14 @@ const parameterText = (method: ModelMethod, reader: ModelTypeReader): string => 
   return parameter ? typeText(reader.checker.getTypeAtLocation(parameter), reader) : 'nothing';
 };
 
-/** Why a method of a model resolver is not one of the model operations. */
+/** Why a field method of a model resolver is not one of the model operations. */
 export const notAModelOperation = (method: ModelMethod, reader: ModelTypeReader): string =>
-  match(method.kind)
-    .with('mutation', () => 'model resolvers cannot declare mutations')
-    .with('query', () => {
-      const returned = returnType(method, reader);
-      const got = returned.kind === 'ok' ? typeText(returned.value, reader) : 'unknown';
-      return `must return Pick<Model, 'id'>, an array of it, or a nullable form; got ${got}`;
-    })
-    .otherwise(
-      () =>
-        `parent must be Pick<Model, keys> or a readonly array of it; got ${parameterText(method, reader)}`,
-    );
+  `parent must be Pick<Model, keys> or a readonly array of it; got ${parameterText(method, reader)}`;
 
-/** `@Query`: selects model ids and returns them as a reference. */
+/**
+ * `@Query`: selects model ids and returns them as a reference when it returns `Pick<Model, 'id'>`;
+ * any other return type is absent and served as a direct value.
+ */
 const readQuery = (method: ModelMethod, reader: ModelTypeReader): Read<ModelOperation> => {
   const returned = returnType(method, reader);
   if (returned.kind !== 'ok') return returned;
@@ -207,7 +200,7 @@ const readRelation = (method: ModelMethod, reader: ModelTypeReader): Result<Mode
   );
 
 /**
- * Absent when the method does not involve a model, which leaves it to the generic pipeline.
+ * Absent when the method does not involve a model, which leaves it to the direct value pipeline.
  */
 export const readModelOperation = (
   method: ModelMethod,

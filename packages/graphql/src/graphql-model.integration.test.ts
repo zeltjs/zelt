@@ -5,15 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { GeneratedGraphqlRuntime } from './graphql-runtime.lib';
 import { createGraphqlExecutor, parseGraphqlPrebuiltEntry } from './graphql-runtime.lib';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
-import {
-  graphql,
-  Query,
-  QueryData,
-  Relation,
-  ResolveField,
-  ResolveMultiField,
-  Resolver,
-} from './index';
+import { graphql, Query, Relation, ResolveField, ResolveMultiField, Resolver } from './index';
 import { computeGraphqlPrebuiltHash } from './prebuilt-hash.lib';
 
 type Account = {
@@ -33,12 +25,12 @@ const calls: Call[] = [];
 
 @Resolver()
 class Accounts {
-  @QueryData()
+  @Query()
   health(): { status: boolean } {
     return { status: true };
   }
 
-  @QueryData('snapshot')
+  @Query('snapshot')
   async directSnapshot(): Promise<{
     id: string;
     items: readonly { label: string }[];
@@ -199,7 +191,7 @@ describe('direct data typed as a model', () => {
   it('fails generation instead of renaming the direct output type', async () => {
     @Resolver()
     class DirectScores {
-      @QueryData()
+      @Query()
       directScore(): Score {
         return { id: 'standalone', value: 123 };
       }

@@ -63,7 +63,6 @@ Application code may use these APIs directly:
 - `graphql()`
 - `Resolver`
 - `Query`
-- `QueryData`
 - `Mutation`
 - `ResolveField`
 - `ResolveMultiField`
@@ -123,15 +122,15 @@ conversion helpers are available from `@zeltjs/graphql/codegen`.
 
 ## Direct query data
 
-Use `@QueryData()` for a query that returns values directly, without model IDs
-or field providers:
+A `@Query()` that does not return `Pick<Model, 'id'>` returns values directly,
+without model IDs or field providers:
 
 ```ts
-import { QueryData, Resolver } from '@zeltjs/graphql';
+import { Query, Resolver } from '@zeltjs/graphql';
 
 @Resolver()
 class StatusResolver {
-  @QueryData()
+  @Query()
   health() {
     return { status: true };
   }
@@ -140,10 +139,11 @@ class StatusResolver {
 
 Code-first generates the output type from the return type. Supported scalar,
 object, array, nullable, and Promise return types follow the existing output
-rules. `args(schema)` and an explicit field name (`@QueryData('health')`)
-work as with `@Query()`. A returned `id` is ordinary data and does not trigger
-model resolution. `@QueryData()` and model operations may share a resolver
-class. In schema-first mode it binds a root Query field in the supplied SDL.
+rules. `args(schema)` and an explicit field name (`@Query('health')`) work as
+for any query. A returned `id` is ordinary data and does not trigger model
+resolution; only `Pick<Model, 'id'>` (or an array or nullable form of it) does.
+Direct queries, `@Mutation()`, and model operations may share a resolver class.
+In schema-first mode it binds a root Query field in the supplied SDL.
 
 ## Model IDs and field providers
 

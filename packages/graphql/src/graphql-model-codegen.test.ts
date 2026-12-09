@@ -418,20 +418,6 @@ const rejecting = {
     }
     return ResolvedTwice;
   })(),
-  modelMutation: (() => {
-    @Resolver()
-    class ModelMutation {
-      @QueryDecorator()
-      member(): Pick<Member, 'id'> {
-        return { id: '1' };
-      }
-      @MutationDecorator()
-      rename(): string {
-        return '';
-      }
-    }
-    return ModelMutation;
-  })(),
   sameName: (() => {
     type Member = { readonly id: string };
     @Resolver()
@@ -502,6 +488,27 @@ const rejecting = {
     return InheritedOwner;
   })(),
 };
+
+// Direct operations can sit beside model operations in one resolver class.
+@Resolver()
+class MixedOperationsResolver {
+  @QueryDecorator()
+  member(): Pick<Member, 'id'> {
+    return { id: '1' };
+  }
+  @QueryDecorator()
+  health(): { readonly status: boolean } {
+    return { status: true };
+  }
+  @ResolveField()
+  name(parent: Pick<Member, 'id'>): Member['name'] {
+    return parent.id;
+  }
+  @MutationDecorator()
+  rename(): string {
+    return '';
+  }
+}
 
 // A model named like an Object.prototype key must not find inherited fields.
 type constructor = { readonly id: string; readonly name: string };
@@ -788,6 +795,14 @@ describe('model code generation', () => {
     });
   });
 
+  it('serves direct @Query and @Mutation beside model operations in one resolver class', async () => {
+    const runtime = await generate([MixedOperationsResolver]);
+    expect(runtime.schemaSdl).toContain('member: Member!');
+    expect(runtime.schemaSdl).toContain('health: HealthPayload!');
+    expect(runtime.schemaSdl).toContain('type Mutation {\n  rename: String!\n}');
+    expect(runtime.schemaSdl).toContain('type Member {\n  id: ID!\n  name: String!\n}');
+  });
+
   it.each([
     ['a batch parent without id', [rejecting.batchWithoutId], 'batch parent Pick requires id'],
     ['a query returning data', [rejecting.queryReturnsData], "must return Pick<Model, 'id'>"],
@@ -830,7 +845,6 @@ describe('model code generation', () => {
       'the provider already supplies it',
     ],
     ['a field resolved twice', [rejecting.resolvedTwice], 'duplicate field Thing.label'],
-    ['a mutation in a model resolver', [rejecting.modelMutation], 'cannot declare mutations'],
     ['two model types named alike', [MemberResolver, rejecting.sameName], 'already named Member'],
     ['an invalid field name', [rejecting.reservedField], 'invalid GraphQL field name'],
     ['a provider returning undefined', [rejecting.undefinedProvider], 'provider result must be'],
