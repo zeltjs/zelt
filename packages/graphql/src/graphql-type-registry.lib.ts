@@ -212,7 +212,11 @@ export const claimGraphqlEnum = (
   const name = toGraphqlTypeName(type.name);
   const existing = registry.owners.get(name);
   if (existing) {
-    if (existing.kind !== 'enum' || existing.identity !== type.identity) {
+    if (
+      existing.kind !== 'enum' ||
+      existing.identity === undefined ||
+      existing.identity !== type.identity
+    ) {
       throwNameConflict(name, existing, `enum (${type.label})`);
     }
     if (!isSameStringSet(existing.values, built.values)) {

@@ -9,9 +9,6 @@ export type GeneratedGraphqlBinding = GraphqlModelBinding & {
   readonly modelOutputType?: string;
 };
 
-// GeneratedGraphqlRuntime is the runtime manifest consumed by the executor.
-// Code-first generation is one producer. Schema-first generation can produce
-// the same shape from SDL + resolver bindings.
 export type GeneratedGraphqlRuntime = {
   readonly schemaSdl: string;
   readonly bindings: Record<string, Record<string, GeneratedGraphqlBinding>>;
@@ -196,10 +193,9 @@ const readUnionLiteral = (value: unknown): UnionLiteral | undefined => {
 };
 
 const parseUnionLiteralSet = (entry: unknown): readonly UnionLiteral[] | undefined => {
-  // Older manifests store a single non-null literal.
-  const values: readonly unknown[] = Array.isArray(entry) ? entry : [entry ?? undefined];
+  if (!Array.isArray(entry)) return undefined;
   const literals: UnionLiteral[] = [];
-  for (const value of values) {
+  for (const value of entry) {
     const literal = readUnionLiteral(value);
     if (literal === undefined) return undefined;
     literals.push(literal);

@@ -1,5 +1,6 @@
 import { match } from 'ts-pattern';
 import type {
+  GraphqlModelField,
   GraphqlModelProperty,
   GraphqlModelResultShape,
   GraphqlModelValue,
@@ -40,3 +41,11 @@ export const renderGraphqlModelResult = (
     shape.kind === 'one' ? `${target}!` : `[${nullableType(`${target}!`, shape.itemNullable)}]!`;
   return nullableType(inner, shape.nullable);
 };
+
+/**
+ * @throws {Error} from graphql-model-shape.lib.ts:anonymous_L20
+ */
+export const renderGraphqlModelField = (field: GraphqlModelField): string =>
+  field.kind === 'computed'
+    ? renderGraphqlModelValue(field.value)
+    : renderGraphqlModelResult(field.target, field.shape);

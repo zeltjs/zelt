@@ -11,11 +11,8 @@ import { twoslashBlocks } from '../src/twoslash/code-blocks.lib';
 import { importModule, virtualFiles, writeProject } from './guide-project.lib';
 import { createReadCodeBlocks } from './markdown-code.lib';
 
-// The guide is the user-facing contract. This test does not restate its code: it runs the
-// guide's own code blocks and checks the schemas and responses the guide claims.
 const websiteDir = join(import.meta.dirname, '..');
 const workDir = join(websiteDir, '.generated/graphql-guide');
-// Sample data differs by language; the expected names are the ones each guide prints.
 const guides = {
   en: {
     path: join(websiteDir, 'docs/graphql.md'),
@@ -314,7 +311,6 @@ describe.each(Object.entries(guides))('GraphQL guide (%s)', (lang, { path, names
   });
 });
 
-// Resolver-only blocks are mounted with this minimal app wrapper.
 const appFor = (modulePath: string, resolvers: readonly string[]): string => `// @filename: app.ts
 import { createApp, http } from '@zeltjs/core';
 import { graphql } from '@zeltjs/graphql';

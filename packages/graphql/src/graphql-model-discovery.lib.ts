@@ -75,7 +75,6 @@ const walkModelReferences = (
   return ok(null);
 };
 
-/** Walks an output type graph and returns every single-key `Pick<Model, 'id'>` model type. */
 export const collectModelReferencesInType = (
   root: Type,
   reader: ModelTypeReader,
@@ -101,7 +100,6 @@ const referencesRawModel = (
   );
 };
 
-/** True when a model property references another model directly rather than a value object. */
 export const isModelRelationType = (
   propType: Type,
   models: ReadonlySet<Type>,
@@ -155,12 +153,7 @@ const containsNonPlainScalar = (type: Type, reader: ModelTypeReader): boolean =>
   return (inner.flags & specialFlags) !== 0;
 };
 
-/**
- * Resolves a public model property type, keeping plain scalar shapes compatible with
- * the model runtime and delegating enums, custom scalars, value objects and unions
- * to `convertTsOutputType`.
- * @throws {Error} from graphql-ts-output.lib.ts:convertTsOutputType
- */
+/** @throws {Error} from graphql-ts-output.lib.ts:convertTsOutputType */
 export const resolvePublicModelValue = async (
   modelName: string,
   propName: string,

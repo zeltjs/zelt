@@ -802,7 +802,6 @@ export class ComposedUserResolver {
     };
   }
 
-  // Result union carrying a Model reference
   @Query()
   findUser(input = args(FindUserInput)): Result.Result<Pick<User, 'id'>, NotFound> {
     if (!USERS.has(input.id)) {
@@ -885,7 +884,6 @@ export class UserResolver {
     return input.ids.map(id => ({ id }));
   }
 
-  // Receives a single ID and supplies source data
 // ---cut---
 @ResolveMultiField()
 values(

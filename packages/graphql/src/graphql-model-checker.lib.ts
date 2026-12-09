@@ -1,20 +1,37 @@
 type TS = typeof import('typescript');
 type Type = import('typescript').Type;
 type Checker = import('typescript').TypeChecker;
+type Program = import('typescript').Program;
 
-/** TypeScript compiler APIs used to inspect model declarations and signatures. */
-export type ModelTypeReader = { readonly checker: Checker; readonly ts: TS };
+export type ModelTypeReader = {
+  readonly checker: Checker;
+  readonly ts: TS;
+  readonly program: Program;
+};
 
 export const MAX_GENERIC_EXPANSION_DEPTH = 64;
 
-const LIB_FILE = /[\\/]typescript[\\/]lib[\\/]lib\..*\.d\.ts$/;
+export const isDefaultLibDeclaration = (
+  declaration: import('typescript').Declaration,
+  program: Program,
+): boolean => {
+  const sourceFile = declaration.getSourceFile();
+  return program.isSourceFileDefaultLibrary(sourceFile) || sourceFile.hasNoDefaultLib;
+};
+
+export const isDefaultLibSymbol = (
+  symbol: import('typescript').Symbol | undefined,
+  program: Program,
+): boolean =>
+  Boolean(
+    symbol?.declarations?.some((declaration) => isDefaultLibDeclaration(declaration, program)),
+  );
 
 export const isLibSymbol = (
   symbol: import('typescript').Symbol | undefined,
   name: string,
-): boolean =>
-  symbol?.name === name &&
-  Boolean(symbol.declarations?.some((d) => LIB_FILE.test(d.getSourceFile().fileName)));
+  program: Program,
+): boolean => symbol?.name === name && isDefaultLibSymbol(symbol, program);
 
 export const unwrapAliasSymbol = (
   symbol: import('typescript').Symbol,
@@ -31,7 +48,6 @@ export const awaited = (type: Type, reader: ModelTypeReader): Type =>
 export const isPromiseLike = (type: Type, reader: ModelTypeReader): boolean =>
   awaited(type, reader) !== type;
 
-/** Splits `T | null | undefined` into `T` and whether `null` / `undefined` were present. */
 export const withoutNullish = (
   type: Type,
   reader: ModelTypeReader,
@@ -56,16 +72,16 @@ const parameterTypes = (type: Type, reader: ModelTypeReader): readonly Type[] =>
   );
 };
 
-/**
- * Returns `[key, value]` of a TypeScript `Map` / `ReadonlyMap`; look-alike types are rejected.
- * The entry types are read from `forEach`'s callback because it exposes `V` and `K` unchanged.
- */
 export const mapEntry = (
   type: Type,
   reader: ModelTypeReader,
 ): readonly [Type, Type] | undefined => {
   const symbol = type.getSymbol();
-  if (!isLibSymbol(symbol, 'Map') && !isLibSymbol(symbol, 'ReadonlyMap')) return undefined;
+  if (
+    !isLibSymbol(symbol, 'Map', reader.program) &&
+    !isLibSymbol(symbol, 'ReadonlyMap', reader.program)
+  )
+    return undefined;
   const forEach = reader.checker.getPropertyOfType(type, 'forEach');
   const [callback] = forEach ? parameterTypes(reader.checker.getTypeOfSymbol(forEach), reader) : [];
   const [value, key] = callback ? parameterTypes(callback, reader) : [];

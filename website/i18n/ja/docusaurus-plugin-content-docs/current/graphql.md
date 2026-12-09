@@ -802,7 +802,6 @@ export class ComposedUserResolver {
     };
   }
 
-  // Model 参照を包んだ Result ユニオン
   @Query()
   findUser(input = args(FindUserInput)): Result.Result<Pick<User, 'id'>, NotFound> {
     if (!USERS.has(input.id)) {
@@ -885,7 +884,6 @@ export class UserResolver {
     return input.ids.map(id => ({ id }));
   }
 
-  // 単体 ID を受け取りプロパティを供給する
 // ---cut---
 @ResolveMultiField()
 values(

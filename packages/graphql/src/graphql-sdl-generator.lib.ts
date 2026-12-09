@@ -7,21 +7,14 @@ import {
 import { assertName } from 'graphql';
 import type { GqlSchemaResolver, GraphqlArgsSchemaRef } from './analyze-gql-args.lib';
 import { resolveGraphqlArgs } from './analyze-gql-args.lib';
-import {
-  createLegacyScalarLoader,
-  resolveLegacyScalarRefFromNode,
-} from './graphql-legacy-scalar.lib';
+import { createLegacyScalarReader } from './graphql-legacy-scalar.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import type { DirectMethodEntry, ModelAnalysis } from './graphql-model-analysis.lib';
 import { discoverGraphqlModels, resolveGraphqlModelAnalysis } from './graphql-model-analysis.lib';
 import type { ModelResolverInput, RuntimeResolverMetadata } from './graphql-model-method.lib';
 import { readFirstParameterType, readMethodReturnType } from './graphql-model-method.lib';
 import { readModelIdPick } from './graphql-model-pick.lib';
-import {
-  renderGraphqlModelProperty,
-  renderGraphqlModelResult,
-  renderGraphqlModelValue,
-} from './graphql-model-shape.lib';
+import { renderGraphqlModelField, renderGraphqlModelProperty } from './graphql-model-shape.lib';
 import { toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
 import { readOwnEntry } from './graphql-record.lib';
 import type { GeneratedGraphqlBinding, GeneratedGraphqlRuntime } from './graphql-runtime.lib';
@@ -111,6 +104,7 @@ const inspectResolverInProgram = (
     classNode,
     checker: cached.checker,
     ts: cached.ts,
+    program: cached.program,
   };
 };
 
@@ -220,6 +214,7 @@ const resolveDirectFieldParent = async (entry: DirectMethodEntry, state: Analysi
     parentType,
     reader,
   );
+  await state.outputCtx.loadScalarArgumentNames(paramNode);
   const parentDeclared = readDeclaredGraphqlName(parentType, paramNode, reader);
   if (!parentDeclared) {
     throw new Error(
@@ -305,11 +300,7 @@ const renderSingleModelType = (
   for (const [fieldName, field] of Object.entries(analysis.fields[name] ?? {})) {
     const binding = analysis.bindings[name]?.[fieldName];
     if (!binding) throw new Error(`Missing binding ${name}.${fieldName}`);
-    if (field.kind === 'computed') {
-      lines.push(`  ${fieldName}: ${renderGraphqlModelValue(field.value)}`);
-    } else if (field.kind === 'relation') {
-      lines.push(`  ${fieldName}: ${renderGraphqlModelResult(field.target, field.shape)}`);
-    }
+    lines.push(`  ${fieldName}: ${renderGraphqlModelField(field)}`);
     addRuntimeBinding(state.bindings, name, fieldName, binding);
   }
   return `type ${name} {\n${lines.join('\n')}\n}`;
@@ -336,8 +327,8 @@ const createAnalysisState = (
   options: GenerateSdlOptions,
 ): AnalysisState => {
   const registry = createGraphqlTypeRegistry(new Set(modelNameByType.values()), options.onWarning);
-  const loadLegacyScalar = createLegacyScalarLoader(options);
-  const modelReader = { checker: cached.checker, ts: cached.ts };
+  const scalars = createLegacyScalarReader(cached, options);
+  const modelReader = { checker: cached.checker, ts: cached.ts, program: cached.program };
   const reader: TsOutputReader = {
     checker: cached.checker,
     program: cached.program,
@@ -346,14 +337,15 @@ const createAnalysisState = (
       const pick = readModelIdPick(type, modelReader);
       return pick.kind === 'ok' ? modelNameByType.get(pick.value) : undefined;
     },
+    readCustomScalarName: (_type, typeNode) => scalars.readArgumentName(typeNode),
   };
   const outputCtx: TsOutputContext = {
     reader,
     registry,
+    loadScalarArgumentNames: scalars.loadArgumentNames,
     resolveCustomScalar: async (_type, typeNode) => {
-      const ref = resolveLegacyScalarRefFromNode(typeNode, cached.checker, cached.ts);
-      if (!ref) return undefined;
-      const loaded = await loadLegacyScalar(ref);
+      const loaded = await scalars.loadScalar(typeNode);
+      if (!loaded) return undefined;
       return claimGraphqlScalar(registry, loaded.name, { ref: loaded.ref, scalar: loaded.scalar });
     },
   };

@@ -131,10 +131,6 @@ const parseField = (value: unknown): GraphqlModelField | undefined => {
     .with({ kind: 'computed', mode: P.union('single', 'batch') }, ({ mode }) =>
       parseComputed(entry, mode),
     )
-    .with({ kind: 'query', target: P.string }, ({ target }) => {
-      const shape = parseShape(entry['shape']);
-      return shape ? { kind: 'query', target, shape } : undefined;
-    })
     .with(
       { kind: 'relation', target: P.string, mode: P.union('single', 'batch') },
       ({ target, mode }) => parseRelation(entry, target, mode),
@@ -195,7 +191,6 @@ const hasValidFieldReferences = (
   field: GraphqlModelField,
 ): boolean => {
   if (field.kind !== 'computed' && !names.has(field.target)) return false;
-  if (field.kind === 'query') return owner === 'Query';
   const parent = models[owner];
   if (!parent || !names.has(owner)) return false;
   return hasValidDependencies(parent, owned, field);
@@ -205,7 +200,7 @@ const hasValidFieldReferences = (
 const hasValidDependencies = (
   parent: GraphqlModelDefinition,
   owned: Readonly<Record<string, GraphqlModelField>>,
-  field: Exclude<GraphqlModelField, { kind: 'query' }>,
+  field: GraphqlModelField,
 ): boolean => {
   if (field.mode === 'batch' && !field.dependencies.includes('id')) return false;
   const keys = new Set(parent.properties.map((property) => property.name));

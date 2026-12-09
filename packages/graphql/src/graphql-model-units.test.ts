@@ -56,7 +56,7 @@ const read = (form: string): Subject => {
   return {
     type: checker.getTypeOfSymbol(subject),
     thing: alias('ThingType'),
-    reader: { checker, ts },
+    reader: { checker, ts, program },
   };
 };
 

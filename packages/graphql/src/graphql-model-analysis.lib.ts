@@ -164,10 +164,6 @@ const processDiscoveredMethod = (
 };
 
 /**
- * Discovers all models referenced anywhere across resolvers (by `@ResolveMultiField`,
- * `@Relation`, Model `@ResolveField`, or any `Pick<Model, 'id'>` in `@Query`/`@Mutation`/
- * `@ResolveField` return types) and separates direct operations from model operations.
- *
  * @throws {Error} from graphql-model-analysis.lib.ts:fail
  * @throws {Error} from graphql-model-method.lib.ts:readModelMethods
  */
@@ -176,7 +172,11 @@ export const discoverGraphqlModels = (inputs: readonly ModelResolverInput[]): Mo
   let firstReader: ModelTypeReader | undefined;
 
   for (const input of inputs) {
-    const reader: ModelTypeReader = { checker: input.checker, ts: input.ts };
+    const reader: ModelTypeReader = {
+      checker: input.checker,
+      ts: input.ts,
+      program: input.program,
+    };
     firstReader ??= reader;
     for (const method of readModelMethods(input, reader)) {
       processDiscoveredMethod(method, reader, acc);
@@ -204,9 +204,6 @@ export const discoverGraphqlModels = (inputs: readonly ModelResolverInput[]): Mo
 };
 
 /**
- * Validates model ownership, dependencies, completeness, and converts model property/computed
- * types through the unified TypeScript output engine.
- *
  * @throws {Error} from graphql-model-analysis.lib.ts:fail
  * @throws {Error} from graphql-model-ownership.lib.ts:resolveOwnership
  */

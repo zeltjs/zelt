@@ -60,6 +60,7 @@ export type OutputSite = {
 export type TsOutputContext = {
   readonly reader: TsOutputReader;
   readonly registry: GraphqlTypeRegistry;
+  readonly loadScalarArgumentNames: (typeNode: TSTypeNode | undefined) => Promise<void>;
   readonly resolveCustomScalar: (
     type: TSType,
     typeNode: TSTypeNode | undefined,
@@ -431,6 +432,7 @@ const convertNonNullOutputType = async (
   state: TraversalState,
 ): Promise<GraphqlTypeRef> => {
   rejectUnsupportedFlags(type, site.path, ctx.reader);
+  await ctx.loadScalarArgumentNames(typeNode);
   const leaf = await convertLeafOutputType(type, typeNode, outerAlias, site, ctx);
   if (leaf) return leaf;
   return convertCompositeOutputType(type, typeNode, outerAlias, site, ctx, state);
