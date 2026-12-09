@@ -2,9 +2,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
 import type { ZeltPlugin } from '@zeltjs/cli';
-import type { HttpStaticCapabilities } from '@zeltjs/core';
-import type { GenerateOptions } from './generator';
+import type { HttpMountableFeatureModule, HttpStaticCapabilities } from '@zeltjs/core';
+import { ZeltPluginConfigurationError } from '@zeltjs/core';
+import type { GenerateOptions, HttpAppLike } from './generator';
 import { GeneratorService } from './generator';
+import { selectModuleControllers } from './module-selection.lib';
 
 type HttpStaticApp = {
   readonly http: HttpStaticCapabilities;
@@ -13,6 +15,8 @@ type HttpStaticApp = {
 type HonoClientPluginBaseOptions = {
   readonly outDir?: string;
   readonly output?: string;
+  /** Generate only the controllers of this http module. Defaults to every controller in the app. */
+  readonly module?: Pick<HttpMountableFeatureModule, 'blueprint'>;
 };
 
 export type HonoClientPluginOptions = HonoClientPluginBaseOptions &
@@ -46,6 +50,18 @@ const buildGenerateOptions = (
   };
 };
 
+/** @throws {ZeltPluginConfigurationError} */
+const selectTarget = (app: HttpAppLike, module: HonoClientPluginOptions['module']): HttpAppLike => {
+  if (!module) return app;
+  const result = selectModuleControllers(app, module.blueprint().getControllers());
+  if (result.ok) return result.value;
+  throw new ZeltPluginConfigurationError({
+    pluginName: 'hono-client',
+    reason: 'invalid_app',
+    details: `module controller ${result.error.controller} is not mounted in app.http`,
+  });
+};
+
 /** @throws {ZeltPluginConfigurationError | ZeltDecoratorUsageError | ZeltHonoClientGenerationError} */
 export const honoClientPlugin = (
   options: HonoClientPluginOptions = {},
@@ -60,10 +76,13 @@ export const honoClientPlugin = (
     const generator = new GeneratorService();
 
     const content = await generator.generateFromApp(
-      {
-        getMetadata: () => app.http.getMetadata(),
-        getControllers: () => app.http.getControllers(),
-      },
+      selectTarget(
+        {
+          getMetadata: () => app.http.getMetadata(),
+          getControllers: () => app.http.getControllers(),
+        },
+        options.module,
+      ),
       buildGenerateOptions(options, { ...ctx, distDir: resolvedDistDir }),
     );
 
