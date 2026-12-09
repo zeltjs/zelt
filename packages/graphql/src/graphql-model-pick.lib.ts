@@ -1,5 +1,5 @@
 import type { ModelTypeReader } from './graphql-model-checker.lib';
-import { isLibSymbol, typeText } from './graphql-model-checker.lib';
+import { isLibSymbol, typeText, unwrapAliasSymbol } from './graphql-model-checker.lib';
 import type { Read } from './graphql-model-read.lib';
 import { absent, ok, rejected } from './graphql-model-read.lib';
 
@@ -21,8 +21,65 @@ const isPickInstance = (type: Type, reader: ModelTypeReader): boolean =>
     }),
   );
 
-// A picked property keeps the declaration of the model property it copies, so the model is
-// known even when the Pick is named through an alias that hides its type arguments.
+type TypeNode = import('typescript').TypeNode;
+type Alias = import('typescript').TypeAliasDeclaration;
+type Substitutions = ReadonlyMap<Type, Type>;
+
+const substitutedType = (type: Type, substitutions: Substitutions): Type =>
+  substitutions.get(type) ?? type;
+
+const aliasDeclaration = (
+  symbol: import('typescript').Symbol | undefined,
+  reader: ModelTypeReader,
+) => symbol?.declarations?.find(reader.ts.isTypeAliasDeclaration);
+
+const bindAliasParameters = (
+  alias: Alias,
+  arguments_: readonly Type[],
+  reader: ModelTypeReader,
+): Substitutions => {
+  const substitutions = new Map<Type, Type>();
+  for (const [index, parameter] of (alias.typeParameters ?? []).entries()) {
+    const fallback = parameter.default && reader.checker.getTypeFromTypeNode(parameter.default);
+    const argument = arguments_[index] ?? fallback;
+    if (argument) {
+      substitutions.set(
+        reader.checker.getTypeAtLocation(parameter),
+        substitutedType(argument, substitutions),
+      );
+    }
+  }
+  return substitutions;
+};
+
+const findPickTarget = (
+  node: TypeNode,
+  substitutions: Substitutions,
+  reader: ModelTypeReader,
+): Type | undefined => {
+  const { checker, ts } = reader;
+  if (ts.isParenthesizedTypeNode(node)) return findPickTarget(node.type, substitutions, reader);
+  if (!ts.isTypeReferenceNode(node)) return undefined;
+  const reference = checker.getSymbolAtLocation(node.typeName);
+  const symbol = reference && unwrapAliasSymbol(reference, reader);
+  const arguments_ = (node.typeArguments ?? []).map((arg) =>
+    substitutedType(checker.getTypeFromTypeNode(arg), substitutions),
+  );
+  if (isLibSymbol(symbol, 'Pick')) return arguments_[0];
+  const alias = aliasDeclaration(symbol, reader);
+  return (
+    alias && findPickTarget(alias.type, bindAliasParameters(alias, arguments_, reader), reader)
+  );
+};
+
+const readAliasTarget = (type: Type, reader: ModelTypeReader): Type | undefined => {
+  const args = type.aliasTypeArguments ?? [];
+  if (isLibSymbol(type.aliasSymbol, 'Pick')) return args[0];
+  const alias = aliasDeclaration(type.aliasSymbol, reader);
+  return alias && findPickTarget(alias.type, bindAliasParameters(alias, args, reader), reader);
+};
+
+// The property declarations still identify the model when TypeScript drops the Pick alias.
 const declaringModel = (type: Type, reader: ModelTypeReader): Type | undefined => {
   const owners = new Set(
     reader.checker
@@ -37,9 +94,7 @@ const declaringModel = (type: Type, reader: ModelTypeReader): Type | undefined =
 /** Reads `Pick<Model, keys>`, whether written directly or named through an alias. */
 export const readPick = (type: Type, reader: ModelTypeReader): Read<PickRef> => {
   if (!isPickInstance(type, reader)) return absent;
-  const model = isLibSymbol(type.aliasSymbol, 'Pick')
-    ? type.aliasTypeArguments?.[0]
-    : declaringModel(type, reader);
+  const model = readAliasTarget(type, reader) ?? declaringModel(type, reader);
   if (!model) return rejected(`cannot tell which model ${typeText(type, reader)} picks from`);
   const keys = reader.checker.getPropertiesOfType(type).map((property) => property.name);
   return ok({ model, keys });

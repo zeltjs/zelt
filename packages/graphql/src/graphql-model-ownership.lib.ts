@@ -216,7 +216,6 @@ const checkAgainstSupply = (
   owner: string,
   definitions: Definitions,
 ): Outcome<null> => {
-  if (operation.kind === 'query') return ok(null);
   const { method, parent } = operation;
   if (suppliedNames(definitions, parent.ref.model).includes(method.fieldName))
     return at(
@@ -275,10 +274,6 @@ const resolveFieldOperation = async (
   reader: ModelTypeReader,
   outputCtx: TsOutputContext,
 ): Promise<Outcome<{ readonly owner: string; readonly field: GraphqlModelField }>> => {
-  if (operation.kind === 'query') {
-    const { model, shape } = operation.reference;
-    return ok({ owner: 'Query', field: { kind: 'query', target: nameOf(models, model), shape } });
-  }
   const owner = nameOf(models, operation.parent.ref.model);
   if (operation.kind === 'computed') {
     const computed = await resolveComputedField(operation, owner, modelTypes, reader, outputCtx);
@@ -326,8 +321,7 @@ const collectFields = async (
   const fields: Fields = new Map();
   for (const operation of operations) {
     if (operation.kind === 'provider') continue;
-    const ownerName =
-      operation.kind === 'query' ? 'Query' : nameOf(models, operation.parent.ref.model);
+    const ownerName = nameOf(models, operation.parent.ref.model);
     const supply = checkAgainstSupply(operation, ownerName, definitions);
     if (supply.kind === 'rejected') return supply;
     const resolved = await resolveFieldOperation(operation, models, modelTypes, reader, outputCtx);
@@ -343,14 +337,12 @@ const collectFields = async (
   return ok(fields);
 };
 
-type DependentOperation = Exclude<FieldOperation, { kind: 'query' }>;
-
 /**
  * A field depends on values of its own model: supplied ones or other computed fields.
  * Relations are excluded because they yield references to another model, not values.
  */
 const checkDependencySources = (
-  operation: DependentOperation,
+  operation: FieldOperation,
   owner: string,
   definitions: Definitions,
   fields: Fields,
@@ -412,7 +404,7 @@ const checkDependencies = (
   fields: Fields,
 ): Outcome<null> => {
   for (const operation of operations) {
-    if (operation.kind === 'provider' || operation.kind === 'query') continue;
+    if (operation.kind === 'provider') continue;
     const owner = nameOf(models, operation.parent.ref.model);
     const sources = checkDependencySources(operation, owner, definitions, fields);
     if (sources.kind === 'rejected') return sources;

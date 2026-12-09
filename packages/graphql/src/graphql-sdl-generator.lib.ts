@@ -6,7 +6,7 @@ import {
 } from '@zeltjs/decorator-metadata/inspect';
 import { assertName } from 'graphql';
 import type { GqlSchemaResolver, GraphqlArgsSchemaRef } from './analyze-gql-args.lib';
-import { extractGraphqlArgsRef, resolveGraphqlArgs } from './analyze-gql-args.lib';
+import { resolveGraphqlArgs } from './analyze-gql-args.lib';
 import {
   createLegacyScalarLoader,
   resolveLegacyScalarRefFromNode,
@@ -14,11 +14,8 @@ import {
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import type { DirectMethodEntry, ModelAnalysis } from './graphql-model-analysis.lib';
 import { discoverGraphqlModels, resolveGraphqlModelAnalysis } from './graphql-model-analysis.lib';
-import type {
-  ModelMethod,
-  ModelResolverInput,
-  RuntimeResolverMetadata,
-} from './graphql-model-method.lib';
+import type { ModelResolverInput, RuntimeResolverMetadata } from './graphql-model-method.lib';
+import { readFirstParameterType, readMethodReturnType } from './graphql-model-method.lib';
 import { readModelIdPick } from './graphql-model-pick.lib';
 import {
   renderGraphqlModelProperty,
@@ -27,12 +24,13 @@ import {
 } from './graphql-model-shape.lib';
 import { toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
 import { readOwnEntry } from './graphql-record.lib';
-import type { GeneratedGraphqlRuntime } from './graphql-runtime.lib';
+import type { GeneratedGraphqlBinding, GeneratedGraphqlRuntime } from './graphql-runtime.lib';
 import type { TsOutputReader } from './graphql-ts-name.lib';
 import { readDeclaredGraphqlName } from './graphql-ts-name.lib';
 import type { TsOutputContext } from './graphql-ts-output.lib';
-import { convertTsOutputType, unwrapPromiseTypeNode } from './graphql-ts-output.lib';
-import type { GraphqlTypeRegistry } from './graphql-type-registry.lib';
+import { convertTsOutputType } from './graphql-ts-output.lib';
+import { matchingOutputTypeNode, unwrapPromiseTypeNode } from './graphql-ts-output-node.lib';
+import type { GraphqlTypeRef, GraphqlTypeRegistry } from './graphql-type-registry.lib';
 import {
   addFieldToObject,
   buildRegistryEnumFields,
@@ -50,7 +48,6 @@ import {
 import type { GraphqlSchemaAdapter } from './json-schema-to-graphql-args.lib';
 import { renderGraphqlArgs } from './json-schema-to-graphql-args.lib';
 
-type TSMethodDeclaration = import('typescript').MethodDeclaration;
 type TSType = import('typescript').Type;
 type CachedProgram = Awaited<ReturnType<typeof loadResolverProgram>>;
 
@@ -67,10 +64,7 @@ type RootFields = {
   readonly mutation: Map<string, string>;
 };
 
-type RuntimeBindings = Record<
-  string,
-  Record<string, { readonly resolver: string; readonly method: string }>
->;
+type RuntimeBindings = GeneratedGraphqlRuntime['bindings'];
 
 type AnalysisState = {
   readonly registry: GraphqlTypeRegistry;
@@ -125,12 +119,10 @@ const addRuntimeBinding = (
   bindings: RuntimeBindings,
   typeName: string,
   fieldName: string,
-  resolverName: string,
-  methodName: string,
+  next: GeneratedGraphqlBinding,
 ): void => {
   const typeBindings = readOwnEntry(bindings, typeName) ?? {};
   const existing = readOwnEntry(typeBindings, fieldName);
-  const next = { resolver: resolverName, method: methodName };
   if (existing && (existing.resolver !== next.resolver || existing.method !== next.method)) {
     throw new Error(`Duplicate GraphQL runtime binding: ${typeName}.${fieldName}`);
   }
@@ -152,18 +144,26 @@ const renderMethodArgs = async (
   return renderGraphqlArgs(args);
 };
 
+const readAwaitedReturn = (entry: DirectMethodEntry, reader: TsOutputReader) => {
+  const returnType = readMethodReturnType(entry, reader);
+  const node = unwrapPromiseTypeNode(entry.declaration.type, reader);
+  return { returnType, returnNode: matchingOutputTypeNode(node, returnType, reader) };
+};
+
 /** @throws {Error} */
-const readAwaitedReturn = (
-  declaration: TSMethodDeclaration,
-  reader: TsOutputReader,
-  label: string,
-) => {
-  const signature = reader.checker.getSignatureFromDeclaration(declaration);
-  if (!signature) throw new Error(`Cannot read method signature for ${label}`);
-  const raw = reader.checker.getReturnTypeOfSignature(signature);
-  const returnType = reader.checker.getAwaitedType(raw) ?? raw;
-  const returnNode = unwrapPromiseTypeNode(declaration.type, reader);
-  return { returnType, returnNode };
+const addDirectBinding = (
+  state: AnalysisState,
+  parent: string,
+  entry: DirectMethodEntry,
+  ref: GraphqlTypeRef,
+): void => {
+  const name = ref.type.replaceAll(/[[\]!]/g, '');
+  const model = state.registry.owners.get(name)?.kind === 'model';
+  addRuntimeBinding(state.bindings, parent, entry.fieldName, {
+    resolver: entry.resolverName,
+    method: entry.methodName,
+    ...(model && { modelOutputType: renderGraphqlTypeRef(ref) }),
+  });
 };
 
 /** @throws {Error} */
@@ -181,11 +181,7 @@ const registerDirectRootMethod = async (
     entry.methodName,
     options,
   );
-  const { returnType, returnNode } = readAwaitedReturn(
-    entry.declaration,
-    state.outputCtx.reader,
-    `${entry.resolverName}.${entry.methodName}`,
-  );
+  const { returnType, returnNode } = readAwaitedReturn(entry, state.outputCtx.reader);
   const ref = await convertTsOutputType(
     returnType,
     returnNode,
@@ -202,31 +198,29 @@ const registerDirectRootMethod = async (
   }
   fields.set(entry.fieldName, rendered);
   recordGraphqlEnumField(state.registry, rootName, entry.fieldName, ref.enumMapping);
-  addRuntimeBinding(
-    state.bindings,
-    rootName,
-    entry.fieldName,
-    entry.resolverName,
-    entry.methodName,
-  );
+  addDirectBinding(state, rootName, entry, ref);
 };
 
 /** @throws {Error} */
 const resolveDirectFieldParent = async (entry: DirectMethodEntry, state: AnalysisState) => {
-  const param = entry.declaration.parameters[0];
-  if (!param) {
+  const { reader } = state.outputCtx;
+  const parentType = readFirstParameterType(entry, reader);
+  if (!parentType) {
     throw new Error(
       `@ResolveField() ${entry.resolverName}.${entry.methodName} requires named parent type`,
     );
   }
-  const { reader } = state.outputCtx;
-  const parentType = reader.checker.getTypeAtLocation(param);
   if (parentType.isUnion()) {
     throw new Error(
       `@ResolveField() ${entry.resolverName}.${entry.methodName} requires a single named parent object type, not a union`,
     );
   }
-  const parentDeclared = readDeclaredGraphqlName(parentType, param.type, reader);
+  const paramNode = matchingOutputTypeNode(
+    entry.declaration.parameters[0]?.type,
+    parentType,
+    reader,
+  );
+  const parentDeclared = readDeclaredGraphqlName(parentType, paramNode, reader);
   if (!parentDeclared) {
     throw new Error(
       `@ResolveField() ${entry.resolverName}.${entry.methodName} requires named parent type`,
@@ -240,7 +234,7 @@ const resolveDirectFieldParent = async (entry: DirectMethodEntry, state: Analysi
   }
   await convertTsOutputType(
     parentType,
-    param.type,
+    paramNode,
     {
       nameHint: parentDeclared.name,
       path: `${entry.resolverName}.${entry.methodName}(parent)`,
@@ -273,11 +267,7 @@ const registerDirectFieldMethod = async (
     );
   }
   const claimed = await resolveDirectFieldParent(entry, state);
-  const { returnType, returnNode } = readAwaitedReturn(
-    entry.declaration,
-    state.outputCtx.reader,
-    `${entry.resolverName}.${entry.methodName}`,
-  );
+  const { returnType, returnNode } = readAwaitedReturn(entry, state.outputCtx.reader);
   const ref = await convertTsOutputType(
     returnType,
     returnNode,
@@ -289,13 +279,7 @@ const registerDirectFieldMethod = async (
   );
   addFieldToObject(claimed.fields, claimed.name, entry.fieldName, renderGraphqlTypeRef(ref));
   recordGraphqlEnumField(state.registry, claimed.name, entry.fieldName, ref.enumMapping);
-  addRuntimeBinding(
-    state.bindings,
-    claimed.name,
-    entry.fieldName,
-    entry.resolverName,
-    entry.methodName,
-  );
+  addDirectBinding(state, claimed.name, entry, ref);
 };
 
 /** @throws {Error} */
@@ -326,51 +310,9 @@ const renderSingleModelType = (
     } else if (field.kind === 'relation') {
       lines.push(`  ${fieldName}: ${renderGraphqlModelResult(field.target, field.shape)}`);
     }
-    addRuntimeBinding(state.bindings, name, fieldName, binding.resolver, binding.method);
+    addRuntimeBinding(state.bindings, name, fieldName, binding);
   }
   return `type ${name} {\n${lines.join('\n')}\n}`;
-};
-
-/** @throws {Error} */
-const registerModelQueryMethod = async (
-  method: ModelMethod,
-  analysis: ModelAnalysis,
-  state: AnalysisState,
-  options: GenerateSdlOptions,
-): Promise<void> => {
-  const field = analysis.fields['Query']?.[method.fieldName];
-  if (field?.kind !== 'query') {
-    throw new Error(`Missing model query ${method.resolver}.${method.name}`);
-  }
-  if (state.roots.query.has(method.fieldName)) {
-    throw new Error(`Duplicate GraphQL root field: ${method.fieldName}`);
-  }
-  const argsRef = extractGraphqlArgsRef(
-    method.declaration,
-    method.declaration.getSourceFile(),
-    state.outputCtx.reader.ts,
-  );
-  const argsRendered = await renderMethodArgs(argsRef, method.resolver, method.name, options);
-  state.roots.query.set(
-    method.fieldName,
-    `${argsRendered}: ${renderGraphqlModelResult(field.target, field.shape)}`,
-  );
-  addRuntimeBinding(state.bindings, 'Query', method.fieldName, method.resolver, method.name);
-};
-
-/** @throws {Error} */
-const renderModelDefinitions = async (
-  analysis: ModelAnalysis,
-  state: AnalysisState,
-  options: GenerateSdlOptions,
-): Promise<readonly string[]> => {
-  const definitions = Object.entries(analysis.models).map(([name, model]) =>
-    renderSingleModelType(name, model, analysis, state),
-  );
-  for (const method of analysis.modelQueryMethods) {
-    await registerModelQueryMethod(method, analysis, state, options);
-  }
-  return definitions;
 };
 
 const printRoot = (name: 'Query' | 'Mutation', fields: Map<string, string>): string | undefined => {
@@ -443,12 +385,23 @@ const assembleGeneratedRuntime = (
   };
 };
 
+/** @throws {Error} */
+const assertStrictNullChecks = (program: import('typescript').Program): void => {
+  const compilerOptions = program.getCompilerOptions();
+  if (!(compilerOptions.strictNullChecks ?? compilerOptions.strict)) {
+    throw new Error(
+      'Code-first GraphQL SDL generation requires strictNullChecks: true because TypeScript otherwise erases null | undefined from output types',
+    );
+  }
+};
+
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
 const analyzeResolvers = async (
   resolvers: readonly GraphqlResolverClass[],
   options: GenerateSdlOptions = {},
 ): Promise<{ readonly schemaSdl: string; readonly runtime: GeneratedGraphqlRuntime }> => {
   const cached = await loadResolverProgram(options);
+  assertStrictNullChecks(cached.program);
   const inputs = resolvers.map((resolver) => inspectResolverInProgram(resolver, cached));
   const discovery = discoverGraphqlModels(inputs);
   const state = createAnalysisState(cached, discovery.modelNameByType, options);
@@ -459,7 +412,9 @@ const analyzeResolvers = async (
       await registerDirectRootMethod(entry, entry.kind, state, options);
     }
   }
-  const modelDefinitions = await renderModelDefinitions(analysis, state, options);
+  const modelDefinitions = Object.entries(analysis.models).map(([name, model]) =>
+    renderSingleModelType(name, model, analysis, state),
+  );
   for (const entry of discovery.directMethods) {
     if (entry.kind === 'resolveField') {
       await registerDirectFieldMethod(entry, state, options);

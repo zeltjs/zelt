@@ -1,5 +1,8 @@
+import { basename } from 'node:path';
 import { getReferenceTypeArguments } from '@zeltjs/decorator-metadata/inspect';
+import { unwrapAliasSymbol } from './graphql-model-checker.lib';
 import { compareCodeUnits, toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
+import type { UnionMemberLiterals } from './graphql-type-registry.lib';
 
 type TS = typeof import('typescript');
 type TSType = import('typescript').Type;
@@ -62,17 +65,42 @@ const symbolIdentity = (symbol: TSSymbol): string => {
   return `${decl.getSourceFile().fileName}:${decl.pos}:${symbol.getName()}`;
 };
 
-const enumDeclarationSymbol = (type: TSType, reader: TsOutputReader): TSSymbol | undefined => {
-  const sym = type.aliasSymbol ?? type.getSymbol();
+const declarationLabel = (symbol: TSSymbol, label: string): string => {
+  const decl = symbol.declarations?.[0];
+  if (!decl) return label;
+  const source = decl.getSourceFile();
+  const { line } = source.getLineAndCharacterOfPosition(decl.getStart(source));
+  return `${label} (${basename(source.fileName)}:${line + 1})`;
+};
+
+const enumMemberName = (
+  decl: import('typescript').EnumMember,
+  symbol: TSSymbol,
+  reader: TsOutputReader,
+): DeclaredGraphqlName | undefined => {
+  const enumName = decl.parent.name.text;
+  if (decl.parent.members.length === 1) {
+    const parent = reader.checker.getSymbolAtLocation(decl.parent.name);
+    return parent ? combineSymbolAndArgs(parent, [], [], reader, 0) : undefined;
+  }
+  const memberName = symbol.getName();
+  const name = toGraphqlTypeName(`${enumName}_${memberName}`);
+  return {
+    name,
+    identity: symbolIdentity(symbol),
+    label: declarationLabel(symbol, `${enumName}.${memberName}`),
+    baseName: name,
+  };
+};
+
+const readEnumName = (type: TSType, reader: TsOutputReader): DeclaredGraphqlName | undefined => {
+  const sym = type.getSymbol();
   if (!sym) return undefined;
   if ((sym.flags & (reader.ts.SymbolFlags.RegularEnum | reader.ts.SymbolFlags.ConstEnum)) !== 0) {
-    return sym;
+    return combineSymbolAndArgs(sym, [], [], reader, 0);
   }
   const decl = sym.declarations?.[0];
-  if (decl && reader.ts.isEnumMember(decl)) {
-    return reader.checker.getSymbolAtLocation(decl.parent.name);
-  }
-  return undefined;
+  return decl && reader.ts.isEnumMember(decl) ? enumMemberName(decl, sym, reader) : undefined;
 };
 
 type ResolvedNodeAlias = {
@@ -81,11 +109,6 @@ type ResolvedNodeAlias = {
   readonly typeArgs: readonly TSType[];
   readonly argNodes: readonly TSTypeNode[];
 };
-
-const unwrapAliasSymbol = (symbol: TSSymbol, reader: TsOutputReader): TSSymbol =>
-  (symbol.flags & reader.ts.SymbolFlags.Alias) !== 0
-    ? reader.checker.getAliasedSymbol(symbol)
-    : symbol;
 
 const isUserTypeAlias = (symbol: TSSymbol, reader: TsOutputReader): boolean => {
   const decl = symbol.declarations?.[0];
@@ -287,14 +310,19 @@ const combineSymbolAndArgs = (
   }
   const baseId = symbolIdentity(symbol);
   if (args.length === 0) {
-    return { name: toGraphqlTypeName(base), identity: baseId, label: base, baseName: base };
+    return {
+      name: toGraphqlTypeName(base),
+      identity: baseId,
+      label: declarationLabel(symbol, base),
+      baseName: base,
+    };
   }
   const namedArgs = collectNamedTypeArgs(args, argNodes, reader, depth);
   if (!namedArgs) return undefined;
   return {
     name: toGraphqlTypeName([base, ...namedArgs.map((a) => a.name)].join('_')),
     identity: `${baseId}<${namedArgs.map((a) => a.identity).join(',')}>`,
-    label: `${base}<${namedArgs.map((a) => a.label).join(', ')}>`,
+    label: declarationLabel(symbol, `${base}<${namedArgs.map((a) => a.label).join(', ')}>`),
     baseName: base,
   };
 };
@@ -315,9 +343,7 @@ const readFromNodeAlias = (
 ): DeclaredGraphqlName | undefined => {
   const nodeAlias = resolveNodeAliasSymbol(typeNode, reader);
   if (!nodeAlias) return undefined;
-  const nodeType = reader.checker.getNonNullableType(
-    reader.checker.getTypeFromTypeNode(nodeAlias.node),
-  );
+  const nodeType = reader.checker.getTypeFromTypeNode(nodeAlias.node);
   if (nodeType !== type) return undefined;
   return combineSymbolAndArgs(
     nodeAlias.symbol,
@@ -349,31 +375,44 @@ export const readDeclaredGraphqlName = (
   depth = 0,
 ): DeclaredGraphqlName | undefined => {
   if (depth > 20 || (type.flags & reader.ts.TypeFlags.TypeParameter) !== 0) return undefined;
-  const enumSym = enumDeclarationSymbol(type, reader);
-  if (enumSym) return combineSymbolAndArgs(enumSym, [], [], reader, depth);
   return (
-    readFromNodeAlias(type, typeNode, reader, depth) ?? readDeclaredFromSymbol(type, reader, depth)
+    readEnumName(type, reader) ??
+    readFromNodeAlias(type, typeNode, reader, depth) ??
+    readDeclaredFromSymbol(type, reader, depth)
   );
 };
 
 export type UnnamedMemberDescriptor = {
+  readonly declaredName: string | undefined;
   readonly baseName: string | undefined;
   readonly fields: readonly string[];
-  readonly literals: Readonly<Record<string, string | number | boolean>>;
+  readonly literals: UnionMemberLiterals;
 };
+
+const sortedLiterals = (member: UnnamedMemberDescriptor) =>
+  Object.entries(member.literals)
+    .toSorted(([a], [b]) => compareCodeUnits(a, b))
+    .map(([key, values]): readonly [string, readonly string[]] => [
+      key,
+      values.map((value) => JSON.stringify(value)).toSorted(compareCodeUnits),
+    ]);
 
 const discriminantSuffix = (
   member: UnnamedMemberDescriptor,
   others: readonly UnnamedMemberDescriptor[],
 ): string | undefined => {
-  const keys = Object.keys(member.literals).toSorted(compareCodeUnits);
-  const distinguishing = keys.filter((key) =>
-    others.some((other) => other.literals[key] !== member.literals[key]),
+  const entries = sortedLiterals(member);
+  const distinguishing = entries.filter(([key, values]) =>
+    others.some((other) => {
+      const otherValues = other.literals[key];
+      if (!otherValues || otherValues.length !== values.length) return true;
+      return otherValues.some((value) => !values.includes(JSON.stringify(value)));
+    }),
   );
-  const chosen = distinguishing.length > 0 ? distinguishing : keys;
+  const chosen = distinguishing.length > 0 ? distinguishing : entries;
   if (chosen.length === 0) return undefined;
   return chosen
-    .map((key) => `${toPascalCase(key)}${toPascalCase(String(member.literals[key]))}`)
+    .map(([key, values]) => `${toPascalCase(key)}${values.map(toPascalCase).join('Or')}`)
     .join('');
 };
 
@@ -387,7 +426,7 @@ const uniqueFieldSuffix = (
   return chosen.length > 0 ? chosen.map(toPascalCase).join('') : 'Member';
 };
 
-export const nameUnnamedUnionMember = (
+const nameUnnamedUnionMember = (
   unionName: string,
   member: UnnamedMemberDescriptor,
   allMembers: readonly UnnamedMemberDescriptor[],
@@ -401,4 +440,34 @@ export const nameUnnamedUnionMember = (
   }
   const suffix = discriminantSuffix(member, others) ?? uniqueFieldSuffix(member, others);
   return toGraphqlTypeName(`${unionName}_${suffix}`);
+};
+
+export const nameUnionMembers = (
+  unionName: string,
+  members: readonly UnnamedMemberDescriptor[],
+): readonly string[] => {
+  const preferred = members.map(
+    (member) => member.declaredName ?? nameUnnamedUnionMember(unionName, member, members),
+  );
+  const used = new Set(preferred);
+  const unnamed = members.flatMap((member, index) => {
+    const name = preferred[index];
+    if (member.declaredName || name === undefined) return [];
+    return [
+      { index, name, key: JSON.stringify([sortedLiterals(member), member.fields.toSorted()]) },
+    ];
+  });
+  const claimed = new Set(members.flatMap((member) => member.declaredName ?? []));
+  for (const { name, index } of unnamed.toSorted((a, b) => compareCodeUnits(a.key, b.key))) {
+    if (!claimed.has(name)) {
+      claimed.add(name);
+      continue;
+    }
+    let suffix = 2;
+    while (used.has(`${name}${suffix}`)) suffix++;
+    const distinct = `${name}${suffix}`;
+    preferred[index] = distinct;
+    used.add(distinct);
+  }
+  return preferred;
 };

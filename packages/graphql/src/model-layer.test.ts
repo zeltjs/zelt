@@ -1,11 +1,14 @@
 import { resolve } from 'node:path';
 import { Result } from '@praha/byethrow';
+import { toJsonSchema } from '@valibot/to-json-schema';
 import { buildSchema } from 'graphql';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { RenameUserInput } from './gql-args-sample.lib';
 import { executeGraphqlRequest, parseGraphqlPrebuiltEntry } from './graphql-runtime.lib';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
 import type { GqlOutput, ID } from './index';
 import {
+  args,
   gqlScalar,
   Mutation,
   Query,
@@ -32,6 +35,8 @@ type NotFound = {
   kind: 'NOT_FOUND';
   readonly entityId: string;
 };
+
+type UserFound = { kind: 'FOUND'; readonly user: Pick<User, 'id'> };
 
 type Forbidden = {
   kind: 'FORBIDDEN';
@@ -125,8 +130,8 @@ class UserResolver extends GeneratedUserResolverBase {
   }
 
   @Query()
-  userOrNotFound(): Pick<User, 'id'> | NotFound {
-    return { id: 'u1' };
+  userOrNotFound(): UserFound | NotFound {
+    return { kind: 'FOUND', user: { id: 'u1' } };
   }
 
   @Query()
@@ -208,7 +213,7 @@ describe('unified model layer on top of the output type engine', () => {
     expect(runtime.schemaSdl).toContain(
       'union MutationPromoteUser = MutationPromoteUserFailure | SuccessUser',
     );
-    expect(runtime.schemaSdl).toContain('union QueryUserOrNotFound = NotFound | User');
+    expect(runtime.schemaSdl).toContain('union QueryUserOrNotFound = NotFound | UserFound');
 
     // Model fields: enums, custom scalars, value objects, and Result
     expect(runtime.schemaSdl).toContain('scalar Timestamp');
@@ -354,7 +359,7 @@ describe('unified model layer on top of the output type engine', () => {
           }
           userOrNotFound {
             __typename
-            ... on User { id name }
+            ... on UserFound { user { id name } }
           }
           userMatrix { id name }
         }`,
@@ -378,9 +383,8 @@ describe('unified model layer on top of the output type engine', () => {
           error: { kind: 'NOT_FOUND', entityId: 'u404' },
         },
         userOrNotFound: {
-          __typename: 'User',
-          id: 'u1',
-          name: 'User u1',
+          __typename: 'UserFound',
+          user: { id: 'u1', name: 'User u1' },
         },
         userMatrix: [
           [{ id: 'u1', name: 'User u1' }],
@@ -500,5 +504,414 @@ describe('unified model layer on top of the output type engine', () => {
       ['wrapped', 'list', 0],
       ['wrapped', 'list', 1],
     ]);
+  });
+});
+
+const execute = async (
+  resolvers: Parameters<typeof generateGraphqlRuntimeForResolvers>[0],
+  query: string,
+) => {
+  const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+  const response = await executeGraphqlRequest({
+    runtime,
+    resolvers,
+    resolveResolver: (Cls) => new Cls(),
+    request: { query },
+  });
+  return { sdl: runtime.schemaSdl, response };
+};
+
+type NamedUser = { readonly id: ID; readonly name: string };
+
+@Resolver()
+class RenameResolver {
+  constructor(
+    private readonly users = new Map<string, string>(),
+    private readonly batches: string[][] = [],
+  ) {}
+
+  @Query()
+  usersInStore(): readonly Pick<NamedUser, 'id'>[] {
+    return [{ id: 'u1' }];
+  }
+
+  @Mutation()
+  setName(input = args(RenameUserInput)): Pick<NamedUser, 'id'> {
+    this.users.set(input.id, input.name);
+    return { id: input.id };
+  }
+
+  @Mutation()
+  setNameResult(input = args(RenameUserInput)): Result.Result<Pick<NamedUser, 'id'>, NotFound> {
+    return Result.succeed(this.setName(input));
+  }
+
+  @Mutation()
+  batch(): readonly Pick<NamedUser, 'id'>[] {
+    return [{ id: 'u1' }, { id: 'u2' }, { id: 'u1' }];
+  }
+
+  @ResolveMultiField()
+  load(refs: readonly Pick<NamedUser, 'id'>[]): ReadonlyMap<ID, Pick<NamedUser, 'name'>> {
+    this.batches.push(refs.map(({ id }) => id));
+    return new Map(refs.map(({ id }) => [id, { name: this.users.get(id) ?? id }]));
+  }
+}
+
+const executeRename = async (query: string) => {
+  const runtime = await generateGraphqlRuntimeForResolvers([RenameResolver], {
+    tsconfig,
+    schemaAdapter: { toJsonSchema: () => toJsonSchema(RenameUserInput) },
+    schemaResolver: (path) => import(/* @vite-ignore */ path),
+  });
+  const batches: string[][] = [];
+  const resolver = new RenameResolver(new Map(), batches);
+  const response = await executeGraphqlRequest({
+    runtime,
+    resolvers: [RenameResolver],
+    resolveResolver: () => resolver,
+    request: { query },
+  });
+  return { response, batches };
+};
+
+it('loads fresh model properties for each aliased mutation field', async () => {
+  const { response, batches } = await executeRename(`mutation {
+    first: setName(id: "u1", name: "One") { id name }
+    second: setName(id: "u1", name: "Two") { id name }
+  }`);
+  expect(response).toEqual({
+    data: { first: { id: 'u1', name: 'One' }, second: { id: 'u1', name: 'Two' } },
+  });
+  expect(batches).toEqual([['u1'], ['u1']]);
+});
+
+it('loads fresh model properties through Result for each aliased mutation field', async () => {
+  const { response, batches } = await executeRename(`mutation {
+    first: setNameResult(id: "u1", name: "One") { ... on SuccessNamedUser { value { id name } } }
+    second: setNameResult(id: "u1", name: "Two") { ... on SuccessNamedUser { value { id name } } }
+  }`);
+  expect(response).toEqual({
+    data: {
+      first: { value: { id: 'u1', name: 'One' } },
+      second: { value: { id: 'u1', name: 'Two' } },
+    },
+  });
+  expect(batches).toEqual([['u1'], ['u1']]);
+});
+
+it('batches distinct IDs and deduplicates repeated IDs within a mutation field', async () => {
+  const { response, batches } = await executeRename('mutation { batch { id name } }');
+  expect(response).toEqual({
+    data: {
+      batch: [
+        { id: 'u1', name: 'u1' },
+        { id: 'u2', name: 'u2' },
+        { id: 'u1', name: 'u1' },
+      ],
+    },
+  });
+  expect(batches).toEqual([['u1', 'u2']]);
+});
+
+type Entity = { readonly id: ID };
+interface AliasUser extends Entity {
+  readonly name: string;
+}
+type UserRef = Pick<AliasUser, 'id'>;
+type RefOf<T extends Entity> = Pick<T, 'id'>;
+type ChainedRef<T extends Entity> = RefOf<T>;
+
+@Resolver()
+class AliasUserFields {
+  @ResolveField()
+  name(user: Pick<AliasUser, 'id'>): string {
+    return user.id;
+  }
+}
+
+@Resolver()
+class UserRefResolver {
+  @Query()
+  user(): UserRef {
+    return { id: 'Ada' };
+  }
+
+  @Query()
+  page(): Page<UserRef> {
+    return { items: [this.user()], nextCursor: null };
+  }
+
+  @Mutation()
+  save(): UserRef {
+    return this.user();
+  }
+
+  @Mutation()
+  result(): Result.Result<UserRef, NotFound> {
+    return Result.succeed(this.user());
+  }
+}
+
+@Resolver()
+class GenericUserRefResolver {
+  @Query()
+  user(): RefOf<AliasUser> {
+    return { id: 'Ada' };
+  }
+
+  @Query()
+  page(): Page<ChainedRef<AliasUser>> {
+    return { items: [this.user()], nextCursor: null };
+  }
+
+  @Mutation()
+  save(): ChainedRef<AliasUser> {
+    return this.user();
+  }
+
+  @Mutation()
+  result(): Result.Result<RefOf<AliasUser>, NotFound> {
+    return Result.succeed(this.user());
+  }
+}
+
+it.each([UserRefResolver, GenericUserRefResolver])(
+  'preserves the selected model across inherited ids in %p',
+  async (resolver) => {
+    const resolvers = [resolver, AliasUserFields];
+    const { sdl, response } = await execute(resolvers, '{ user { name } page { items { name } } }');
+    const schema = buildSchema(sdl);
+    expect(schema.getQueryType()?.getFields()['user']?.type.toString()).toBe('AliasUser!');
+    expect(schema.getMutationType()?.getFields()['save']?.type.toString()).toBe('AliasUser!');
+    expect(response).toEqual({
+      data: { user: { name: 'Ada' }, page: { items: [{ name: 'Ada' }] } },
+    });
+    expect(
+      (
+        await execute(
+          resolvers,
+          `mutation {
+      save { name }
+      result { ... on SuccessAliasUser { value { name } } }
+    }`,
+        )
+      ).response,
+    ).toEqual({
+      data: { save: { name: 'Ada' }, result: { value: { name: 'Ada' } } },
+    });
+  },
+);
+
+it('maps an undefined root Query reference to null like a Mutation reference', async () => {
+  @Resolver()
+  class NullableRootResolver {
+    @Query()
+    user(): Pick<AliasUser, 'id'> | undefined {
+      return undefined;
+    }
+
+    @Mutation()
+    save(): Pick<AliasUser, 'id'> | undefined {
+      return undefined;
+    }
+  }
+  const resolvers = [NullableRootResolver, AliasUserFields];
+  const { sdl, response } = await execute(resolvers, '{ user { name } }');
+  expect(sdl).toContain('user: AliasUser\n');
+  expect(response).toEqual({ data: { user: null } });
+  expect((await execute(resolvers, 'mutation { save { name } }')).response).toEqual({
+    data: { save: null },
+  });
+});
+
+it('maps explicit undefined list entries to null in nullable Model lists', async () => {
+  @Resolver()
+  class NullableListResolver {
+    @Query()
+    matrix(): readonly (readonly (Pick<AliasUser, 'id'> | undefined)[])[] {
+      return [[undefined], [{ id: 'Ada' }]];
+    }
+
+    @Query()
+    mixed(): readonly (Pick<AliasUser, 'id'> | null | undefined)[] {
+      return [null, undefined, { id: 'Ada' }];
+    }
+  }
+  const { sdl, response } = await execute(
+    [NullableListResolver, AliasUserFields],
+    '{ matrix { name } mixed { name } }',
+  );
+  expect(sdl).toContain('matrix: [[AliasUser]!]!');
+  expect(sdl).toContain('mixed: [AliasUser]!');
+  expect(response).toEqual({
+    data: { matrix: [[null], [{ name: 'Ada' }]], mixed: [null, null, { name: 'Ada' }] },
+  });
+});
+
+@Resolver()
+class RequiredQueryParameter {
+  @Query()
+  value(label: string): string {
+    return label;
+  }
+}
+
+@Resolver()
+class RequiredMutationParameter {
+  @Mutation()
+  value(label: string): string {
+    return label;
+  }
+}
+
+it.each([RequiredQueryParameter, RequiredMutationParameter])(
+  'rejects required root parameters without a default in %p',
+  async (resolver) => {
+    await expect(generateGraphqlRuntimeForResolvers([resolver], { tsconfig })).rejects.toThrow(
+      /parameters require defaults/,
+    );
+  },
+);
+
+type RefFields = {
+  readonly id: ID;
+  readonly supplied: Pick<AliasUser, 'id'>;
+  readonly computed: Pick<AliasUser, 'id'>;
+};
+
+it('hydrates supplied and computed Model references without reading extra getters', async () => {
+  // oxlint-disable-next-line unicorn/no-thenable -- A model reference's extra getters must stay unread.
+  const ref = Object.defineProperty({ id: 'Ada' }, 'then', {
+    get() {
+      throw new Error('Reference then must not be read');
+    },
+  });
+  @Resolver()
+  class RefFieldsResolver {
+    @Query()
+    refs(): Pick<RefFields, 'id'> {
+      return { id: 'parent' };
+    }
+
+    @ResolveMultiField()
+    supply(_parent: Pick<RefFields, 'id'>): Pick<RefFields, 'supplied'> {
+      return { supplied: ref };
+    }
+
+    @ResolveField()
+    computed(_parent: Pick<RefFields, 'id'>): Pick<AliasUser, 'id'> {
+      return ref;
+    }
+  }
+  const { response } = await execute(
+    [RefFieldsResolver, AliasUserFields],
+    '{ refs { supplied { name } computed { name } } }',
+  );
+  expect(response).toEqual({
+    data: { refs: { supplied: { name: 'Ada' }, computed: { name: 'Ada' } } },
+  });
+});
+
+it('publishes an intersection of a Model reference and fields as a value object', async () => {
+  @Resolver()
+  class IntersectionResolver {
+    @Query()
+    note(): Pick<Post, 'id'> & { readonly note: string } {
+      return { id: 'p1', note: 'Pinned' };
+    }
+  }
+  const { sdl, response } = await execute([IntersectionResolver], '{ note { id note } }');
+  expect(sdl).toContain('type QueryNote {');
+  expect(sdl).not.toContain('type Post {');
+  expect(response).toEqual({ data: { note: { id: 'p1', note: 'Pinned' } } });
+});
+
+type Loop<T> = { readonly child: Loop<readonly T[]> };
+
+@Resolver()
+class ExpandingOutputResolver {
+  @Query()
+  loop(): Loop<string> {
+    throw new Error('The resolver is never executed');
+  }
+}
+
+@Resolver()
+class ExpandingSupplyResolver {
+  @ResolveMultiField()
+  load(_ref: Pick<LoopModel, 'id'>): Pick<LoopModel, 'loop'> {
+    throw new Error('The resolver is never executed');
+  }
+}
+
+type LoopModel = { readonly id: ID; readonly loop: Loop<string> };
+
+it.each([ExpandingOutputResolver, ExpandingSupplyResolver])(
+  'reports unbounded generic expansion in %p',
+  async (resolver) => {
+    await expect(generateGraphqlRuntimeForResolvers([resolver], { tsconfig })).rejects.toThrow(
+      /type expands without bound/i,
+    );
+  },
+);
+
+interface InheritedUser extends NamedUser {
+  readonly caption: string;
+  readonly related: AliasUser;
+}
+
+class BaseModelResolver<T extends NamedUser> {
+  constructor(private readonly current: T) {}
+
+  @Query()
+  inheritedUser(): Pick<T, 'id'> {
+    return this.current;
+  }
+
+  @Mutation()
+  inheritedSave(): Pick<T, 'id'> {
+    return this.current;
+  }
+
+  @ResolveMultiField()
+  load(_parent: Pick<T, 'id'>): Pick<T, 'name'> {
+    return this.current;
+  }
+
+  @ResolveField()
+  caption(parent: Pick<T, 'name'>): string {
+    return parent.name.toUpperCase();
+  }
+
+  @Relation()
+  related(parent: Pick<T, 'id'>): Pick<AliasUser, 'id'> {
+    return parent;
+  }
+}
+
+@Resolver()
+class ChildModelResolver extends BaseModelResolver<InheritedUser> {
+  constructor() {
+    super({ id: 'u1', name: 'Ada', caption: 'ADA', related: { id: 'u1', name: 'u1' } });
+  }
+}
+
+it('generates and runs all five inherited Model resolver decorators', async () => {
+  const resolvers = [ChildModelResolver, AliasUserFields];
+  const { sdl, response } = await execute(
+    resolvers,
+    '{ inheritedUser { id name caption related { name } } }',
+  );
+  expect(sdl).toContain('inheritedUser: InheritedUser!');
+  expect(sdl).toContain('inheritedSave: InheritedUser!');
+  expect(sdl).toContain('related: AliasUser!');
+  const user = { id: 'u1', name: 'Ada', caption: 'ADA', related: { name: 'u1' } };
+  expect(response).toEqual({ data: { inheritedUser: user } });
+  expect(
+    (await execute(resolvers, 'mutation { inheritedSave { id name caption related { name } } }'))
+      .response,
+  ).toEqual({
+    data: { inheritedSave: user },
   });
 });

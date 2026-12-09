@@ -134,7 +134,7 @@ const resolveLegacyScalarFromRefNode = (
     return resolveDirectGqlOutputRef(typeNode, ts);
   }
   const alias = resolveAliasedDeclaration(typeNode, checker, ts);
-  if (!alias || alias.typeParameters || seen.has(alias)) return undefined;
+  if (!alias || seen.has(alias)) return undefined;
   return resolveLegacyScalarRefFromNode(alias.type, checker, ts, new Set([...seen, alias]));
 };
 

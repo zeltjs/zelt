@@ -26,7 +26,7 @@ const propertyIn = (runtime: Runtime, model: string, name: string) =>
 const propertyNames = (runtime: Runtime, model: string) =>
   modelIn(runtime, model)?.properties.map((property) => property.name);
 const hasQuery = (runtime: Runtime, name: string) =>
-  Object.hasOwn(runtime.modelFields?.['Query'] ?? {}, name);
+  Object.keys(runtime.bindings['Query'] ?? {}).includes(name);
 
 // Identity model: only `id` is known, every other field resolves from it.
 type Member = { readonly id: GraphqlId; readonly name: string };
@@ -719,9 +719,6 @@ describe('model code generation', () => {
       dependencies: ['$authorId'],
       mode: 'single',
     });
-    expect(fieldIn(runtime, 'Query', 'authors')).toMatchObject({
-      shape: { kind: 'many', nullable: true, itemNullable: true },
-    });
   });
 
   it('maps declared property types and keeps private data opaque', async () => {
@@ -851,7 +848,7 @@ describe('model code generation', () => {
     ],
     ['a field resolved twice', [rejecting.resolvedTwice], 'duplicate field Thing.label'],
     ['two model types named alike', [MemberResolver, rejecting.sameName], 'already named Member'],
-    ['an invalid field name', [rejecting.reservedField], 'invalid GraphQL field name'],
+    ['an invalid field name', [rejecting.reservedField], 'Invalid GraphQL field name'],
     ['a provider returning undefined', [rejecting.undefinedProvider], 'provider result must be'],
     [
       'a relation returning undefined',

@@ -1,16 +1,16 @@
 import { match } from 'ts-pattern';
 import type { GraphqlModelResultShape } from './graphql-model.types';
 import type { ModelTypeReader } from './graphql-model-checker.lib';
-import { awaited, typeText } from './graphql-model-checker.lib';
+import { typeText } from './graphql-model-checker.lib';
 import type { ModelDeclaration } from './graphql-model-declaration.lib';
 import { isPublicName, readModelDeclaration } from './graphql-model-declaration.lib';
 import type { ModelMethod } from './graphql-model-method.lib';
+import { readFirstParameterType, readMethodReturnType } from './graphql-model-method.lib';
 import type { Parent } from './graphql-model-parent.lib';
-import { hasOnlyOptionalParameters, readParent } from './graphql-model-parent.lib';
+import { readParent } from './graphql-model-parent.lib';
 import { readPerParent } from './graphql-model-per-parent.lib';
 import type { Read, Result } from './graphql-model-read.lib';
 import { absent, andThen, ok, rejected } from './graphql-model-read.lib';
-import type { Reference } from './graphql-model-reference.lib';
 import { fitsShape, readReference, readShape } from './graphql-model-reference.lib';
 import { readSupply } from './graphql-model-supply.lib';
 
@@ -19,7 +19,6 @@ type Symbol = import('typescript').Symbol;
 
 /** What each decorator means once its signature is read against the model types. */
 export type ModelOperation =
-  | { kind: 'query'; readonly method: ModelMethod; readonly reference: Reference }
   | {
       kind: 'provider';
       readonly method: ModelMethod;
@@ -42,37 +41,16 @@ export type ModelOperation =
       readonly shape: GraphqlModelResultShape;
     };
 
-export const readMethodReturnType = (
-  method: ModelMethod,
-  reader: ModelTypeReader,
-): Result<Type> => {
-  const signature = reader.checker.getSignatureFromDeclaration(method.declaration);
-  if (!signature) return rejected('cannot read the method signature');
-  return ok(awaited(reader.checker.getReturnTypeOfSignature(signature), reader));
-};
-
 const parameterText = (method: ModelMethod, reader: ModelTypeReader): string => {
-  const [parameter] = method.declaration.parameters;
-  return parameter ? typeText(reader.checker.getTypeAtLocation(parameter), reader) : 'nothing';
+  const type = readFirstParameterType(method, reader);
+  return type ? typeText(type, reader) : 'nothing';
 };
 
 const missingParentReason = (method: ModelMethod, reader: ModelTypeReader): string =>
   `parent must be Pick<Model, keys> or a readonly array of it; got ${parameterText(method, reader)}`;
 
-/** `@Query`: selects model ids directly when returning `Pick<Model, 'id'>` in one/many/nullable shape. */
-const readQuery = (method: ModelMethod, reader: ModelTypeReader): Read<ModelOperation> => {
-  const returned = readMethodReturnType(method, reader);
-  if (returned.kind !== 'ok') return returned;
-  const reference = readReference(returned.value, reader);
-  if (reference.kind !== 'ok') return reference;
-  if (!isPublicName(method.fieldName)) return rejected('invalid GraphQL field name');
-  if (!hasOnlyOptionalParameters(method.declaration, 0))
-    return rejected('query parameters require defaults; use args(schema) for GraphQL arguments');
-  return ok({ kind: 'query', method, reference: reference.value });
-};
-
 const requiredParent = (method: ModelMethod, reader: ModelTypeReader): Result<Parent> => {
-  const parent = readParent(method.declaration, reader);
+  const parent = readParent(method, reader);
   return parent.kind === 'absent' ? rejected(missingParentReason(method, reader)) : parent;
 };
 
@@ -80,10 +58,7 @@ const perParentResult = (
   method: ModelMethod,
   parent: Parent,
   reader: ModelTypeReader,
-): Result<Type> =>
-  andThen(readMethodReturnType(method, reader), (returned) =>
-    readPerParent(returned, parent, reader),
-  );
+): Result<Type> => readPerParent(readMethodReturnType(method, reader), parent, reader);
 
 /**
  * `@ResolveMultiField`: supplies properties of the models whose ids it receives.
@@ -122,7 +97,7 @@ const declaredField = (
  * `@ResolveField`: computes one declared model property when parent is `Pick<Model, keys>`.
  */
 const readComputed = (method: ModelMethod, reader: ModelTypeReader): Read<ModelOperation> => {
-  const parent = readParent(method.declaration, reader);
+  const parent = readParent(method, reader);
   if (parent.kind !== 'ok') return parent;
   return andThen(declaredField(method, parent.value, reader), (field) =>
     andThen(perParentResult(method, parent.value, reader), (resultType) =>
@@ -187,8 +162,7 @@ export const readModelOperation = (
   reader: ModelTypeReader,
 ): Read<ModelOperation> =>
   match(method.kind)
-    .with('mutation', () => absent)
-    .with('query', () => readQuery(method, reader))
+    .with('query', 'mutation', () => absent)
     .with('resolveField', () => readComputed(method, reader))
     .with('resolveMultiField', () => readProvider(method, reader))
     .with('relation', () => readRelation(method, reader))

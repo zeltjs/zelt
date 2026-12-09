@@ -135,6 +135,7 @@ describe.each(Object.entries(guides))('GraphQL guide (%s)', (lang, { path, names
     const endpoint = await startGuideApp(dir, 'app.ts', [
       ['account.resolver.ts', 'AccountResolver'],
     ]);
+    expect(endpoint.schemaSdl).not.toContain('passwordHash');
     const excerpt = findBlock(
       graphql,
       (sdl) => sdl.includes('union ResultAccountNotFound'),
