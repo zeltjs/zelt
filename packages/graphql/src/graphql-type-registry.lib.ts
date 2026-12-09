@@ -6,7 +6,8 @@ export type GraphqlTypeRef = {
   readonly enumMapping?: Readonly<Record<string, string>>;
 };
 
-export type UnionMemberLiterals = Readonly<Record<string, string | number | boolean>>;
+export type UnionLiteral = string | number | boolean | null;
+export type UnionMemberLiterals = Readonly<Record<string, readonly UnionLiteral[]>>;
 
 export type UnionMemberRegistration = {
   readonly name: string;
@@ -22,7 +23,6 @@ type ScalarOwner = {
 type ObjectOwner = {
   kind: 'object';
   readonly name: string;
-  readonly identity: string | undefined;
   readonly label: string;
   readonly fields: Map<string, string>;
 };
@@ -30,6 +30,8 @@ type ObjectOwner = {
 type EnumOwner = {
   kind: 'enum';
   readonly name: string;
+  readonly identity: string | undefined;
+  readonly label: string;
   readonly values: readonly string[];
   readonly mapping: Readonly<Record<string, string>>;
 };
@@ -37,7 +39,6 @@ type EnumOwner = {
 type UnionOwner = {
   kind: 'union';
   readonly name: string;
-  readonly identity: string | undefined;
   readonly label: string;
   readonly members: readonly string[];
 };
@@ -113,7 +114,7 @@ export const renderGraphqlTypeRef = (ref: {
 }): string => (ref.nullable ? ref.type : `${ref.type}!`);
 
 const describeOwner = (owner: GraphqlRegisteredOwner): string => {
-  if (owner.kind === 'object' || owner.kind === 'union') {
+  if (owner.kind === 'object' || owner.kind === 'union' || owner.kind === 'enum') {
     return `${owner.kind} (${owner.label})`;
   }
   return owner.kind;
@@ -188,21 +189,31 @@ const isSameStringSet = (a: readonly string[], b: readonly string[]): boolean =>
 /** @throws {Error} */
 export const claimGraphqlEnum = (
   registry: GraphqlTypeRegistry,
-  rawName: string,
-  values: readonly string[],
-  mapping: Readonly<Record<string, string>>,
+  type: { readonly name: string; readonly identity?: string; readonly label: string },
+  built: Extract<BuildEnumValuesResult, { kind: 'ok' }>,
 ): GraphqlTypeRef => {
-  const name = toGraphqlTypeName(rawName);
+  const name = toGraphqlTypeName(type.name);
   const existing = registry.owners.get(name);
   if (existing) {
-    if (existing.kind !== 'enum') throwNameConflict(name, existing, 'enum');
-    if (!isSameStringSet(existing.values, values)) {
-      throw new Error(`Duplicate GraphQL enum with incompatible values: ${name}`);
+    if (existing.kind !== 'enum' || existing.identity !== type.identity) {
+      throwNameConflict(name, existing, `enum (${type.label})`);
     }
-    return { type: name, nullable: false, enumMapping: mapping };
+    if (!isSameStringSet(existing.values, built.values)) {
+      throw new Error(
+        `Duplicate GraphQL enum with incompatible values: ${name} (${existing.label}, ${type.label})`,
+      );
+    }
+  } else {
+    registry.owners.set(name, {
+      kind: 'enum',
+      name,
+      identity: type.identity,
+      label: type.label,
+      values: built.values,
+      mapping: built.mapping,
+    });
   }
-  registry.owners.set(name, { kind: 'enum', name, values, mapping });
-  return { type: name, nullable: false, enumMapping: mapping };
+  return { type: name, nullable: false, enumMapping: built.mapping };
 };
 
 export type ClaimedObject = {
@@ -211,15 +222,13 @@ export type ClaimedObject = {
   readonly alreadyDefined: boolean;
 };
 
-const findObjectByIdentity = (
+const findOwnerByIdentity = (
   registry: GraphqlTypeRegistry,
   identity: string | undefined,
-): ClaimedObject | undefined => {
+): GraphqlRegisteredOwner | undefined => {
   if (identity === undefined) return undefined;
-  const knownName = registry.identityToName.get(identity);
-  const knownOwner = knownName ? registry.owners.get(knownName) : undefined;
-  if (knownOwner?.kind !== 'object') return undefined;
-  return { name: knownOwner.name, fields: knownOwner.fields, alreadyDefined: true };
+  const name = registry.identityToName.get(identity);
+  return name ? registry.owners.get(name) : undefined;
 };
 
 /** @throws {Error} */
@@ -229,18 +238,15 @@ export const claimGraphqlObject = (
   identity: string | undefined,
   label: string,
 ): ClaimedObject => {
-  const byIdentity = findObjectByIdentity(registry, identity);
-  if (byIdentity) return byIdentity;
+  const known = findOwnerByIdentity(registry, identity);
+  if (known?.kind === 'object') {
+    return { name: known.name, fields: known.fields, alreadyDefined: true };
+  }
   const name = toGraphqlTypeName(rawName);
   const existing = registry.owners.get(name);
-  if (existing) {
-    if (existing.kind !== 'object' || identity === undefined || existing.identity !== identity) {
-      throwNameConflict(name, existing, `object (${label})`);
-    }
-    return { name, fields: existing.fields, alreadyDefined: true };
-  }
+  if (existing) throwNameConflict(name, existing, `object (${label})`);
   const fields = new Map<string, string>();
-  registry.owners.set(name, { kind: 'object', name, identity, label, fields });
+  registry.owners.set(name, { kind: 'object', name, label, fields });
   if (identity !== undefined) registry.identityToName.set(identity, name);
   return { name, fields, alreadyDefined: false };
 };
@@ -260,48 +266,40 @@ export const addFieldToObject = (
 };
 
 /** @throws {Error} */
-const assertCompatibleExistingUnion = (
-  name: string,
-  existing: GraphqlRegisteredOwner,
-  identity: string | undefined,
-  label: string,
-  memberNames: readonly string[],
-): void => {
-  if (existing.kind !== 'union') throwNameConflict(name, existing, `union (${label})`);
-  if (existing.identity !== undefined && identity !== undefined && existing.identity !== identity) {
-    throwNameConflict(name, existing, `union (${label})`);
-  }
-  if (!isSameStringSet(existing.members, memberNames)) {
-    throw new Error(`Duplicate GraphQL union with incompatible members: ${name}`);
-  }
-};
-
-/** @throws {Error} */
-export const claimGraphqlUnion = (
+export const reserveGraphqlUnion = (
   registry: GraphqlTypeRegistry,
   rawName: string,
   identity: string | undefined,
   label: string,
-  members: readonly UnionMemberRegistration[],
-): GraphqlTypeRef => {
-  const sorted = [...members].toSorted((a, b) => compareCodeUnits(a.name, b.name));
-  const memberNames = sorted.map((m) => m.name);
+): { readonly name: string; readonly alreadyDefined: boolean } => {
+  const known = findOwnerByIdentity(registry, identity);
+  if (known?.kind === 'union') return { name: known.name, alreadyDefined: true };
   const name = toGraphqlTypeName(rawName);
   const existing = registry.owners.get(name);
-  if (existing) {
-    assertCompatibleExistingUnion(name, existing, identity, label, memberNames);
-    return { type: name, nullable: false };
-  }
-  registry.owners.set(name, { kind: 'union', name, identity, label, members: memberNames });
+  if (existing) throwNameConflict(name, existing, `union (${label})`);
+  registry.owners.set(name, { kind: 'union', name, label, members: [] });
   if (identity !== undefined) registry.identityToName.set(identity, name);
-  registry.unionFields.set(name, new Map(sorted.map((m) => [m.name, m.fields])));
-  const literalsEntries = sorted.flatMap((m) =>
-    Object.keys(m.literals).length > 0 ? [[m.name, m.literals] as const] : [],
-  );
-  if (literalsEntries.length > 0) {
-    registry.unionLiterals.set(name, new Map(literalsEntries));
+  return { name, alreadyDefined: false };
+};
+
+/** @throws {Error} */
+export const finalizeGraphqlUnion = (
+  registry: GraphqlTypeRegistry,
+  name: string,
+  members: readonly UnionMemberRegistration[],
+): void => {
+  const owner = registry.owners.get(name);
+  if (owner?.kind !== 'union' || owner.members.length > 0) {
+    throw new Error(`Cannot finalize unreserved or already defined GraphQL union ${name}`);
   }
-  return { type: name, nullable: false };
+  const sorted = members.toSorted((a, b) => compareCodeUnits(a.name, b.name));
+  registry.owners.set(name, { ...owner, members: sorted.map((member) => member.name) });
+  registry.unionFields.set(name, new Map(sorted.map((member) => [member.name, member.fields])));
+  const literals = new Map<string, UnionMemberLiterals>();
+  for (const member of sorted) {
+    if (Object.keys(member.literals).length > 0) literals.set(member.name, member.literals);
+  }
+  if (literals.size > 0) registry.unionLiterals.set(name, literals);
 };
 
 export const recordGraphqlEnumField = (

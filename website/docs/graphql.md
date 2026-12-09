@@ -57,9 +57,9 @@ Plain objects, arrays, nullable values, Promises, enums, custom `gqlScalar` code
 
 The generated `.zelt/graphql/<key>.runtime.graphql` file feeds directly into client tools such as `gql.tada` and `graphql-codegen`.
 
-### Returning `Result` Unions, Generics, Recursion, and `Pick`/`Omit` {#result-and-unions}
+### Returning `Result` unions, generics, recursive types, and projections {#result-and-unions}
 
-Resolvers can return `@praha/byethrow` `Result.Result<T, E>` / `Result.ResultAsync<T, E>`, object unions, generics, recursive types, and multi-key `Pick` / `Omit` projections directly from `@Query()` and `@Mutation()`:
+Resolvers can return `Result.Result<T, E>` and `Result.ResultAsync<T, E>` from `@praha/byethrow`. The example projects the internal `AccountRecord` into a public `Account` so the SDL excludes `passwordHash`.
 
 ```ts
 // @filename: account.resolver.ts
@@ -70,8 +70,13 @@ import { Mutation, Query, Resolver } from '@zeltjs/graphql';
 type Account = {
   readonly id: ID;
   readonly email: string;
-  readonly passwordHash: string;
 };
+
+type AccountRecord = Account & { readonly passwordHash: string };
+
+function toAccount({ id, email }: AccountRecord): Account {
+  return { id, email };
+}
 
 type NotFound = {
   readonly kind: 'NOT_FOUND';
@@ -102,9 +107,12 @@ export class AccountResolver {
 
   @Query()
   asyncAccount(): Result.ResultAsync<Account, NotFound> {
-    return Promise.resolve(
-      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
-    );
+    const record: AccountRecord = {
+      id: 'acc-1',
+      email: 'ada@example.com',
+      passwordHash: 'stored-hash',
+    };
+    return Promise.resolve(Result.succeed(toAccount(record)));
   }
 
   @Query()
@@ -124,7 +132,7 @@ export class AccountResolver {
 }
 ```
 
-Key generated SDL behaviors:
+The resolver generates the following unions and enums.
 
 ```graphql
 union ResultAccountNotFound = FailureNotFound | SuccessAccount
@@ -144,9 +152,9 @@ enum FailureNotFoundType {
 
 Because single string literals (`'Success'`, `'Failure'`, `'NOT_FOUND'`, `'FORBIDDEN'`) become 1-value GraphQL enums, client type generators such as `gql.tada` and `graphql-codegen` reading `.zelt/graphql/<key>.runtime.graphql` preserve narrow discriminated union types end to end.
 
-### Custom Scalars (`gqlScalar`, `GqlOutput`, and `scalars`) {#custom-scalars}
+### Custom scalars (`gqlScalar`, `GqlOutput`, and `scalars`) {#custom-scalars}
 
-Define a custom scalar with `gqlScalar('Name', { serialize })`, mark output types with `GqlOutput<typeof Scalar>`, and register the scalar codec on the endpoint via `graphql({ path, resolvers, scalars: [...] })`:
+Define a scalar with `gqlScalar('Name', { serialize })`. Use `GqlOutput<typeof Scalar>` for output values and add the scalar to the endpoint's `scalars` array.
 
 ```ts
 // @filename: scalars.ts
@@ -228,15 +236,15 @@ export const app = createApp([
 ]);
 ```
 
-How type-level custom scalar markers work:
+`GqlOutput<typeof MoneyScalar>` accepts a plain `MoneyValue` and preserves the scalar name in aliases, inferred return types, and generics. The example uses the marker in a query result, a `Result` union, and supplied and computed Model fields. Two scalars can serialize the same TypeScript value type under different GraphQL names.
 
-- **Plain-value assignable & distinct**: `GqlOutput<typeof MoneyScalar>` attaches an optional type-level marker (`__zeltGraphqlScalar`) so plain `MoneyValue` objects stay assignable, while two distinct scalars over the same underlying TypeScript type (for example `CentsScalar` and `DollarsScalar`) remain distinct in TypeScript and GraphQL SDL.
-- **Works everywhere `ts.Type` flows**: The marker survives type aliases, inferred return types, generics, `Result` / object unions (producing deterministic names like `ResultMoneyNotFound` and `SuccessMoney`), and Model fields (both `@ResolveMultiField` properties and `@ResolveField` computed fields).
-- **Build-time & startup DI validation**: Every custom scalar used in an endpoint's schema must be registered in `graphql({ path, resolvers, scalars: [...] })`. Omitting a scalar fails SDL generation at build time and fails runtime initialization at startup if the prebuilt `scalarNames` list references an unregistered scalar. Generated `.zelt/graphql/<key>.runtime.ts` files remain pure JSON data with no generated scalar module imports.
+Choose a name with at least one ASCII letter. Names starting with `__` are reserved. `gqlScalar` also reserves `String`, `Int`, `Float`, `Boolean`, `ID`, `Query`, `Mutation`, and `Subscription`. The checks apply after normalization, so `float` and `I-D` are reserved too.
 
-### Output Type Conversion Policy {#output-type-policy}
+If a marked type uses an unregistered scalar, code-first SDL generation fails. At startup, every custom scalar declared in SDL needs a registered codec, including in schema-first endpoints. Each scalar name in the generated runtime manifest must also be declared as a custom scalar in SDL. The generated `.zelt/graphql/<key>.runtime.ts` stores the names as data. Pass the codecs through `graphql({ scalars: [...] })`.
 
-Code-first resolvers convert TypeScript return types directly from `ts.Type` to GraphQL SDL according to three principles:
+### Output type conversion policy {#output-type-policy}
+
+Code-first SDL generation requires TypeScript with `strictNullChecks: true`.
 
 #### 1. Error when unrepresentable in GraphQL SDL
 
@@ -247,7 +255,9 @@ Types that have no valid GraphQL output representation fail at build time instea
 - Functions, methods, and non-public (`private` / `protected` / `#private`) properties on objects (such as class instances with methods, `Date` or `Map` without a custom `gqlScalar`, and nested `Promise` properties).
 - Index-signature dictionaries (`Record<string, T>`), empty or heterogeneous tuples (`[]`, `[string, number]`), mixed unions (`string | number`, `Account | string`), runtime-indistinguishable object unions, and name collisions between distinct TypeScript declarations (`GraphQL type name conflict`).
 
-#### 2. Build warning + OK when client types widen
+Give object union members a required property with disjoint literal values, including `null`, or exclude another member's required property with `?: never`. The generator rejects `{ a: string } | { b: string }` because TypeScript accepts values with both keys.
+
+#### 2. Build warnings when client types widen
 
 Types that can be represented in GraphQL SDL only by widening their TypeScript type succeed while emitting a build warning (via `ctx.warn` during `zelt build` / `zelt dev`, or `onWarning` in codegen APIs):
 
@@ -256,19 +266,21 @@ Types that can be represented in GraphQL SDL only by widening their TypeScript t
 - Homogeneous tuples (`readonly [string, string]`) widen to GraphQL lists (`[String!]!`).
 - String subtypes such as template literals (`` `user_${string}` ``) or string literals that cannot form distinct GraphQL enum identifiers (`""`, `'a-b' | 'a_b'`) widen to `String`.
 
-#### 3. Exact mapping + deterministic GraphQL-path auto-naming
+Branded primitive intersections such as `string & { readonly __brand: 'UserId' }` and `number & { readonly __brand: 'Score' }` map to `String` and `Float` without a warning.
+
+#### 3. Exact types and stable names
 
 SDL names never depend on line numbers or file paths — moving declarations across lines or files keeps the generated schema stable:
 
 - **String literals & enums**: Single string literals with identifier characters (`'Success'`, `'true'`), multi-string literal unions (`'draft' | 'published'`), and TypeScript string `enum`s emit GraphQL `enum` types with alphabetically sorted values and automatic runtime mapping (including nested lists such as `[['draft']]` → `[['DRAFT']]`).
 - **Named & generic types**: Declared types keep their declared name (`Account`). Generic instantiations append named type arguments (`Page<Account>` → `PageAccount`, `Result.Result<Account, NotFound>` → `ResultAccountNotFound`).
-- **Inline & projected types**: Unnamed types (`Pick<Account, 'id' | 'email'>`, `Omit<Account, 'passwordHash'>`, inline objects, inline unions, or generic instantiations with an unnamed type argument like `Result.Result<Account, NotFound | Forbidden>`) are auto-named from their GraphQL schema path (`QueryAccountPreview`, `MutationUpdateAccount`, `MutationUpdateAccountFailure`, `MutationUpdateAccountFailureError`).
+- **Inline & projected types**: Unnamed types (`Pick<Account, 'id' | 'email'>`, `Omit<AccountRecord, 'passwordHash'>`, inline objects, inline unions, or generic instantiations with an unnamed type argument like `Result.Result<Account, NotFound | Forbidden>`) are auto-named from their GraphQL schema path (`QueryAccountPreview`, `MutationUpdateAccount`, `MutationUpdateAccountFailure`, `MutationUpdateAccountFailureError`).
 
 ---
 
 ## Model Layer: On-Demand ID Resolution & Batching {#model-layer}
 
-On top of the Code-first base layer, Zelt provides an on-demand **Model layer** for entity hydration, relation traversal, and operation-local DataLoader batching.
+The Model layer resolves fields on demand and batches lookups with DataLoader.
 
 Models are **not** a separate mode that locks down a resolver class. Whenever any `@Query()`, `@Mutation()`, or `@ResolveField()` return type contains a single-key **`Pick<Model, 'id'>`** — whether directly, inside a pagination wrapper (`{ items: readonly Pick<User, 'id'>[]; pageInfo }`), or inside `Result.Result<Pick<User, 'id'>, NotFound>` — Zelt resolves `Model` fields on demand using `@ResolveMultiField`, `@ResolveField`, and `@Relation`. Multi-key picks such as `Pick<Account, 'id' | 'email'>` remain ordinary value objects.
 
@@ -998,7 +1010,7 @@ Single-item mode deduplicates identical IDs within an operation, but distinct ID
 - **Deduplication**: Batch methods receive deduplicated arrays of IDs.
 - **IDs and existence**: An ID returned by a Query, Mutation, or Relation means the model exists. `@ResolveMultiField` cannot return `null` for an ID; when no data exists for an ID, throw. Only the operation selecting IDs decides `null` or a `Result` failure, through its own return type.
 - **Map Integrity**: Return `ReadonlyMap` must include every input ID as a key. Each value must follow the declared result type. Return an empty array when a non-null list relation has no targets.
-- **Cache Scope**: Hydrated model data is **scoped strictly to a single GraphQL operation**.
+- **Cache scope.** Query fields share one Model cache per operation. Each top-level Mutation field starts with a fresh cache and shares it with its nested selections.
 - **Error Handling**: Failures propagate as GraphQL errors according to schema nullability.
 
 ---

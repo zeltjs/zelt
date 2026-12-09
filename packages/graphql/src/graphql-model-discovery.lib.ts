@@ -1,45 +1,68 @@
 import type { GraphqlModelValue } from './graphql-model.types';
 import type { ModelTypeReader } from './graphql-model-checker.lib';
-import { arrayElement, withoutNullish } from './graphql-model-checker.lib';
+import {
+  arrayElement,
+  MAX_GENERIC_EXPANSION_DEPTH,
+  withoutNullish,
+} from './graphql-model-checker.lib';
 import { readModelIdPick } from './graphql-model-pick.lib';
 import type { Result } from './graphql-model-read.lib';
-import { ok } from './graphql-model-read.lib';
+import { ok, rejected } from './graphql-model-read.lib';
 import { readShape } from './graphql-model-reference.lib';
 import { isPublicValue, readModelValue } from './graphql-model-value.lib';
 import { toPascalCase } from './graphql-name.lib';
-import {
-  isGraphqlScalarMarkerProperty,
-  readGraphqlScalarMarker,
-} from './graphql-scalar-marker.lib';
+import { readGraphqlScalarMarker } from './graphql-scalar-marker.lib';
 import type { TsOutputContext } from './graphql-ts-output.lib';
-import { convertTsOutputType, matchingPropertyTypeNode } from './graphql-ts-output.lib';
+import { convertTsOutputType } from './graphql-ts-output.lib';
+import {
+  isInternalPropertyName,
+  isNonPublicProperty,
+  matchingPropertyTypeNode,
+} from './graphql-ts-output-property.lib';
 import { recordGraphqlEnumField, renderGraphqlTypeRef } from './graphql-type-registry.lib';
 
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
 
-const isIgnoredProperty = (prop: Symbol, ts: ModelTypeReader['ts']): boolean => {
-  const name = prop.getName();
-  if (name.startsWith('__@') || isGraphqlScalarMarkerProperty(name)) return true;
-  if (name.startsWith('#') || name.startsWith('__#')) return true;
-  return (prop.flags & ts.SymbolFlags.Method) !== 0;
-};
+const isIgnoredProperty = (prop: Symbol, ts: ModelTypeReader['ts']): boolean =>
+  isInternalPropertyName(prop.getName()) ||
+  isNonPublicProperty(prop, ts) ||
+  (prop.flags & ts.SymbolFlags.Method) !== 0;
 
 const isWalkableObject = (type: Type, reader: ModelTypeReader): boolean => {
-  if ((type.flags & reader.ts.TypeFlags.Object) === 0) return false;
+  const isObject = (part: Type) => (part.flags & reader.ts.TypeFlags.Object) !== 0;
+  const parts = type.isIntersection() ? type.types : [type];
+  if (!parts.every(isObject)) return false;
   if (type.getCallSignatures().length > 0 || type.getConstructSignatures().length > 0) return false;
   return reader.checker.getAwaitedType(type) === type;
 };
+
+const outputChildren = (type: Type, reader: ModelTypeReader): readonly Type[] => {
+  if (type.isUnion()) return type.types;
+  if (reader.checker.isArrayType(type) || reader.checker.isTupleType(type)) {
+    const element = reader.checker.getIndexTypeOfType(type, reader.ts.IndexKind.Number);
+    return element ? [element] : [];
+  }
+  if (!isWalkableObject(type, reader)) return [];
+  return reader.checker
+    .getPropertiesOfType(type)
+    .filter((prop) => !isIgnoredProperty(prop, reader.ts))
+    .map((prop) => reader.checker.getTypeOfSymbol(prop));
+};
+
+const skipModelTraversal = (type: Type, reader: ModelTypeReader, visited: ReadonlySet<Type>) =>
+  visited.has(type) || readGraphqlScalarMarker(type, reader) !== undefined;
 
 const walkModelReferences = (
   type: Type,
   reader: ModelTypeReader,
   visited: Set<Type>,
   found: Type[],
+  depth: number,
 ): Result<null> => {
-  if (visited.has(type)) return ok(null);
+  if (skipModelTraversal(type, reader, visited)) return ok(null);
+  if (depth > MAX_GENERIC_EXPANSION_DEPTH) return rejected('type expands without bound');
   visited.add(type);
-  if (readGraphqlScalarMarker(type, reader) !== undefined) return ok(null);
 
   const pick = readModelIdPick(type, reader);
   if (pick.kind === 'rejected') return pick;
@@ -47,49 +70,9 @@ const walkModelReferences = (
     found.push(pick.value);
     return ok(null);
   }
-  return walkCompositeModelReferences(type, reader, visited, found);
-};
-
-const walkTypeMembers = (
-  members: readonly Type[],
-  reader: ModelTypeReader,
-  visited: Set<Type>,
-  found: Type[],
-): Result<null> => {
-  for (const member of members) {
-    const res = walkModelReferences(member, reader, visited, found);
-    if (res.kind === 'rejected') return res;
-  }
-  return ok(null);
-};
-
-const walkCompositeModelReferences = (
-  type: Type,
-  reader: ModelTypeReader,
-  visited: Set<Type>,
-  found: Type[],
-): Result<null> => {
-  if (type.isUnion() || type.isIntersection()) {
-    return walkTypeMembers(type.types, reader, visited, found);
-  }
-  if (reader.checker.isArrayType(type) || reader.checker.isTupleType(type)) {
-    const elem = reader.checker.getIndexTypeOfType(type, reader.ts.IndexKind.Number);
-    return elem ? walkModelReferences(elem, reader, visited, found) : ok(null);
-  }
-  return walkObjectModelReferences(type, reader, visited, found);
-};
-
-const walkObjectModelReferences = (
-  type: Type,
-  reader: ModelTypeReader,
-  visited: Set<Type>,
-  found: Type[],
-): Result<null> => {
-  if (!isWalkableObject(type, reader)) return ok(null);
-  for (const prop of reader.checker.getPropertiesOfType(type)) {
-    if (isIgnoredProperty(prop, reader.ts)) continue;
-    const res = walkModelReferences(reader.checker.getTypeOfSymbol(prop), reader, visited, found);
-    if (res.kind === 'rejected') return res;
+  for (const child of outputChildren(type, reader)) {
+    const result = walkModelReferences(child, reader, visited, found, depth + 1);
+    if (result.kind === 'rejected') return result;
   }
   return ok(null);
 };
@@ -100,31 +83,8 @@ export const collectModelReferencesInType = (
   reader: ModelTypeReader,
 ): Result<readonly Type[]> => {
   const found: Type[] = [];
-  const res = walkModelReferences(root, reader, new Set(), found);
+  const res = walkModelReferences(root, reader, new Set(), found, 0);
   return res.kind === 'rejected' ? res : ok(found);
-};
-
-const referencesRawModelComposite = (
-  type: Type,
-  models: ReadonlySet<Type>,
-  reader: ModelTypeReader,
-  visited: Set<Type>,
-): boolean => {
-  if (type.isUnion() || type.isIntersection()) {
-    return type.types.some((member) => referencesRawModel(member, models, reader, visited));
-  }
-  if (reader.checker.isArrayType(type) || reader.checker.isTupleType(type)) {
-    const elem = reader.checker.getIndexTypeOfType(type, reader.ts.IndexKind.Number);
-    return elem ? referencesRawModel(elem, models, reader, visited) : false;
-  }
-  if (!isWalkableObject(type, reader)) return false;
-  return reader.checker
-    .getPropertiesOfType(type)
-    .some(
-      (prop) =>
-        !isIgnoredProperty(prop, reader.ts) &&
-        referencesRawModel(reader.checker.getTypeOfSymbol(prop), models, reader, visited),
-    );
 };
 
 const referencesRawModel = (
@@ -132,12 +92,16 @@ const referencesRawModel = (
   models: ReadonlySet<Type>,
   reader: ModelTypeReader,
   visited: Set<Type>,
+  depth: number,
 ): boolean => {
-  if (visited.has(type)) return false;
+  if (depth > MAX_GENERIC_EXPANSION_DEPTH || skipModelTraversal(type, reader, visited))
+    return false;
   visited.add(type);
   if (readModelIdPick(type, reader).kind === 'ok') return false;
   if (models.has(type)) return true;
-  return referencesRawModelComposite(type, models, reader, visited);
+  return outputChildren(type, reader).some((child) =>
+    referencesRawModel(child, models, reader, visited, depth + 1),
+  );
 };
 
 /** True when a model property references another model directly rather than a value object. */
@@ -147,8 +111,9 @@ export const isModelRelationType = (
   reader: ModelTypeReader,
 ): boolean => {
   const target = readShape(propType, reader).target;
+  if (readGraphqlScalarMarker(target, reader) !== undefined) return false;
   if (readModelIdPick(target, reader).kind === 'ok') return false;
-  return models.has(target) || referencesRawModel(target, models, reader, new Set());
+  return models.has(target) || referencesRawModel(target, models, reader, new Set(), 0);
 };
 
 const isFullBoolean = (type: Type, reader: ModelTypeReader): boolean => {
@@ -208,7 +173,6 @@ export const resolvePublicModelValue = (
     {
       nameHint: `${modelName}${toPascalCase(propName)}`,
       path: `${modelName}.${propName}`,
-      isProperty: true,
     },
     outputCtx,
   );

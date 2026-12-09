@@ -370,6 +370,7 @@ it('preserves generated model contracts through the prebuilt JSON boundary', () 
   const parsed = parseGraphqlPrebuiltEntry(serialized);
   expect(parsed?.runtime.models).toEqual(generated.models);
   expect(parsed?.runtime.modelFields).toEqual(generated.modelFields);
+  expect(parsed?.runtime.bindings).toEqual(generated.bindings);
 });
 
 it.each([

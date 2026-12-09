@@ -1,6 +1,6 @@
 import type { GraphQLSchema } from 'graphql';
 import { GraphQLObjectType } from 'graphql';
-import type { GraphqlModelBinding, GraphqlModelFields, GraphqlModels } from './graphql-model.types';
+import type { GraphqlModelFields, GraphqlModels } from './graphql-model.types';
 import { parseGraphqlModelManifest } from './graphql-model-manifest.lib';
 import {
   renderGraphqlModelProperty,
@@ -8,10 +8,12 @@ import {
   renderGraphqlModelValue,
 } from './graphql-model-shape.lib';
 
+import type { GeneratedGraphqlBinding } from './graphql-runtime-manifest.lib';
+
 type ModelRuntime = {
   readonly models?: GraphqlModels;
   readonly modelFields?: GraphqlModelFields;
-  readonly bindings: Readonly<Record<string, Readonly<Record<string, GraphqlModelBinding>>>>;
+  readonly bindings: Readonly<Record<string, Readonly<Record<string, GeneratedGraphqlBinding>>>>;
 };
 
 /** @throws {Error} from graphql-model-schema.lib.ts:validateModelFieldNames */
@@ -64,7 +66,7 @@ const validateFieldBindings = (
   name: string,
   definitions: GraphqlModelFields[string],
   schemaFields: ReturnType<GraphQLObjectType['getFields']>,
-  bindings: Readonly<Record<string, GraphqlModelBinding>>,
+  bindings: Readonly<Record<string, GeneratedGraphqlBinding>>,
 ): void => {
   for (const [field, definition] of Object.entries(definitions)) {
     const schemaField = schemaFields[field];
@@ -98,6 +100,28 @@ const validateBindings = (
   }
 };
 
+export const readGraphqlFieldType = (schema: GraphQLSchema, owner: string, field: string) => {
+  const type = schema.getType(owner);
+  return type instanceof GraphQLObjectType ? type.getFields()[field]?.type : undefined;
+};
+
+/** @throws {Error} */
+const validateDirectModelBindings = (
+  bindings: ModelRuntime['bindings'],
+  schema: GraphQLSchema,
+): void => {
+  for (const [owner, fields] of Object.entries(bindings)) {
+    for (const [name, { modelOutputType }] of Object.entries(fields)) {
+      if (
+        modelOutputType !== undefined &&
+        String(readGraphqlFieldType(schema, owner, name)) !== modelOutputType
+      ) {
+        throw new Error(`GraphQL model reference type mismatch: ${owner}.${name}`);
+      }
+    }
+  }
+};
+
 /**
  * @throws {Error} from graphql-model-schema.lib.ts:validateGraphqlModelSchema
  */
@@ -107,4 +131,5 @@ export const validateGraphqlModelSchema = (runtime: ModelRuntime, schema: GraphQ
   if (!parsed) throw new Error('Invalid GraphQL model manifest; rebuild the endpoint');
   validateSources(parsed.models, parsed.modelFields, schema);
   validateBindings(runtime, parsed.modelFields, schema);
+  validateDirectModelBindings(runtime.bindings, schema);
 };

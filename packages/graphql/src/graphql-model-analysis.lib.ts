@@ -3,28 +3,31 @@ import { extractGraphqlArgsRef } from './analyze-gql-args.lib';
 import type { GraphqlModelDefinition, GraphqlModelField } from './graphql-model.types';
 import type { ModelTypeReader } from './graphql-model-checker.lib';
 import { collectModelReferencesInType } from './graphql-model-discovery.lib';
-import type { ModelMethod, ModelResolverInput } from './graphql-model-method.lib';
-import { readModelMethods } from './graphql-model-method.lib';
+import type {
+  ModelMethod,
+  ModelResolverInput,
+  ResolverMethodSignature,
+} from './graphql-model-method.lib';
+import { readMethodReturnType, readModelMethods } from './graphql-model-method.lib';
 import type { ModelOperation } from './graphql-model-operation.lib';
-import { readMethodReturnType, readModelOperation } from './graphql-model-operation.lib';
+import { readModelOperation } from './graphql-model-operation.lib';
 import type { CollectedModel, DiscoveredModelRef } from './graphql-model-ownership.lib';
 import { collectModels, resolveOwnership } from './graphql-model-ownership.lib';
+import { hasOnlyOptionalParameters } from './graphql-model-parent.lib';
 import { isValidGraphqlFieldName } from './graphql-name.lib';
 import type { TsOutputContext } from './graphql-ts-output.lib';
 
 export type { ModelResolverInput } from './graphql-model-method.lib';
 
 type Type = import('typescript').Type;
-type TSMethodDeclaration = import('typescript').MethodDeclaration;
 
 export type DirectOperationKind = 'query' | 'mutation' | 'resolveField';
 
-export type DirectMethodEntry = {
+export type DirectMethodEntry = ResolverMethodSignature & {
   readonly resolverName: string;
   readonly methodName: string;
   readonly fieldName: string;
   readonly kind: DirectOperationKind;
-  readonly declaration: TSMethodDeclaration;
   readonly argsSchemaRef: GraphqlArgsSchemaRef | undefined;
 };
 
@@ -40,7 +43,6 @@ export type ModelAnalysis = {
   readonly models: Record<string, GraphqlModelDefinition>;
   readonly fields: Record<string, Record<string, GraphqlModelField>>;
   readonly bindings: Record<string, Record<string, { resolver: string; method: string }>>;
-  readonly modelQueryMethods: readonly ModelMethod[];
 };
 
 /** @throws {Error} from graphql-model-analysis.lib.ts:fail */
@@ -84,10 +86,6 @@ const collectOperationRefs = (
   reader: ModelTypeReader,
   refs: DiscoveredModelRef[],
 ): void => {
-  if (operation.kind === 'query') {
-    refs.push({ model: operation.reference.model, origin: operation.method });
-    return;
-  }
   if (operation.kind === 'relation') {
     refs.push({ model: operation.parent.ref.model, origin: operation.method });
     refs.push({ model: operation.target, origin: operation.method });
@@ -118,6 +116,11 @@ const buildDirectEntry = (method: ModelMethod, reader: ModelTypeReader): DirectM
       `Generic GraphQL resolver method ${method.resolver}.${method.name} cannot be published in GraphQL SDL`,
     );
   }
+  if (kind !== 'resolveField' && !hasOnlyOptionalParameters(method.declaration, 0)) {
+    fail(
+      `${method.resolver}.${method.name}: ${kind} parameters require defaults; use args(schema) for GraphQL arguments`,
+    );
+  }
   if (!isValidGraphqlFieldName(method.fieldName)) {
     fail(`Invalid GraphQL field name: ${method.resolver}.${method.fieldName}`);
   }
@@ -126,7 +129,9 @@ const buildDirectEntry = (method: ModelMethod, reader: ModelTypeReader): DirectM
     methodName: method.name,
     fieldName: method.fieldName,
     kind,
+    classNode: method.classNode,
     declaration: method.declaration,
+    signature: method.signature,
     argsSchemaRef: extractGraphqlArgsRef(
       method.declaration,
       method.declaration.getSourceFile(),
@@ -155,9 +160,7 @@ const processDiscoveredMethod = (
     return;
   }
   acc.directMethods.push(buildDirectEntry(method, reader));
-  const returned = readMethodReturnType(method, reader);
-  if (returned.kind === 'ok')
-    collectRefsFromType(returned.value, method, reader, acc.discoveredRefs);
+  collectRefsFromType(readMethodReturnType(method, reader), method, reader, acc.discoveredRefs);
 };
 
 /**
@@ -212,7 +215,7 @@ export const resolveGraphqlModelAnalysis = (
   outputCtx: TsOutputContext,
 ): ModelAnalysis => {
   if (!discovery.reader || discovery.models.size === 0) {
-    return { models: {}, fields: {}, bindings: {}, modelQueryMethods: [] };
+    return { models: {}, fields: {}, bindings: {} };
   }
   const contract = resolveOwnership(
     discovery.operations,
@@ -226,8 +229,5 @@ export const resolveGraphqlModelAnalysis = (
     models: record(models, (definition) => definition),
     fields: record(fields, (owned) => record(owned, ({ field }) => field)),
     bindings: record(fields, (owned) => record(owned, ({ binding }) => binding)),
-    modelQueryMethods: discovery.operations.flatMap((op) =>
-      op.kind === 'query' ? [op.method] : [],
-    ),
   };
 };

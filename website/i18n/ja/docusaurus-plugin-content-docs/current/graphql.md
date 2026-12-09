@@ -59,7 +59,7 @@ Code-first の `@Query()`、`@Mutation()`、`@ResolveField()` は、TypeScript �
 
 ### `Result` ユニオン・ジェネリクス・再帰型・`Pick`/`Omit` の返却 {#result-and-unions}
 
-リゾルバの `@Query()` / `@Mutation()` から `@praha/byethrow` の `Result.Result<T, E>` / `Result.ResultAsync<T, E>`、オブジェクトユニオン、ジェネリック型、再帰型、複数キーの `Pick` / `Omit` をそのまま返せます。
+リゾルバは `@praha/byethrow` の `Result.Result<T, E>` や `Result.ResultAsync<T, E>` を返せます。次の例では内部型 `AccountRecord` から公開型 `Account` に必要な項目を取り出すため、SDL に `passwordHash` は含まれません。
 
 ```ts
 // @filename: account.resolver.ts
@@ -70,8 +70,13 @@ import { Mutation, Query, Resolver } from '@zeltjs/graphql';
 type Account = {
   readonly id: ID;
   readonly email: string;
-  readonly passwordHash: string;
 };
+
+type AccountRecord = Account & { readonly passwordHash: string };
+
+function toAccount({ id, email }: AccountRecord): Account {
+  return { id, email };
+}
 
 type NotFound = {
   readonly kind: 'NOT_FOUND';
@@ -102,9 +107,12 @@ export class AccountResolver {
 
   @Query()
   asyncAccount(): Result.ResultAsync<Account, NotFound> {
-    return Promise.resolve(
-      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
-    );
+    const record: AccountRecord = {
+      id: 'acc-1',
+      email: 'ada@example.com',
+      passwordHash: 'stored-hash',
+    };
+    return Promise.resolve(Result.succeed(toAccount(record)));
   }
 
   @Query()
@@ -228,15 +236,15 @@ export const app = createApp([
 ]);
 ```
 
-型レベルのカスタムスカラーマーカーの特徴：
+`GqlOutput<typeof MoneyScalar>` には通常の `MoneyValue` を代入できます。型エイリアスや推論された戻り値型、ジェネリック型を経由してもスカラー名を保持します。この例ではクエリの戻り値、`Result` のユニオン、Model の供給フィールドと計算フィールドで使っています。同じ TypeScript の値型でも、GraphQL 名の異なるスカラーを定義できます。
 
-- **元の値のまま代入可能かつスカラーごとに区別可能**: `GqlOutput<typeof MoneyScalar>` は省略可能な型マーカー（`__zeltGraphqlScalar`）を付与するため、通常の `MoneyValue` オブジェクトをそのまま代入できます。一方、同じ TypeScript 型を基盤とする別々のスカラー（例: `CentsScalar` と `DollarsScalar`）は TypeScript 上でも GraphQL SDL 上でも明確に区別されます。
-- **すべての出力位置で同一に動作**: マーカーは型エイリアス・推論された戻り値型・ジェネリクス・`Result` やオブジェクトユニオン（`ResultMoneyNotFound` や `SuccessMoney` を自動生成）・Model フィールド（`@ResolveMultiField` の供給プロパティおよび `@ResolveField` の計算フィールド）すべてでそのまま機能します。
-- **ビルド時・起動時の DI 検証**: エンドポイントのスキーマで使われるカスタムスカラーはすべて `graphql({ path, resolvers, scalars: [...] })` に登録する必要があります。`scalars` への登録漏れはビルド時の SDL 生成でエラーとなり、起動時にも prebuilt の `scalarNames` に対して未登録スカラーがあればエラーになります。生成される `.zelt/graphql/<key>.runtime.ts` はスカラーモジュールの `import` を持たない純粋な JSON データです。
+名前には ASCII の英字を一文字以上含めてください。`__` で始まる名前と、`String`、`Int`、`Float`、`Boolean`、`ID`、`Query`、`Mutation`、`Subscription` は予約されています。正規化後の名前も検証するため、`float` や `I-D` も登録できません。
+
+未登録のスカラーを参照する型があると、Code-first の SDL 生成は失敗します。起動時には、Schema-first を含め、SDL に宣言したすべてのカスタムスカラーに登録済みの codec が必要です。生成されたランタイムマニフェストに載るスカラー名も、SDL でカスタムスカラーとして宣言する必要があります。`.zelt/graphql/<key>.runtime.ts` にはスカラー名がデータとして出力されます。codec は `graphql({ scalars: [...] })` に渡してください。
 
 ### 出力型の変換ポリシー {#output-type-policy}
 
-Code-first のリゾルバでは、TypeScript の戻り値型（`ts.Type`）を次の 3 原則に従って GraphQL SDL へ直接変換します。
+Code-first で SDL を生成するときは、TypeScript の `strictNullChecks: true` が必要です。
 
 #### 1. SDL で表現できない型はビルドエラー
 
@@ -247,6 +255,8 @@ GraphQL の出力型として正しく表現できない型は、暗黙に丸め
 - メソッド・関数・非公開プロパティ（`private` / `protected` / `#private`）を持つオブジェクト（メソッド付きクラスインスタンス、カスタム `gqlScalar` 未登録の `Date` / `Map`、ネストした `Promise` プロパティなど）。
 - インデックスシグネチャ型（`Record<string, T>`）、空または異種タプル（`[]`、`[string, number]`）、プリミティブとオブジェクトの混在ユニオン（`string | number`、`Account | string`）、実行時に判別できないオブジェクトユニオン、異なる TypeScript 宣言同士の名前衝突（`GraphQL type name conflict`）。
 
+オブジェクトユニオンの各メンバーは、実行時に一意に判別できる必要があります。必須プロパティのリテラル値の集合を互いに重ならないようにするか、別のメンバーの必須プロパティを `?: never` で除外します。TypeScript は `{ a: string } | { b: string }` に両方のキーを持つ値を許すため、SDL の生成時にこのユニオンを拒否します。
+
 #### 2. クライアント側の型が広がる場合はビルド警告を出して許可
 
 GraphQL SDL 上で型を広げれば表現できる型は、ビルド警告（`zelt build` / `zelt dev` では `ctx.warn`、codegen API では `onWarning`）を出力した上で変換を成功させます。
@@ -256,19 +266,21 @@ GraphQL SDL 上で型を広げれば表現できる型は、ビルド警告（`z
 - 同種要素のタプル（`readonly [string, string]`）は GraphQL リスト（`[String!]!`）に広げられます。
 - テンプレートリテラル等の文字列サブタイプ（`` `user_${string}` ``）や、一意な GraphQL enum 識別子にできない文字列リテラル（`""`、`'a-b' | 'a_b'`）は `String` に広げられます。
 
+`string & { readonly __brand: 'UserId' }` や `number & { readonly __brand: 'Score' }` のような交差型のブランドは、それぞれ `String` と `Float` に変換されます。この変換では警告は出ません。
+
 #### 3. 厳密マッピングと GraphQL パスベースの決定論的自動命名
 
 生成される SDL 名は行番号やファイルパスに一切依存しません。宣言の行移動やファイル移動を行ってもスキーマ名は変わりません。
 
 - **文字列リテラルと enum**: 識別子文字を含む単一文字列リテラル（`'Success'`、`'true'`）、複数文字列リテラルユニオン（`'draft' | 'published'`）、TypeScript の文字列 `enum` は、アルファベット順に並んだ GraphQL `enum` を生成し、実行時の値変換（`[['draft']]` → `[['DRAFT']]` のようなネスト配列を含む）を自動で行います。
 - **名前付き型・ジェネリック型**: 宣言名を持つ型はその名前を維持します（`Account`）。ジェネリック型のインスタンス化は名前付き型引数を連結します（`Page<Account>` → `PageAccount`、`Result.Result<Account, NotFound>` → `ResultAccountNotFound`）。
-- **無名型・`Pick` / `Omit`**: `Pick<Account, 'id' | 'email'>`、`Omit<Account, 'passwordHash'>`、インラインオブジェクト、インラインユニオン、あるいは無名型引数を含むジェネリック型（`Result.Result<Account, NotFound | Forbidden>` など）は、GraphQL スキーマ上のパスから決定論的に命名されます（`QueryAccountPreview`、`MutationUpdateAccount`、`MutationUpdateAccountFailure`、`MutationUpdateAccountFailureError`）。
+- **無名型・`Pick` / `Omit`**: `Pick<Account, 'id' | 'email'>`、`Omit<AccountRecord, 'passwordHash'>`、インラインオブジェクト、インラインユニオン、あるいは無名型引数を含むジェネリック型（`Result.Result<Account, NotFound | Forbidden>` など）は、GraphQL スキーマ上のパスから決定論的に命名されます（`QueryAccountPreview`、`MutationUpdateAccount`、`MutationUpdateAccountFailure`、`MutationUpdateAccountFailureError`）。
 
 ---
 
 ## Model レイヤー: オンデマンド ID 解決とバッチ化 {#model-layer}
 
-Code-first ベースレイヤーの上に、Zelt はエンティティのオンデマンド解決・リレーション辿り・operation スコープの DataLoader バッチ化を行う **Model レイヤー** を提供します。
+Model レイヤーは選択されたフィールドを解決し、DataLoader でデータ取得をまとめます。
 
 Model はリゾルバクラスを縛る別モードでは**ありません**。`@Query()`、`@Mutation()`、`@ResolveField()` の戻り値型のどこかに単一キーの **`Pick<Model, 'id'>`** が現れると — 直接返す場合も、ページネーションオブジェクト（`{ items: readonly Pick<User, 'id'>[]; pageInfo }`）や `Result.Result<Pick<User, 'id'>, NotFound>` の中に含める場合も — Zelt が `@ResolveMultiField`、`@ResolveField`、`@Relation` を使って必要なフィールドだけをオンデマンド解決・バッチ化します。複数キーの `Pick<Account, 'id' | 'email'>` は通常の値オブジェクトのまま扱われます。
 
@@ -998,7 +1010,7 @@ values(
 - **入力の重複排除**: バッチ形式のメソッドには、重複のない ID 配列が渡されます。
 - **ID と存在**: Query・Mutation・Relation が返した ID は、そのモデルが存在することを意味します。`@ResolveMultiField` は ID に対して `null` を返せません。ID に対応するデータがない場合は throw します。`null` や `Result` の失敗を返すかどうかは、ID を選ぶ操作側の戻り値の型で決めます。
 - **Map の整合性**: バッチ形式の戻り値 `ReadonlyMap` は、入力されたすべての ID をキーとして含める必要があります。各値は戻り値の型に従います。非 null のリスト型リレーションに関連先がない場合は空配列を返します。
-- **キャッシュのスコープ**: 取得データは **1 回の GraphQL operation 内でのみ共有** されます。別リクエストや別認可コンテキストへ漏洩することはありません。
+- **キャッシュの範囲**。Query は同じ操作内で Model キャッシュを共有します。Mutation は最上位のフィールドごとに新しいキャッシュを作り、そのフィールドの子の選択で共有します。
 - **エラーハンドリング**: 取得失敗や例外は自動でフォールバックされず、GraphQL エラーとして schema の nullability に従って上位へ伝播します。
 
 ---

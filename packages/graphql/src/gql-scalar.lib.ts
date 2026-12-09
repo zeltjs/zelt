@@ -44,11 +44,23 @@ export type GqlOutput<TScalar> =
     ? Marked<TOutput, GqlScalarMark<TName, TOutput>>
     : never;
 
-// The name is read from the type. A name widened to `string` and the empty name name no scalar,
-// and `ID` is the marker of the built-in scalar, which no codec serves.
+const reservedScalarNames = {
+  String: true,
+  Int: true,
+  Float: true,
+  Boolean: true,
+  ID: true,
+  Query: true,
+  Mutation: true,
+  Subscription: true,
+};
+const RESERVED_SCALAR_GRAPHQL_NAMES = new Set(Object.keys(reservedScalarNames));
+
+type ReservedScalarName = keyof typeof reservedScalarNames;
+
 type ScalarName<TName extends string> = string extends TName
   ? never
-  : TName extends '' | 'ID'
+  : TName extends '' | `__${string}` | ReservedScalarName | Lowercase<ReservedScalarName>
     ? never
     : TName;
 
@@ -68,9 +80,13 @@ const toObject = (value: unknown): object | undefined => {
 
 const readProperty = (value: object, key: string): unknown => Reflect.get(value, key);
 
-const parseGqlScalarName = (record: object): string | undefined => {
-  const name = readProperty(record, 'name');
-  return typeof name === 'string' && name.length > 0 && name !== 'ID' ? name : undefined;
+const parseGqlScalarName = (name: string): string | undefined => {
+  if (name.startsWith('__') || !/[A-Za-z]/.test(name)) return undefined;
+  const normalized = toGraphqlTypeName(name);
+  if (normalized.startsWith('__') || RESERVED_SCALAR_GRAPHQL_NAMES.has(normalized)) {
+    return undefined;
+  }
+  return normalized;
 };
 
 const parseGqlScalarCodec = (value: unknown): AnyGqlScalar['codec'] | undefined => {
@@ -86,34 +102,44 @@ const parseGqlScalarCodec = (value: unknown): AnyGqlScalar['codec'] | undefined 
   return parseValue === undefined ? { serialize } : { serialize, parseValue };
 };
 
-export const parseGqlScalar = (value: unknown): AnyGqlScalar | undefined => {
+const readGqlScalar = (value: unknown): AnyGqlScalar | undefined => {
   const record = toObject(value);
   if (!record) return undefined;
   if (readProperty(record, 'kind') !== 'zelt.graphql.scalar') return undefined;
 
-  const name = parseGqlScalarName(record);
-  if (!name) return undefined;
+  const name = readProperty(record, 'name');
+  if (typeof name !== 'string') return undefined;
 
   const codec = parseGqlScalarCodec(readProperty(record, 'codec'));
   return codec ? { kind: 'zelt.graphql.scalar', name, codec } : undefined;
+};
+
+export const parseGqlScalar = (value: unknown): AnyGqlScalar | undefined => {
+  const scalar = readGqlScalar(value);
+  return scalar && parseGqlScalarName(scalar.name) !== undefined ? scalar : undefined;
 };
 
 export const isGqlScalar = (value: unknown): boolean => parseGqlScalar(value) !== undefined;
 
 /**
  * The scalars an endpoint registers, by the GraphQL name each is published under.
- * @throws {Error} when an entry is not a scalar, or two entries are published under one name
+ * @throws {Error} when a scalar entry or name is invalid, or two entries use one GraphQL name
  */
 export const indexGqlScalars = (scalars: readonly unknown[]): ReadonlyMap<string, AnyGqlScalar> => {
   const byName = new Map<string, AnyGqlScalar>();
   for (const value of scalars) {
-    const scalar = parseGqlScalar(value);
+    const scalar = readGqlScalar(value);
     if (!scalar) {
       throw new Error(
         'GraphQL scalars must be the values gqlScalar() returns: graphql({ scalars })',
       );
     }
-    const name = toGraphqlTypeName(scalar.name);
+    const name = parseGqlScalarName(scalar.name);
+    if (name === undefined) {
+      throw new Error(
+        `GraphQL scalar name ${JSON.stringify(scalar.name)} is reserved or invalid. Choose a different name containing an ASCII letter and without a leading "__".`,
+      );
+    }
     const taken = byName.get(name);
     if (taken) {
       const both = taken.name === scalar.name ? '' : ` (${taken.name} and ${scalar.name})`;

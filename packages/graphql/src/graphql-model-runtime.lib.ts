@@ -25,6 +25,7 @@ type Options = {
   readonly modelFields: GraphqlModelFields;
   readonly bindings: Readonly<Record<string, Readonly<Record<string, GraphqlModelBinding>>>>;
   readonly invoke: Invoke;
+  readonly readModelOutputType?: (model: string, property: string) => GraphQLOutputType | undefined;
 };
 type BatchFieldLoader = {
   readonly parents: Map<string, Source>;
@@ -291,12 +292,8 @@ const unwrapNullableType = (outputType: GraphQLOutputType) =>
     : { inner: outputType, nullable: true };
 
 /** @throws {Error} from graphql-model-runtime.lib.ts:readModelIdentity */
-const hydrateSingleModel = async (
-  value: unknown,
-  nullable: boolean,
-  allowUndefined: boolean,
-): Promise<Handle | null> => {
-  if (nullable && (value === null || (allowUndefined && value === undefined))) return null;
+const hydrateSingleModel = async (value: unknown, nullable: boolean): Promise<Handle | null> => {
+  if (nullable && (value === null || value === undefined)) return null;
   return { id: identity(value) };
 };
 
@@ -314,24 +311,20 @@ const hydrateListEntry = (
   if (Object.getOwnPropertyDescriptor(list, index) === undefined) {
     return failMissingModelReference();
   }
-  return hydrateModelOutputInternal(list[index], elementType, false);
+  return hydrateModelOutputInternal(list[index], elementType);
 };
 
 /** @throws {Error} from graphql-model-runtime.lib.ts:hydrateModelOutputInternal */
-const hydrateModelOutputInternal = (
-  value: unknown,
-  outputType: GraphQLOutputType,
-  allowUndefined: boolean,
-): unknown => {
+const hydrateModelOutputInternal = (value: unknown, outputType: GraphQLOutputType): unknown => {
   const { inner, nullable } = unwrapNullableType(outputType);
   if (isListType(inner)) {
-    if (nullable && (value === null || (allowUndefined && value === undefined))) return null;
+    if (nullable && (value === null || value === undefined)) return null;
     if (!Array.isArray(value)) throw new Error('GraphQL model reference list must be an array');
     return Array.from({ length: value.length }, (_, index) =>
       hydrateListEntry(value, index, inner.ofType),
     );
   }
-  return hydrateSingleModel(value, nullable, allowUndefined);
+  return hydrateSingleModel(value, nullable);
 };
 
 /**
@@ -340,7 +333,7 @@ const hydrateModelOutputInternal = (
  * @throws {Error} from graphql-model-runtime.lib.ts:hydrateModelOutputInternal
  */
 export const hydrateModelOutput = (value: unknown, outputType: GraphQLOutputType): unknown =>
-  hydrateModelOutputInternal(value, outputType, true);
+  hydrateModelOutputInternal(value, outputType);
 
 // Preserve reference extras while accepting Promise-compatible query implementations.
 export const resolveModelReferenceResult = async (
@@ -447,11 +440,17 @@ const resolveProperty = async (
     id,
     {},
   );
-  return { present: true, value: await result.value };
+  const output = operation.options.readModelOutputType?.(model, name);
+  if (!output) return { present: true, value: await result.value };
+  const resolved = await resolveModelReferenceResult(
+    result,
+    isListType(unwrapNullableType(output).inner),
+  );
+  return { present: true, value: resolved.value };
 };
 
 /**
- * Each property of one model id is resolved at most once per operation, whether a selection
+ * Each property of one model id is resolved at most once per execution scope, whether a selection
  * or another field's dependency asked for it first.
  * @throws {Error} from graphql-model-runtime.lib.ts:readProperty
  */
@@ -482,7 +481,19 @@ const dependencies = async (
   );
 };
 
-/** Creates loaders whose lifetime is exactly one GraphQL operation. */
+/** @throws {Error} */
+const resolvePropertyField = async (
+  operation: Operation,
+  model: string,
+  id: string,
+  name: string,
+): Promise<unknown> => {
+  const slot = await readProperty(operation, model, id, name);
+  const output = operation.options.readModelOutputType?.(model, name);
+  return output ? hydrateModelOutput(slot.value, output) : slot.value;
+};
+
+/** Creates loaders for a query operation or one top-level mutation field. */
 export const createGraphqlModelExecution = (options: Options) => {
   const operation: Operation = {
     options,
@@ -516,7 +527,7 @@ export const createGraphqlModelExecution = (options: Options) => {
       if (descriptor?.kind === 'query')
         throw new Error('GraphQL model field binding has the wrong kind');
       if (descriptor?.kind !== 'relation')
-        return (await readProperty(operation, typeName, id, fieldName)).value;
+        return resolvePropertyField(operation, typeName, id, fieldName);
       const result = await invokeField(operation, typeName, fieldName, descriptor, id, args);
       const resolved =
         descriptor.mode === 'single' ? await referenceResult(result, descriptor.shape) : result;

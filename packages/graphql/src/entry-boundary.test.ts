@@ -12,7 +12,6 @@ const buildTimeExports = [
   'generateSchemaFirstCodegen',
   'generateSchemaFirstResolverChecks',
   'generateSchemaFirstGraphqlRuntimeForResolvers',
-  'typeInfoToGraphqlType',
 ] as const;
 
 const forbiddenRuntimeDependencyPattern =

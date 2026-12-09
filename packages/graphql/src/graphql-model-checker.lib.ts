@@ -2,8 +2,10 @@ type TS = typeof import('typescript');
 type Type = import('typescript').Type;
 type Checker = import('typescript').TypeChecker;
 
-/** Reads resolver signatures through the type checker only; type annotations are never parsed. */
+/** TypeScript compiler APIs used to inspect model declarations and signatures. */
 export type ModelTypeReader = { readonly checker: Checker; readonly ts: TS };
+
+export const MAX_GENERIC_EXPANSION_DEPTH = 64;
 
 const LIB_FILE = /[\\/]typescript[\\/]lib[\\/]lib\..*\.d\.ts$/;
 
@@ -13,6 +15,12 @@ export const isLibSymbol = (
 ): boolean =>
   symbol?.name === name &&
   Boolean(symbol.declarations?.some((d) => LIB_FILE.test(d.getSourceFile().fileName)));
+
+export const unwrapAliasSymbol = (
+  symbol: import('typescript').Symbol,
+  { ts, checker }: ModelTypeReader,
+): import('typescript').Symbol =>
+  (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
 
 export const typeText = (type: Type, reader: ModelTypeReader): string =>
   reader.checker.typeToString(type);

@@ -1,10 +1,10 @@
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Result } from '@praha/byethrow';
-import { buildSchema } from 'graphql';
-import { describe, expect, it } from 'vitest';
+import { buildSchema, GraphQLBoolean, GraphQLString } from 'graphql';
+import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { indexGqlScalars, isGqlScalar, parseGqlScalar } from './gql-scalar.lib';
+import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import { generateGraphqlSdl } from './graphql-plugin.lib';
 import {
   createGraphqlExecution,
@@ -27,6 +27,21 @@ import {
 } from './index';
 
 const tsconfig = resolve(__dirname, '../tsconfig.json');
+
+const workingDirectories: string[] = [];
+const makeWorkingDirectory = async () => {
+  const parent = resolve(__dirname, '../../../.tmp');
+  await mkdir(parent, { recursive: true });
+  const dir = await mkdtemp(join(parent, 'graphql-scalars-'));
+  workingDirectories.push(dir);
+  return dir;
+};
+
+afterEach(async () => {
+  await Promise.all(
+    workingDirectories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+  );
+});
 
 type Amount = { readonly cents: number };
 
@@ -54,6 +69,8 @@ const CustomIdInputScalar = gqlScalar('CustomToken', {
 });
 
 type Money = GqlOutput<typeof MoneyScalar>;
+type MoneyFor<_Tag> = GqlOutput<typeof MoneyScalar>;
+type Maybe<T> = T | null;
 type Cents = GqlOutput<typeof CentsScalar>;
 type Dollars = GqlOutput<typeof DollarsScalar>;
 type ProductCode = GqlOutput<typeof ProductCodeScalar>;
@@ -69,7 +86,7 @@ type InvoiceLine = {
   readonly sku: SkuCode;
   readonly unitCents: Cents;
   readonly totalDollars: Dollars;
-  readonly discount: Money | null;
+  readonly discount?: Money;
   readonly breakdown: readonly Money[];
 };
 
@@ -78,7 +95,7 @@ const makeMoney = (cents: number): Money => ({ cents });
 @Resolver()
 class DirectScalarResolver {
   @Query()
-  directMoney(): Money {
+  directMoney(): MoneyFor<'invoice'> {
     return { cents: 1500 };
   }
 
@@ -88,7 +105,7 @@ class DirectScalarResolver {
   }
 
   @Query()
-  optionalMoney(): Money | null {
+  optionalMoney(): Maybe<Money> {
     return null;
   }
 
@@ -162,6 +179,73 @@ class ModelScalarResolver {
     return { cents: item.id === 'item-1' ? 5000 : 1000 };
   }
 }
+
+type User = { readonly id: ID; readonly name: string };
+
+const UserSummaryScalar = gqlScalar('UserSummary', {
+  serialize: (value: { readonly user: User }) => value.user.name,
+});
+
+type Article = {
+  readonly id: ID;
+  readonly authorSummary: GqlOutput<typeof UserSummaryScalar>;
+  readonly computedSummary: GqlOutput<typeof UserSummaryScalar>;
+  readonly summaryBox: { readonly summary: GqlOutput<typeof UserSummaryScalar> };
+};
+
+@Resolver()
+class ArticleResolver {
+  @Query()
+  article(): Pick<Article, 'id'> {
+    return { id: 'article-1' };
+  }
+
+  @Query()
+  user(): Pick<User, 'id'> {
+    return { id: 'user-1' };
+  }
+
+  @ResolveMultiField()
+  loadUsers(refs: readonly Pick<User, 'id'>[]): ReadonlyMap<ID, Pick<User, 'name'>> {
+    return new Map(refs.map(({ id }) => [id, { name: 'Aya' }]));
+  }
+
+  @ResolveMultiField()
+  loadArticles(
+    refs: readonly Pick<Article, 'id'>[],
+  ): ReadonlyMap<ID, Pick<Article, 'authorSummary' | 'summaryBox'>> {
+    return new Map(
+      refs.map(({ id }) => {
+        const summary = { user: { id: 'user-1', name: 'Aya' } };
+        return [id, { authorSummary: summary, summaryBox: { summary } }];
+      }),
+    );
+  }
+
+  @ResolveField()
+  computedSummary(article: Pick<Article, 'id'>): Article['computedSummary'] {
+    return { user: { id: 'user-1', name: `Author of ${article.id}` } };
+  }
+}
+
+@Resolver()
+class BuiltInScalarResolver {
+  @Query()
+  name(): string {
+    return 'Aya';
+  }
+
+  @Query()
+  active(): boolean {
+    return true;
+  }
+}
+
+const rawScalar = (name: string) => ({
+  kind: 'zelt.graphql.scalar' as const,
+  name,
+  codec: { serialize: () => 'unexpected output' },
+});
 
 @Resolver()
 class UnregisteredDirectResolver {
@@ -302,7 +386,7 @@ describe('type-level custom scalar markers', () => {
     expect(runtime.schemaSdl).toContain('scalar SkuCode');
     expect(runtime.schemaSdl).toContain('directMoney: Money!');
     expect(runtime.schemaSdl).toContain('inferredMoney: Money!');
-    expect(runtime.schemaSdl).toContain('optionalMoney: Money');
+    expect(runtime.schemaSdl).toContain('optionalMoney: Money\n');
     expect(runtime.schemaSdl).toContain('moneyList: [Money!]!');
     expect(runtime.schemaSdl).toContain('charge: Money!');
     expect(runtime.schemaSdl).toContain(`type InvoiceLine {
@@ -539,8 +623,148 @@ describe('type-level custom scalar markers', () => {
     ).rejects.toThrow(/scalar name conflict for Money/i);
   });
 
+  it('excludes built-in, root, empty and introspection names from gqlScalar', () => {
+    type Reserved =
+      | 'String'
+      | 'Int'
+      | 'Float'
+      | 'Boolean'
+      | 'ID'
+      | 'Query'
+      | 'Mutation'
+      | 'Subscription';
+    type Invalid = Reserved | Lowercase<Reserved> | '' | '__Custom';
+    expectTypeOf<Parameters<typeof gqlScalar<Invalid, string>>[0]>().toBeNever();
+  });
+
+  it.each(['String', 'Boolean', 'float', 'I-D', 'Query', '__Custom', '---', '123', ''])(
+    'rejects the custom scalar name %j at registration',
+    (name) => {
+      expect(() => indexGqlScalars([rawScalar(name)])).toThrow(
+        /GraphQL scalar name.*(?:reserved|invalid).*choose a different name/i,
+      );
+    },
+  );
+
+  it('preserves built-in serialization in an existing executor after a rejected registration', async () => {
+    const options = {
+      runtime: {
+        schemaSdl: 'type Query { name: String!, active: Boolean! }',
+        bindings: {
+          Query: {
+            name: { resolver: 'BuiltInScalarResolver', method: 'name' },
+            active: { resolver: 'BuiltInScalarResolver', method: 'active' },
+          },
+        },
+      },
+      resolvers: [BuiltInScalarResolver],
+      resolveResolver: (Cls: GraphqlResolverClass) => new Cls(),
+    };
+    const query = { query: '{ name active }' };
+    const execute = createGraphqlExecutor(options);
+    const expected = { data: { name: 'Aya', active: true } };
+    const builtIns = [GraphQLString, GraphQLBoolean].map((type) => ({
+      type,
+      serialize: type.serialize,
+      coerceOutputValue: type.coerceOutputValue,
+    }));
+
+    try {
+      await expect(execute(query)).resolves.toEqual(expected);
+      expect
+        .soft(() =>
+          createGraphqlExecutor({
+            ...options,
+            scalars: [rawScalar('String'), rawScalar('Boolean')],
+          }),
+        )
+        .toThrow(/reserved/i);
+      await expect(execute(query)).resolves.toEqual(expected);
+    } finally {
+      for (const { type, serialize, coerceOutputValue } of builtIns) {
+        Object.assign(type, { serialize, coerceOutputValue });
+      }
+    }
+  });
+
+  it('serializes supplied and computed scalars whose value contains a discovered Model', async () => {
+    const resolvers = [ArticleResolver];
+    const scalars = [UserSummaryScalar];
+    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig, scalars });
+    expect(runtime.schemaSdl).toContain('authorSummary: UserSummary!');
+    expect(runtime.schemaSdl).toContain('computedSummary: UserSummary!');
+    expect(runtime.schemaSdl).toContain('summary: UserSummary!');
+
+    await expect(
+      executeGraphqlRequest({
+        runtime,
+        resolvers,
+        scalars,
+        resolveResolver: (Cls) => new Cls(),
+        request: {
+          query:
+            '{ article { authorSummary computedSummary summaryBox { summary } } user { name } }',
+        },
+      }),
+    ).resolves.toEqual({
+      data: {
+        article: {
+          authorSummary: 'Aya',
+          computedSummary: 'Author of article-1',
+          summaryBox: { summary: 'Aya' },
+        },
+        user: { name: 'Aya' },
+      },
+    });
+  });
+
+  it.each([
+    'type Money { cents: Float! } type Query { amount: Money! }',
+    'type Query { amount: Float! }',
+  ])('rejects a manifest scalar that is absent or declared as an object in %s', (schemaSdl) => {
+    expect(() =>
+      createGraphqlExecutor({
+        runtime: { schemaSdl, bindings: {}, scalarNames: ['Money'] },
+        resolvers: [],
+        scalars: [MoneyScalar],
+        resolveResolver: (Cls) => new Cls(),
+      }),
+    ).toThrow(/manifest scalar "Money" is not declared as a custom scalar in schemaSdl/);
+  });
+
+  it.each([{}, { scalarNames: [] }])(
+    'rejects an unregistered SDL scalar with manifest fields %j',
+    (manifest) => {
+      expect(() =>
+        createGraphqlExecutor({
+          runtime: {
+            schemaSdl: 'scalar Money\ntype Query { amount: Money! }',
+            bindings: {},
+            ...manifest,
+          },
+          resolvers: [],
+          resolveResolver: (Cls) => new Cls(),
+        }),
+      ).toThrow(/Money is declared in the schema and is not registered/);
+    },
+  );
+
+  it('accepts repeated endpoint declarations with the same scalars in different orders', async () => {
+    const cwd = await makeWorkingDirectory();
+    const endpoint = { path: '/graphql', resolvers: [ModelScalarResolver] };
+    const scalars = [ProductCodeScalar, MoneyScalar, SkuCodeScalar, DollarsScalar];
+    const first = graphql({ ...endpoint, scalars });
+    const second = graphql({ ...endpoint, scalars: scalars.toReversed() });
+    const getControllers = () =>
+      [first, second].flatMap((child) => child.blueprint().getControllers());
+
+    await expect(generateGraphqlSdl({ getControllers }, { cwd, tsconfig })).resolves.toMatchObject({
+      changed: true,
+    });
+  });
+
   it('writes pure-JSON runtime modules with zero imports and sorted scalarNames', async () => {
-    const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-pure-scalar-'));
+    const cwd = await makeWorkingDirectory();
     const child = graphql({
       path: '/graphql',
       resolvers: [DirectScalarResolver],
