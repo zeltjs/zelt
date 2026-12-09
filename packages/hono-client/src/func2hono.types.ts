@@ -74,7 +74,7 @@ export type ExtractValidationErrors<H extends (...args: never[]) => unknown> = (
         : false
     : false
 ) extends true
-  ? TypedResponse<ValidationErrorBody, 400, 'json'>
+  ? TypedResponse<JSONParsed<ValidationErrorBody>, 400, 'json'>
   : never;
 
 // === Route type ===
