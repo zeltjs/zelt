@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Query, QueryData, ResolveMultiField, Resolver } from './graphql.decorator';
+import { Mutation, Query, ResolveMultiField, Resolver } from './graphql.decorator';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import { computeGraphqlPrebuiltHash } from './prebuilt-hash.lib';
 
@@ -82,11 +82,11 @@ describe('computeGraphqlPrebuiltHash', () => {
     );
   });
 
-  it('detects direct data field renames and changes from model query to direct data', async () => {
+  it('detects mutation field renames and changes from query to mutation', async () => {
     const declaration = (field: string) => {
       @Resolver()
       class NamedResolver {
-        @QueryData(field)
+        @Mutation(field)
         value(): string {
           return 'value';
         }

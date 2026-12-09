@@ -71,7 +71,7 @@ export const app = createApp([
 ## Code-first {#code-first}
 
 Zelt の GraphQL では、IDの選定とフィールドの解決を明確に分けています。
-**`@Query` は対象の ID（`Pick<Model, 'id'>`）を返し、`@ResolveField` はその ID からフィールドの値を解決する** という原則に基づいています。
+**model を解決する `@Query` は対象の ID（`Pick<Model, 'id'>`）を返し、`@ResolveField` はその ID からフィールドの値を解決する** という原則に基づいています。
 
 - Model 型を宣言
 - `@Query` でModelの ID / ID List を返す
@@ -1042,18 +1042,18 @@ HTTP レベルの処理は `graphql-http`、実行は `graphql-js` に準拠し�
 
 ## model と連携しない Query
 
-`@QueryData()` は戻り値をそのまま公開します。`id` や model 定義は不要です。
+`Pick<Model, 'id'>` を返さない `@Query()` は、戻り値をそのまま公開します。`id` や model 定義は不要です。
 
 ```ts
-import { QueryData, Resolver } from '@zeltjs/graphql';
+import { Query, Resolver } from '@zeltjs/graphql';
 
 @Resolver()
 export class StatusResolver {
-  @QueryData()
+  @Query()
   health() {
     return { status: true };
   }
 }
 ```
 
-戻り値の型から出力型を生成します。ネストしたオブジェクト・配列・nullable・Promise に対応し、`args(schema)` や `@QueryData('公開名')` も使えます。戻り値に `id` があっても model 参照には変換しません。同じ Resolver に model を解決する `@Query()` と併記できます。
+戻り値の型から出力型を生成します。ネストしたオブジェクト・配列・nullable・Promise に対応し、`args(schema)` や `@Query('公開名')` も使えます。戻り値に `id` があっても model 参照には変換しません。model として解決するのは `Pick<Model, 'id'>`(その配列・nullable を含む)だけです。同じ Resolver に、model を解決する `@Query()` や `@Mutation()` と併記できます。

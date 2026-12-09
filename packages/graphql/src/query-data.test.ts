@@ -5,16 +5,16 @@ import { GetUserInput } from './gql-args-sample.lib';
 import { executeGraphqlRequest } from './graphql-runtime.lib';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
 import type { GqlOutput } from './index';
-import { args, gqlScalar, QueryData, Resolver } from './index';
+import { args, gqlScalar, Query, Resolver } from './index';
 
 @Resolver()
 class StatusResolver {
-  @QueryData()
+  @Query()
   health() {
     return { status: true };
   }
 
-  @QueryData('echo')
+  @Query('echo')
   value(input = args(GetUserInput)): string {
     return input.id;
   }
@@ -26,7 +26,7 @@ export const MoneyScalar = gqlScalar<Money>('Money', { serialize: (value) => val
 
 @Resolver()
 class DirectDataResolver {
-  @QueryData()
+  @Query()
   money(): Money {
     return { cents: 100 };
   }
@@ -34,13 +34,13 @@ class DirectDataResolver {
 
 @Resolver()
 class NamedTypesResolver {
-  @QueryData()
+  @Query()
   amount(): GqlOutput<typeof MoneyScalar> {
     return { cents: 250 };
   }
 }
 
-describe('@QueryData', () => {
+describe('direct-value @Query', () => {
   it.each([
     ['direct data first', [DirectDataResolver, NamedTypesResolver]],
     ['named types first', [NamedTypesResolver, DirectDataResolver]],

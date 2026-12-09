@@ -89,9 +89,6 @@ function narrowToTypeReference(type: TSType): TSType {
   return type;
 }
 
-const isQueryData = (method: MethodInfo): boolean =>
-  method.props.some((prop) => Reflect.get(prop, 'kind') === 'queryData');
-
 const getOperationMetadata = (method: MethodInfo): GraphqlOperationMetadata | undefined => {
   for (const prop of method.props) {
     const kind = readDirectOperationKind(Reflect.get(prop, 'kind'));
@@ -1043,7 +1040,7 @@ const analyzeResolver = async (
   state: AnalysisState,
   program: ResolverProgram,
   options: GenerateSdlOptions,
-  dataOnly: boolean,
+  modelMethods: ReadonlySet<string>,
 ): Promise<void> => {
   const metadataResult = await getTypeMetadata(
     toInspectableClass(resolver),
@@ -1058,7 +1055,7 @@ const analyzeResolver = async (
   const methodTypeNames = await getResolverTypeNames(resolver, metadata, program, options);
 
   for (const method of metadata.methods) {
-    if (dataOnly && !isQueryData(method)) continue;
+    if (typeof method.name === 'string' && modelMethods.has(method.name)) continue;
     await registerAnalyzedMethod(method, resolver.name, state, methodTypeNames, options);
   }
 };
@@ -1173,21 +1170,19 @@ const registerModelQuery = async (
  * @throws {UnsupportedTypeScriptVersionError} from resolve-typescript.lib.ts:resolveTypeScript
  */
 const registerModelQueries = async (context: ModelRenderContext): Promise<void> => {
-  for (const input of context.inputs.filter((item) =>
-    context.analysis.modelResolvers.has(item.resolver),
-  )) {
-    const methodNames = await getModelMethodNames(context, input.resolver);
-    for (const method of input.metadata.methods.filter((method) => !isQueryData(method))) {
-      const operation = getOperationMetadata(method);
-      if (typeof method.name !== 'string' || operation?.kind !== 'query') continue;
-      await registerModelQuery(
-        context,
-        input.resolver,
-        method.name,
-        operation.fieldName ?? method.name,
-        methodNames.get(method.name),
-      );
-    }
+  const namesByResolver = new Map<string, ReadonlyMap<string, MethodTypeNames>>();
+  for (const [fieldName, binding] of Object.entries(context.analysis.bindings['Query'] ?? {})) {
+    const names =
+      namesByResolver.get(binding.resolver) ??
+      (await getModelMethodNames(context, binding.resolver));
+    namesByResolver.set(binding.resolver, names);
+    await registerModelQuery(
+      context,
+      binding.resolver,
+      binding.method,
+      fieldName,
+      names.get(binding.method),
+    );
   }
 };
 
@@ -1243,7 +1238,7 @@ const analyzeResolvers = async (
       state,
       program,
       options,
-      analysis.modelResolvers.has(resolver.name),
+      analysis.modelMethods.get(resolver.name) ?? new Set(),
     );
   }
   const modelDefinitions = await renderModels({
