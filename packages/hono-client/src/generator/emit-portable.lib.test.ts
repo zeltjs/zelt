@@ -393,6 +393,7 @@ describe('emitPortableAppType', () => {
         controllers: [
           {
             basePath: '/portable-validated',
+            controller: PortableValidatedController,
             name: 'PortableValidatedController',
             routes: [
               { method: 'POST', path: '/', fullPath: '/portable-validated', methodName: 'create' },
@@ -402,7 +403,6 @@ describe('emitPortableAppType', () => {
       };
       const result = await emitter.emit({
         metadata,
-        controllers: [PortableValidatedController],
         distDir,
         tsconfig,
         projectRoot,
