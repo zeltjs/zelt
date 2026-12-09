@@ -119,11 +119,13 @@ class ScalarResolver {
 }
 
 type ProductSearchResult = {
+  kind: 'product';
   readonly productId: string;
   readonly name: string;
 };
 
 type CategorySearchResult = {
+  kind: 'category';
   readonly categoryId: string;
   readonly label: string;
 };
@@ -236,17 +238,25 @@ describe('generateSdlForResolvers', () => {
       'union SearchResult = CategorySearchResult | ProductSearchResult',
     );
     expect(runtime.schemaSdl).toContain(`type ProductSearchResult {
+  kind: ProductSearchResultKind!
   productId: String!
   name: String!
 }`);
     expect(runtime.schemaSdl).toContain(`type CategorySearchResult {
+  kind: CategorySearchResultKind!
   categoryId: String!
   label: String!
 }`);
     expect(runtime.unions).toEqual({
       SearchResult: {
-        ProductSearchResult: ['productId', 'name'],
-        CategorySearchResult: ['categoryId', 'label'],
+        ProductSearchResult: ['kind', 'productId', 'name'],
+        CategorySearchResult: ['kind', 'categoryId', 'label'],
+      },
+    });
+    expect(runtime.unionLiterals).toEqual({
+      SearchResult: {
+        ProductSearchResult: { kind: ['product'] },
+        CategorySearchResult: { kind: ['category'] },
       },
     });
   });

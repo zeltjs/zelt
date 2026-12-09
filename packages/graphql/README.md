@@ -146,9 +146,9 @@ schema-first mode it binds a root Query field in the supplied SDL.
 
 ### 3-Principle TypeScript to GraphQL SDL conversion policy
 
-Code-first output type conversion follows three explicit principles:
+Code-first SDL generation requires TypeScript with `strictNullChecks: true`. The generator applies three rules.
 
-1. **Error when unrepresentable in SDL**:
+1. **Types without an SDL representation fail at build time.**
    - `void` (including `Result.Success<void>` where `value: void` has no GraphQL field type),
      empty objects `{}` (0 GraphQL fields), bare `null` or `undefined`,
      `any`, `unknown`, `never`, `bigint`, `symbol`, and unresolved generic type parameters.
@@ -158,15 +158,23 @@ Code-first output type conversion follows three explicit principles:
      (`[]`, `[string, number]`), mixed primitive/object unions (`string | number`, `Account | string`),
      runtime-indistinguishable object unions, and name collisions between distinct
      TypeScript declarations (`GraphQL type name conflict`).
-2. **Build warning + OK when representable with client type widening**:
+   - Object union members need runtime-exclusive discriminants. Use required properties with
+     disjoint sets of literal values, including `null`, or exclude the other member's required
+     property with `?: never`. TypeScript allows values with both keys in
+     `{ a: string } | { b: string }`, so the generator rejects that union.
+   - Non-public class properties and non-finite numeric literals such as `1e999`.
+2. **Types that widen in SDL generate a build warning.**
    - Single boolean literals (`true` / `false`) widen to `Boolean` with a build warning
      (runtime union discriminants such as `ok: true | false` still resolve accurately via `unionLiterals`).
    - Numeric literals, numeric literal unions, and numeric enums (`200`, `200 | 404`) widen to `Float` with a warning.
    - Homogeneous tuples (`readonly [string, string]`) widen to `[String!]!` with a warning.
    - String subtypes such as template literals (`` `user_${string}` ``) or string literals that
      cannot form distinct GraphQL enum identifiers (`""`, `'a-b' | 'a_b'`) widen to `String` with a warning.
-   - Warnings are reported via `ctx.warn` during `zelt build` / `zelt dev` (or `onWarning` in codegen APIs).
-3. **Exact mapping + deterministic GraphQL-path auto-naming (invariant to line numbers and file paths)**:
+   - Primitive intersection brands such as `string & { readonly __brand: 'UserId' }` and
+     `number & { readonly __brand: 'Score' }` map to `String` and `Float` without a widening warning.
+   - The generator reports warnings through `ctx.warn` during `zelt build` and `zelt dev`.
+     The codegen APIs report warnings through `onWarning`.
+3. **Exact mappings retain declared names or use names derived from the GraphQL path.**
    - Single string literals with identifier characters (`'Success'`, `'true'`), multi-string
      literal unions (`'draft' | 'published'`), and TypeScript string `enum`s emit GraphQL `enum`
      types with alphabetically sorted values and automatic runtime mapping (including nested lists
@@ -174,7 +182,7 @@ Code-first output type conversion follows three explicit principles:
    - Declared named types keep their declared name (`Account`). Generic instantiations append
      named type arguments (`Page<Account>` -> `PageAccount`,
      `Result.Result<Account, NotFound>` -> `ResultAccountNotFound` = `FailureNotFound | SuccessAccount`).
-   - Unnamed/inline types (`Pick<Account, 'id' | 'email'>`, `Omit<Account, 'passwordHash'>`,
+   - Unnamed/inline types (`Pick<Account, 'id' | 'email'>`, `Omit<AccountRecord, 'passwordHash'>`,
      inline objects, inline unions, or generic instantiations with an unnamed type argument such as
      `Result.Result<Account, NotFound | Forbidden>`) are auto-named deterministically from their
      GraphQL schema path (`QueryAccountPreview`, `MutationUpdateAccount`,
@@ -183,9 +191,11 @@ Code-first output type conversion follows three explicit principles:
 
 ### Returning `@praha/byethrow` `Result` and object unions
 
-Resolvers can return `@praha/byethrow` `Result.Result<T, E>`, `Result.ResultAsync<T, E>`,
-`Result.ResultMaybeAsync<T, E>`, discriminated object unions, structural object unions,
-generic types (`Page<T>`), recursive types, and `Pick`/`Omit` projections directly:
+Resolvers can return `Result.Result<T, E>`, `Result.ResultAsync<T, E>`, and
+`Result.ResultMaybeAsync<T, E>` from `@praha/byethrow`. They can also return distinguishable
+object unions, generic types, recursive types, and projections made with `Pick` or `Omit`.
+The following resolver projects the internal `AccountRecord` into a public `Account` so the SDL
+excludes `passwordHash`.
 
 ```ts
 import { Result } from '@praha/byethrow';
@@ -195,8 +205,13 @@ import { Mutation, Query, QueryData, Resolver } from '@zeltjs/graphql';
 type Account = {
   readonly id: ID;
   readonly email: string;
-  readonly passwordHash: string;
 };
+
+type AccountRecord = Account & { readonly passwordHash: string };
+
+function toAccount({ id, email }: AccountRecord): Account {
+  return { id, email };
+}
 
 type NotFound = { readonly kind: 'NOT_FOUND'; readonly accountId: string };
 type Forbidden = { readonly kind: 'FORBIDDEN'; readonly reason: string };
@@ -211,9 +226,12 @@ class AccountResolver {
 
   @Query()
   asyncAccount(): Result.ResultAsync<Account, NotFound> {
-    return Promise.resolve(
-      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
-    );
+    const record: AccountRecord = {
+      id: 'acc-1',
+      email: 'ada@example.com',
+      passwordHash: 'stored-hash',
+    };
+    return Promise.resolve(Result.succeed(toAccount(record)));
   }
 
   @Query()
@@ -576,7 +594,7 @@ to embed type fingerprints.
   conversion policy above (unrepresentable types error, widening types warn, and
   unnamed types auto-name from the GraphQL schema path).
 - Complex GraphQL interfaces are limited.
-- Code-first supports custom scalar codecs and discriminated/structural object unions
+- Code-first supports custom scalar codecs and object unions with runtime-exclusive discriminants
   (including `@praha/byethrow` `Result`).
 - Field names default to method names. Explicit names are supported through
   decorators where available.

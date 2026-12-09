@@ -1062,16 +1062,18 @@ export class StatusResolver {
 
 ## 出力型の変換ポリシー {#output-type-policy}
 
-Code-first のリゾルバでは、TypeScript の戻り値型（`ts.Type`）を次の 3 原則に従って GraphQL SDL へ直接変換します。
+Code-first で SDL を生成するには、TypeScript の `strictNullChecks: true` が必要です。リゾルバの戻り値型を次の 3 原則に従って変換します。
 
 ### 1. SDL で表現できない型はビルドエラー
 
-GraphQL の出力型として正しく表現できない型は、暗黙に丸めずビルド時にエラーにします。
+GraphQL の出力型として表現できない型は、ビルド時にエラーになります。
 
 - `void`（`value: void` となる `Result.Success<void>` を含む）、フィールドを持たない空オブジェクト `{}`、単独の `null` / `undefined`。
 - `any`、`unknown`、`never`、`bigint`、`symbol`、未解決のジェネリック型パラメータ。
 - メソッドや関数プロパティを持つオブジェクト（メソッド付きクラスインスタンス、カスタム `gqlScalar` 未登録の `Date` / `Map`、ネストした `Promise` プロパティなど）。
 - インデックスシグネチャ型（`Record<string, T>`）、空または異種タプル（`[]`、`[string, number]`）、プリミティブとオブジェクトの混在ユニオン（`string | number`、`Account | string`）、実行時に判別できないオブジェクトユニオン、異なる TypeScript 宣言同士の名前衝突（`GraphQL type name conflict`）。
+- オブジェクトユニオンの各メンバーは、実行時に一意に判別できる必要があります。必須プロパティのリテラル値の集合が重ならないようにします。集合には `null` も使えます。別のメンバーの必須プロパティを `?: never` で除外する方法もあります。TypeScript は `{ a: string } | { b: string }` に両方のキーを持つ値を許すため、SDL の生成時にこのユニオンを拒否します。
+- 非公開のクラスプロパティや、`1e999` のような有限でない数値リテラル。
 
 ### 2. クライアント側の型が広がる場合はビルド警告を出して許可
 
@@ -1081,6 +1083,7 @@ GraphQL SDL 上で型を広げれば表現できる型は、ビルド警告（`z
 - 数値リテラル・数値リテラルユニオン・数値 enum（`200`、`200 | 404`）は `Float` に広げられます。
 - 同種要素のタプル（`readonly [string, string]`）は GraphQL リスト（`[String!]!`）に広げられます。
 - テンプレートリテラル等の文字列サブタイプ（`` `user_${string}` ``）や、一意な GraphQL enum 識別子にできない文字列リテラル（`""`、`'a-b' | 'a_b'`）は `String` に広げられます。
+- `string & { readonly __brand: 'UserId' }` や `number & { readonly __brand: 'Score' }` のようなプリミティブ型の交差型ブランドは、それぞれ `String` と `Float` に変換します。型が広がるという警告は出しません。
 
 ### 3. 厳密マッピングと GraphQL パスベースの決定論的自動命名
 
@@ -1088,13 +1091,13 @@ GraphQL SDL 上で型を広げれば表現できる型は、ビルド警告（`z
 
 - **文字列リテラルと enum**: 識別子文字を含む単一文字列リテラル（`'Success'`、`'true'`）、複数文字列リテラルユニオン（`'draft' | 'published'`）、TypeScript の文字列 `enum` は、アルファベット順に並んだ GraphQL `enum` を生成し、実行時の値変換（`[['draft']]` → `[['DRAFT']]` のようなネスト配列を含む）を自動で行います。
 - **名前付き型・ジェネリック型**: 宣言名を持つ型はその名前を維持します（`Account`）。ジェネリック型のインスタンス化は名前付き型引数を連結します（`Page<Account>` → `PageAccount`、`Result.Result<Account, NotFound>` → `ResultAccountNotFound`）。
-- **無名型・`Pick` / `Omit`**: `Pick<Account, 'id' | 'email'>`、`Omit<Account, 'passwordHash'>`、インラインオブジェクト、インラインユニオン、あるいは無名型引数を含むジェネリック型（`Result.Result<Account, NotFound | Forbidden>` など）は、GraphQL スキーマ上のパスから決定論的に命名されます（`QueryAccountPreview`、`MutationUpdateAccount`、`MutationUpdateAccountFailure`、`MutationUpdateAccountFailureError`）。
+- **無名型・`Pick` / `Omit`**: `Pick<Account, 'id' | 'email'>`、`Omit<AccountRecord, 'passwordHash'>`、インラインオブジェクト、インラインユニオン、あるいは無名型引数を含むジェネリック型（`Result.Result<Account, NotFound | Forbidden>` など）は、GraphQL スキーマ上のパスから決定論的に命名されます（`QueryAccountPreview`、`MutationUpdateAccount`、`MutationUpdateAccountFailure`、`MutationUpdateAccountFailureError`）。
 
 ---
 
 ## `Result` ユニオン・ジェネリクス・再帰型・`Pick`/`Omit` の返却 {#result-and-unions}
 
-リゾルバから `@praha/byethrow` の `Result.Result<T, E>` / `Result.ResultAsync<T, E>`、判別可能ユニオン・構造的オブジェクトユニオン、ジェネリック型、再帰型、`Pick` / `Omit` をそのまま返せます。
+リゾルバは `@praha/byethrow` の `Result.Result<T, E>` や `Result.ResultAsync<T, E>` を返せます。判別可能なオブジェクトユニオン、ジェネリック型、再帰型、`Pick` や `Omit` で作った型も返せます。次の例では、内部型 `AccountRecord` から公開型 `Account` に必要な項目を取り出します。SDL に `passwordHash` は含まれません。
 
 ```ts
 import { Result } from '@praha/byethrow';
@@ -1104,8 +1107,13 @@ import { Mutation, Query, QueryData, Resolver } from '@zeltjs/graphql';
 type Account = {
   readonly id: ID;
   readonly email: string;
-  readonly passwordHash: string;
 };
+
+type AccountRecord = Account & { readonly passwordHash: string };
+
+function toAccount({ id, email }: AccountRecord): Account {
+  return { id, email };
+}
 
 type NotFound = {
   readonly kind: 'NOT_FOUND';
@@ -1136,9 +1144,12 @@ export class AccountResolver {
 
   @Query()
   asyncAccount(): Result.ResultAsync<Account, NotFound> {
-    return Promise.resolve(
-      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
-    );
+    const record: AccountRecord = {
+      id: 'acc-1',
+      email: 'ada@example.com',
+      passwordHash: 'stored-hash',
+    };
+    return Promise.resolve(Result.succeed(toAccount(record)));
   }
 
   @Query()

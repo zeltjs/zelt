@@ -9,6 +9,7 @@ import {
   readModelProperty,
 } from './graphql-model-declaration.lib';
 import type { ModelMethod } from './graphql-model-method.lib';
+import { readFirstParameterType } from './graphql-model-method.lib';
 import type { Parent } from './graphql-model-parent.lib';
 import { hasOnlyOptionalParameters, readParent } from './graphql-model-parent.lib';
 import { readPerParent } from './graphql-model-per-parent.lib';
@@ -45,26 +46,23 @@ export type ModelOperation =
       readonly shape: GraphqlModelResultShape;
     };
 
-const returnType = (method: ModelMethod, reader: ModelTypeReader): Result<Type> => {
-  const signature = reader.checker.getSignatureFromDeclaration(method.declaration);
-  if (!signature) return rejected('cannot read the method signature');
-  return ok(awaited(reader.checker.getReturnTypeOfSignature(signature), reader));
-};
+const returnType = (method: ModelMethod, reader: ModelTypeReader): Type =>
+  awaited(reader.checker.getReturnTypeOfSignature(method.signature), reader);
 
 const parameterText = (method: ModelMethod, reader: ModelTypeReader): string => {
-  const [parameter] = method.declaration.parameters;
-  return parameter ? typeText(reader.checker.getTypeAtLocation(parameter), reader) : 'nothing';
+  const type = readFirstParameterType(method, reader);
+  return type ? typeText(type, reader) : 'nothing';
 };
 
 /** Why a method of a model resolver is not one of the model operations. */
 export const notAModelOperation = (method: ModelMethod, reader: ModelTypeReader): string =>
   match(method.kind)
     .with('mutation', () => 'model resolvers cannot declare mutations')
-    .with('query', () => {
-      const returned = returnType(method, reader);
-      const got = returned.kind === 'ok' ? typeText(returned.value, reader) : 'unknown';
-      return `must return Pick<Model, 'id'>, an array of it, or a nullable form; got ${got}`;
-    })
+    .with(
+      'query',
+      () =>
+        `must return Pick<Model, 'id'>, an array of it, or a nullable form; got ${typeText(returnType(method, reader), reader)}`,
+    )
     .otherwise(
       () =>
         `parent must be Pick<Model, keys> or a readonly array of it; got ${parameterText(method, reader)}`,
@@ -72,9 +70,7 @@ export const notAModelOperation = (method: ModelMethod, reader: ModelTypeReader)
 
 /** `@Query`: selects model ids and returns them as a reference. */
 const readQuery = (method: ModelMethod, reader: ModelTypeReader): Read<ModelOperation> => {
-  const returned = returnType(method, reader);
-  if (returned.kind !== 'ok') return returned;
-  const reference = readReference(returned.value, reader);
+  const reference = readReference(returnType(method, reader), reader);
   if (reference.kind !== 'ok') return reference;
   if (!isPublicName(method.fieldName)) return rejected('invalid GraphQL field name');
   if (!hasOnlyOptionalParameters(method.declaration, 0))
@@ -83,7 +79,7 @@ const readQuery = (method: ModelMethod, reader: ModelTypeReader): Read<ModelOper
 };
 
 const requiredParent = (method: ModelMethod, reader: ModelTypeReader): Result<Parent> => {
-  const parent = readParent(method.declaration, reader);
+  const parent = readParent(method, reader);
   return parent.kind === 'absent' ? rejected(notAModelOperation(method, reader)) : parent;
 };
 
@@ -91,8 +87,7 @@ const perParentResult = (
   method: ModelMethod,
   parent: Parent,
   reader: ModelTypeReader,
-): Result<Type> =>
-  andThen(returnType(method, reader), (returned) => readPerParent(returned, parent, reader));
+): Result<Type> => readPerParent(returnType(method, reader), parent, reader);
 
 /**
  * `@ResolveMultiField`: supplies properties of the models whose ids it receives.
@@ -154,7 +149,7 @@ const computedValue = (
  * `@ResolveField`: computes one declared property from the parent's properties.
  */
 const readComputed = (method: ModelMethod, reader: ModelTypeReader): Read<ModelOperation> => {
-  const parent = readParent(method.declaration, reader);
+  const parent = readParent(method, reader);
   if (parent.kind !== 'ok') return parent;
   return andThen(declaredField(method, parent.value, reader), (field) =>
     andThen(perParentResult(method, parent.value, reader), (result) =>

@@ -1,13 +1,14 @@
 import type { CategoryPublic, ProductPublic } from './catalog.types';
 
 export const catalogCategories: readonly CategoryPublic[] = [
-  { slug: 'lighting', title: 'Lighting' },
-  { slug: 'stationery', title: 'Stationery' },
-  { slug: 'storage', title: 'Storage' },
+  { kind: 'category', slug: 'lighting', title: 'Lighting' },
+  { kind: 'category', slug: 'stationery', title: 'Stationery' },
+  { kind: 'category', slug: 'storage', title: 'Storage' },
 ];
 
 export const catalogProducts: readonly ProductPublic[] = [
   {
+    kind: 'product',
     id: 'p_lamp',
     name: 'Desk Lamp',
     description: 'Dimmable task lamp for a focused desk setup.',
@@ -17,6 +18,7 @@ export const catalogProducts: readonly ProductPublic[] = [
     status: 'available',
   },
   {
+    kind: 'product',
     id: 'p_notebook',
     name: 'Notebook Set',
     description: 'Three lay-flat notebooks for planning and notes.',
@@ -26,6 +28,7 @@ export const catalogProducts: readonly ProductPublic[] = [
     status: 'low_stock',
   },
   {
+    kind: 'product',
     id: 'p_archive_box',
     name: 'Archive Box',
     description: 'Stackable document storage box.',

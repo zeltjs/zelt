@@ -1,14 +1,24 @@
-import { resolve } from 'node:path';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { Result } from '@praha/byethrow';
-import { buildSchema } from 'graphql';
+import { buildSchema, GraphQLUnionType } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import { executeGraphqlRequest, parseGraphqlPrebuiltEntry } from './graphql-runtime.lib';
 import {
   generateGraphqlRuntimeForResolvers,
   generateSdlForResolvers,
 } from './graphql-sdl-generator.lib';
-import type { ID } from './index';
-import { Mutation, Query, QueryData, ResolveField, Resolver } from './index';
+import type { GqlOutput, ID } from './index';
+import {
+  gqlScalar,
+  Mutation,
+  Query,
+  QueryData,
+  Relation,
+  ResolveField,
+  ResolveMultiField,
+  Resolver,
+} from './index';
 
 const tsconfig = resolve(__dirname, '../tsconfig.json');
 
@@ -114,24 +124,19 @@ class AutoNamedAndRecursiveResolver {
   }
 
   @Query()
-  inlineStructuralUnion(): { readonly meow: string } | { readonly bark: string } {
-    return { meow: 'nyan' };
-  }
-
-  @Query()
   nestedEnumMatrix(): readonly (readonly ('draft' | 'published')[])[] {
     return [['draft', 'published']];
   }
 }
 
-type Cat = { readonly id: string; readonly meow: string };
-type Dog = { readonly id: string; readonly bark: string };
+type Cat = { kind: 'cat'; readonly id: string; readonly meow: string };
+type Dog = { kind: 'dog'; readonly id: string; readonly bark: string };
 
 @Resolver()
 class UnionFieldExtensionResolver {
   @Query()
   pet(): Cat | Dog {
-    return { id: 'c1', meow: 'nyan' };
+    return { kind: 'cat', id: 'c1', meow: 'nyan' };
   }
 
   @ResolveField()
@@ -270,9 +275,6 @@ describe('output type conversion policy (PR 1)', () => {
     );
     expect(runtime.schemaSdl).toContain(
       'union MutationPingConst = MutationPingConstOkFalse | MutationPingConstOkTrue',
-    );
-    expect(runtime.schemaSdl).toContain(
-      'union QueryInlineStructuralUnion = QueryInlineStructuralUnionBark | QueryInlineStructuralUnionMeow',
     );
     expect(runtime.schemaSdl).toContain('union QueryPet = Cat | Dog');
 
@@ -427,9 +429,525 @@ describe('output type conversion policy (PR 1)', () => {
     );
     await expect(
       generateSdlForResolvers([HeterogeneousTupleResolver], { tsconfig }),
-    ).rejects.toThrow(/union|cannot be represented/i);
+    ).rejects.toThrow(/heterogeneous tuple.+Query.tuple/i);
     await expect(generateSdlForResolvers(DuplicateNamePair, { tsconfig })).rejects.toThrow(
-      /type name conflict: Twin/i,
+      /type name conflict: Twin.*output-policy\.test\.ts:\d+.*output-policy\.test\.ts:\d+/i,
     );
   });
+});
+
+it('requires strictNullChecks, even when strict is enabled', async () => {
+  const scratch = resolve(__dirname, '../../../.tmp');
+  await mkdir(scratch, { recursive: true });
+  const dir = await mkdtemp(join(scratch, 'graphql-strict-null-'));
+  const config = join(dir, 'tsconfig.json');
+  try {
+    await writeFile(
+      config,
+      JSON.stringify({
+        extends: tsconfig,
+        compilerOptions: { strict: true, strictNullChecks: false },
+      }),
+    );
+    await expect(
+      generateSdlForResolvers([ByethrowAccountResolver], { tsconfig: config }),
+    ).rejects.toThrow(/requires strictNullChecks: true.*erases null \| undefined/i);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+export const PolicyMoneyScalar = gqlScalar<{ cents: number }>('PolicyMoney', {
+  serialize: (value) => value.cents,
+});
+
+class GenericDataResolver<T> {
+  constructor(private readonly value: T) {}
+
+  @Query()
+  inherited(): Promise<T | null> {
+    return Promise.resolve(this.value);
+  }
+
+  @Mutation()
+  replace(): T {
+    return this.value;
+  }
+
+  @ResolveField()
+  mirror(parent: T): T {
+    return parent;
+  }
+
+  @Query()
+  inheritedMoney(): GqlOutput<typeof PolicyMoneyScalar> {
+    return { cents: 123 };
+  }
+}
+
+@Resolver()
+class InheritedDataResolver extends GenericDataResolver<Account> {
+  constructor() {
+    super({ id: 'a1', email: 'ada@example.com', passwordHash: 'internal' });
+  }
+}
+
+it('instantiates inherited query, mutation and field signatures and preserves concrete scalar annotations', async () => {
+  const sdl = await generateSdlForResolvers([InheritedDataResolver], { tsconfig });
+  expect(sdl).toContain('inherited: Account\n');
+  expect(sdl).toContain('replace: Account!');
+  expect(sdl).toContain('mirror: Account!');
+  expect(sdl).toContain('inheritedMoney: PolicyMoney!');
+});
+
+type NodeModel = { readonly id: ID; readonly title: string; readonly related: NodeModel };
+type NodeRef = Pick<NodeModel, 'id'>;
+
+class GenericModelResolver<Parent, Ref, Values> {
+  constructor(
+    private readonly ref: Ref,
+    private readonly values: Values,
+  ) {}
+
+  @Query()
+  node(): Ref {
+    return this.ref;
+  }
+
+  @ResolveMultiField()
+  load(_parent: Parent): Values {
+    return this.values;
+  }
+
+  @ResolveField()
+  title(_parent: Parent): string {
+    return 'A node';
+  }
+
+  @Relation()
+  related(_parent: Parent): Ref {
+    return this.ref;
+  }
+}
+
+@Resolver()
+class InheritedModelResolver extends GenericModelResolver<NodeRef, NodeRef, NodeRef> {
+  constructor() {
+    super({ id: '1' }, { id: '1' });
+  }
+}
+
+it('instantiates model query, provider, field and relation signatures on the resolver class', async () => {
+  const sdl = await generateSdlForResolvers([InheritedModelResolver], { tsconfig });
+  expect(sdl).toContain('node: NodeModel!');
+  expect(sdl).toContain('title: String!');
+  expect(sdl).toContain('related: NodeModel!');
+});
+
+type Shape = { kind: 'circle'; r: number } | { kind: 'square'; side: number };
+type Tree = { kind: 'leaf'; value: string } | { kind: 'branch'; child: Tree; children: Tree[] };
+type NullableBox = { value: string } | null;
+type NullableTree =
+  | { kind: 'leaf'; value: string }
+  | { kind: 'branch'; child: NullableTree }
+  | null;
+
+@Resolver()
+class ReusedUnionResolver {
+  @Query()
+  shape(): Shape {
+    return { kind: 'circle', r: 1 };
+  }
+
+  @Query()
+  shapes(): Shape[] {
+    return [];
+  }
+}
+
+@Resolver()
+class RecursiveUnionResolver {
+  @Query()
+  tree(): Tree {
+    return { kind: 'leaf', value: 'leaf' };
+  }
+}
+
+@Resolver()
+class NullableBoxResolver {
+  @Query()
+  one(): NullableBox {
+    return { value: 'a' };
+  }
+
+  @Query()
+  two() {
+    return this.one();
+  }
+}
+
+@Resolver()
+class NullableTreeResolver {
+  @Query()
+  one(): NullableTree {
+    return { kind: 'branch', child: null };
+  }
+
+  @Query()
+  two(): NullableTree {
+    return null;
+  }
+}
+
+it.each([
+  [ReusedUnionResolver, ['union Shape = ShapeKindCircle | ShapeKindSquare', 'shapes: [Shape!]!']],
+  [
+    RecursiveUnionResolver,
+    ['union Tree = TreeKindBranch | TreeKindLeaf', 'child: Tree!', 'children: [Tree!]!'],
+  ],
+  [NullableBoxResolver, ['type NullableBox {', 'one: NullableBox\n', 'two: NullableBox\n']],
+  [
+    NullableTreeResolver,
+    [
+      'union NullableTree = NullableTreeKindBranch | NullableTreeKindLeaf',
+      'child: NullableTree\n',
+      'two: NullableTree\n',
+    ],
+  ],
+])('reuses and completes named output types for %p', async (resolver, snippets) => {
+  const sdl = await generateSdlForResolvers([resolver], { tsconfig });
+  expect(() => buildSchema(sdl)).not.toThrow();
+  for (const snippet of snippets) expect(sdl).toContain(snippet);
+});
+
+type Maybe<T> = T | null;
+type ArticleStatus = 'draft' | 'published';
+type EditorialArticle = { readonly status: ArticleStatus };
+type Staged = 'ready' | 'waiting' | null;
+
+enum PolicyStatus {
+  Open = 'open',
+  Closed = 'closed',
+}
+
+enum SingleStatus {
+  Only = 'only',
+}
+
+@Resolver()
+class NullableWrapperResolver {
+  @Query()
+  account(): Maybe<Account> {
+    return null;
+  }
+
+  @Query()
+  status(): Maybe<ArticleStatus> {
+    return 'draft';
+  }
+
+  @Query()
+  money(): Maybe<GqlOutput<typeof PolicyMoneyScalar>> {
+    return { cents: 123 };
+  }
+
+  @Query()
+  staged(): Staged {
+    return 'ready';
+  }
+}
+
+@Resolver()
+class DeclaredPropertyEnumResolver {
+  @Query()
+  article(): EditorialArticle {
+    return { status: 'draft' };
+  }
+
+  @Query()
+  articleStatus(): ArticleStatus {
+    return 'published';
+  }
+}
+
+@Resolver()
+class EnumMemberResolver {
+  @Query()
+  open(): PolicyStatus.Open {
+    return PolicyStatus.Open;
+  }
+
+  @Query()
+  status(): PolicyStatus {
+    return PolicyStatus.Closed;
+  }
+
+  @Query()
+  singleMember(): SingleStatus.Only {
+    return SingleStatus.Only;
+  }
+
+  @Query()
+  singleEnum(): SingleStatus {
+    return SingleStatus.Only;
+  }
+}
+
+it.each([
+  [
+    NullableWrapperResolver,
+    ['account: Account\n', 'status: ArticleStatus\n', 'money: PolicyMoney\n', 'staged: Staged\n'],
+  ],
+  [
+    DeclaredPropertyEnumResolver,
+    [
+      'type EditorialArticle {\n  status: ArticleStatus!',
+      'articleStatus: ArticleStatus!',
+      'enum ArticleStatus {',
+    ],
+  ],
+  [
+    EnumMemberResolver,
+    [
+      'open: PolicyStatusOpen!',
+      'status: PolicyStatus!',
+      'singleMember: SingleStatus!',
+      'singleEnum: SingleStatus!',
+      'enum PolicyStatusOpen {\n  OPEN\n}',
+    ],
+  ],
+])('preserves declared GraphQL enums and types for %p', async (resolver, snippets) => {
+  const sdl = await generateSdlForResolvers([resolver], { tsconfig });
+  for (const snippet of snippets) expect(sdl).toContain(snippet);
+});
+
+type MoneyFor<_Tag> = GqlOutput<typeof PolicyMoneyScalar>;
+type OptionalPrice = { readonly price?: GqlOutput<typeof PolicyMoneyScalar> };
+type TaggedPrice = { readonly price: MoneyFor<'total'> };
+
+@Resolver()
+class OptionalScalarResolver {
+  @Query()
+  optional(): OptionalPrice {
+    return {};
+  }
+}
+
+@Resolver()
+class PhantomScalarResolver {
+  @Query()
+  tagged(): TaggedPrice {
+    return { price: { cents: 300 } };
+  }
+}
+
+it.each([
+  [OptionalScalarResolver, 'price: PolicyMoney\n'],
+  [PhantomScalarResolver, 'price: PolicyMoney!'],
+])('keeps GqlOutput annotations for %p', async (resolver, field) => {
+  const sdl = await generateSdlForResolvers([resolver], { tsconfig });
+  expect(sdl).toContain(field);
+});
+
+type ExcludedPet =
+  | { readonly meow: string; readonly bark?: never }
+  | { readonly bark: string; readonly meow?: never };
+
+type NullableDiscriminant =
+  | { readonly kind: 'a' | null; readonly value: string }
+  | { kind: 'b'; readonly value: string };
+
+class AutoAccessorPet {
+  accessor kind: 'accessor' = 'accessor';
+  readonly tag = 'first';
+}
+
+class GetterPet {
+  get kind(): 'getter' {
+    return 'getter';
+  }
+  readonly tag = 'second';
+}
+
+type AccessorPet = AutoAccessorPet | GetterPet;
+type NormalizedMembers = { tag: 'a-b'; value: string } | { tag: 'a_b'; value: string };
+
+@Resolver()
+class ExcludedPetResolver {
+  @Query()
+  pets(): ExcludedPet[] {
+    const cat: ExcludedPet = { meow: 'nyan' };
+    Object.defineProperty(cat, 'bark', { value: undefined });
+    return [cat, { bark: 'woof' }];
+  }
+}
+
+@Resolver()
+class NullableDiscriminantResolver {
+  @Query()
+  values(): NullableDiscriminant[] {
+    return [
+      { kind: null, value: 'null' },
+      { kind: 'a', value: 'a' },
+      { kind: 'b', value: 'b' },
+    ];
+  }
+}
+
+@Resolver()
+class AccessorPetResolver {
+  @Query()
+  pets(): AccessorPet[] {
+    return [new AutoAccessorPet(), new GetterPet()];
+  }
+}
+
+@Resolver()
+class NormalizedMemberResolver {
+  @Query()
+  members(): NormalizedMembers[] {
+    return [
+      { tag: 'a-b', value: 'dash' },
+      { tag: 'a_b', value: 'underscore' },
+    ];
+  }
+}
+
+it.each([
+  [
+    ExcludedPetResolver,
+    '{ pets { __typename } }',
+    { pets: [{ __typename: 'ExcludedPetMeow' }, { __typename: 'ExcludedPetBark' }] },
+  ],
+  [
+    NullableDiscriminantResolver,
+    '{ values { __typename } }',
+    {
+      values: [
+        { __typename: 'NullableDiscriminantKindAOrNull' },
+        { __typename: 'NullableDiscriminantKindAOrNull' },
+        { __typename: 'NullableDiscriminantKindB' },
+      ],
+    },
+  ],
+  [
+    AccessorPetResolver,
+    '{ pets { __typename ... on AutoAccessorPet { accessorKind: kind } ... on GetterPet { getterKind: kind } } }',
+    {
+      pets: [
+        { __typename: 'AutoAccessorPet', accessorKind: 'ACCESSOR' },
+        { __typename: 'GetterPet', getterKind: 'GETTER' },
+      ],
+    },
+  ],
+])('resolves each runtime union member for %p', async (resolver, query, data) => {
+  const runtime = await generateGraphqlRuntimeForResolvers([resolver], { tsconfig });
+  const prebuilt = parseGraphqlPrebuiltEntry({
+    runtime: JSON.parse(JSON.stringify(runtime)),
+    resolversHash: 'hash',
+  });
+  if (!prebuilt) throw new Error('Expected prebuilt entry');
+  const result = await executeGraphqlRequest({
+    runtime: prebuilt.runtime,
+    resolvers: [resolver],
+    resolveResolver: (Cls) => new Cls(),
+    request: { query },
+  });
+  expect(result).toEqual({ data });
+});
+
+it('makes normalized anonymous union member names distinct', async () => {
+  const sdl = await generateSdlForResolvers([NormalizedMemberResolver], { tsconfig });
+  const union = buildSchema(sdl).getType('NormalizedMembers');
+  if (!(union instanceof GraphQLUnionType)) throw new Error('Expected a union');
+  expect(new Set(union.getTypes().map((member) => member.name)).size).toBe(2);
+});
+
+@Resolver()
+class StructuralUnionResolver {
+  @Query()
+  pet(): { readonly meow: string } | { readonly bark: string } {
+    const both = { meow: 'nyan', bark: 'woof' };
+    return both;
+  }
+}
+
+@Resolver()
+class TemplateOverlapResolver {
+  @Query()
+  match(): { kind: `a${string}`; first: string } | { kind: 'ab'; second: string } {
+    const both = { kind: 'ab', first: '', second: '' } as const;
+    return both;
+  }
+}
+
+@Resolver()
+class NonFiniteResolver {
+  @Query()
+  overflow(): 1e999 {
+    return Number.POSITIVE_INFINITY as 1e999;
+  }
+}
+
+@Resolver()
+class NonFiniteDiscriminantResolver {
+  @Query()
+  overflow(): { kind: 1e999; name: string } | { kind: 1; name: string } {
+    return { kind: Number.POSITIVE_INFINITY as 1e999, name: 'overflow' };
+  }
+}
+
+class PrivateOutput {
+  readonly public: boolean;
+  constructor(private readonly secret: string) {
+    this.public = this.secret.length > 0;
+  }
+}
+
+class ProtectedOutput {
+  readonly public: boolean;
+  constructor(protected readonly secret: string) {
+    this.public = this.secret.length > 0;
+  }
+}
+
+class HashPrivateOutput {
+  readonly #secret = true;
+  readonly public = this.#secret;
+}
+
+@Resolver()
+class PrivateOutputResolver {
+  @Query()
+  privateOutput(): PrivateOutput {
+    return new PrivateOutput('hidden');
+  }
+}
+
+@Resolver()
+class ProtectedOutputResolver {
+  @Query()
+  protectedOutput(): ProtectedOutput {
+    return new ProtectedOutput('hidden');
+  }
+}
+
+@Resolver()
+class HashPrivateOutputResolver {
+  @Query()
+  hashPrivateOutput(): HashPrivateOutput {
+    return new HashPrivateOutput();
+  }
+}
+
+it.each([
+  [StructuralUnionResolver, /cannot distinguish/i],
+  [TemplateOverlapResolver, /cannot distinguish/i],
+  [NonFiniteResolver, /non-finite.+Query.overflow/i],
+  [NonFiniteDiscriminantResolver, /non-finite.+Query.overflow/i],
+  [PrivateOutputResolver, /non-public.+secret/i],
+  [ProtectedOutputResolver, /non-public.+secret/i],
+  [HashPrivateOutputResolver, /non-public.+secret/i],
+])('rejects output that cannot be represented for %p', async (resolver, diagnostic) => {
+  await expect(generateSdlForResolvers([resolver], { tsconfig })).rejects.toThrow(diagnostic);
 });

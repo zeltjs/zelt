@@ -1052,39 +1052,42 @@ The return type determines the output type, including supported nested objects, 
 
 ## Output Type Conversion Policy {#output-type-policy}
 
-Code-first resolvers convert TypeScript return types directly from `ts.Type` to GraphQL SDL according to three principles:
+Code-first SDL generation requires TypeScript with `strictNullChecks: true`. The generator applies three rules to resolver return types.
 
 ### 1. Error when unrepresentable in GraphQL SDL
 
-Types that have no valid GraphQL output representation fail at build time instead of silently degrading:
+The generator rejects types with no valid GraphQL output representation.
 
 - `void` (including `Result.Success<void>` where `value: void` has no GraphQL field type), empty objects `{}` (0 GraphQL fields), and bare `null` or `undefined`.
 - `any`, `unknown`, `never`, `bigint`, `symbol`, and unresolved generic type parameters.
 - Functions and methods on objects (such as class instances with methods, `Date` or `Map` without a custom `gqlScalar`, and nested `Promise` properties).
 - Index-signature dictionaries (`Record<string, T>`), empty or heterogeneous tuples (`[]`, `[string, number]`), mixed unions (`string | number`, `Account | string`), runtime-indistinguishable object unions, and name collisions between distinct TypeScript declarations (`GraphQL type name conflict`).
+- Object union members need runtime-exclusive discriminants. Use required properties with disjoint sets of literal values, including `null`, or exclude the other member's required property with `?: never`. TypeScript allows values with both keys in `{ a: string } | { b: string }`, so the generator rejects that union.
+- Non-public class properties and non-finite numeric literals such as `1e999`.
 
-### 2. Build warning + OK when client types widen
+### 2. Build warnings when client types widen
 
-Types that can be represented in GraphQL SDL only by widening their TypeScript type succeed while emitting a build warning (via `ctx.warn` during `zelt build` / `zelt dev`, or `onWarning` in codegen APIs):
+The generator widens some TypeScript types to represent them in GraphQL SDL. It reports warnings through `ctx.warn` during `zelt build` and `zelt dev`. The codegen APIs use `onWarning`.
 
 - Single boolean literals (`true`, `false`) widen to `Boolean` (union discriminants such as `ok: true | false` still resolve accurately at runtime via `unionLiterals`).
 - Numeric literals, numeric literal unions, and numeric enums (`200`, `200 | 404`) widen to `Float`.
 - Homogeneous tuples (`readonly [string, string]`) widen to GraphQL lists (`[String!]!`).
 - String subtypes such as template literals (`` `user_${string}` ``) or string literals that cannot form distinct GraphQL enum identifiers (`""`, `'a-b' | 'a_b'`) widen to `String`.
+- Primitive intersection brands such as `string & { readonly __brand: 'UserId' }` and `number & { readonly __brand: 'Score' }` map to `String` and `Float` without a widening warning.
 
-### 3. Exact mapping + deterministic GraphQL-path auto-naming
+### 3. Exact types and stable names
 
-SDL names never depend on line numbers or file paths — moving declarations across lines or files keeps the generated schema stable:
+Moving declarations across lines or files preserves the generated SDL names.
 
-- **String literals & enums**: Single string literals with identifier characters (`'Success'`, `'true'`), multi-string literal unions (`'draft' | 'published'`), and TypeScript string `enum`s emit GraphQL `enum` types with alphabetically sorted values and automatic runtime mapping (including nested lists such as `[['draft']]` → `[['DRAFT']]`).
-- **Named & generic types**: Declared types keep their declared name (`Account`). Generic instantiations append named type arguments (`Page<Account>` → `PageAccount`, `Result.Result<Account, NotFound>` → `ResultAccountNotFound`).
-- **Inline & projected types**: Unnamed types (`Pick<Account, 'id' | 'email'>`, `Omit<Account, 'passwordHash'>`, inline objects, inline unions, or generic instantiations with an unnamed type argument like `Result.Result<Account, NotFound | Forbidden>`) are auto-named from their GraphQL schema path (`QueryAccountPreview`, `MutationUpdateAccount`, `MutationUpdateAccountFailure`, `MutationUpdateAccountFailureError`).
+- Single string literals with identifier characters (`'Success'`, `'true'`), multi-string literal unions (`'draft' | 'published'`), and TypeScript string `enum`s emit GraphQL `enum` types with alphabetically sorted values and automatic runtime mapping (including nested lists such as `[['draft']]` → `[['DRAFT']]`).
+- Declared types keep their declared name (`Account`). Generic instantiations append named type arguments (`Page<Account>` → `PageAccount`, `Result.Result<Account, NotFound>` → `ResultAccountNotFound`).
+- Unnamed types (`Pick<Account, 'id' | 'email'>`, `Omit<AccountRecord, 'passwordHash'>`, inline objects, inline unions, or generic instantiations with an unnamed type argument like `Result.Result<Account, NotFound | Forbidden>`) are auto-named from their GraphQL schema path (`QueryAccountPreview`, `MutationUpdateAccount`, `MutationUpdateAccountFailure`, `MutationUpdateAccountFailureError`).
 
 ---
 
 ## Returning `Result` Unions, Generics, Recursion, and `Pick`/`Omit` {#result-and-unions}
 
-Resolvers can return `@praha/byethrow` `Result.Result<T, E>` / `Result.ResultAsync<T, E>`, discriminated or structural object unions, generic wrappers, recursive types, and `Pick`/`Omit` projections directly:
+Resolvers can return `Result.Result<T, E>` and `Result.ResultAsync<T, E>` from `@praha/byethrow`. They can also return distinguishable object unions, generic types, recursive types, and projections made with `Pick` or `Omit`. The following resolver projects the internal `AccountRecord` into a public `Account` so the SDL excludes `passwordHash`.
 
 ```ts
 import { Result } from '@praha/byethrow';
@@ -1094,8 +1097,13 @@ import { Mutation, Query, QueryData, Resolver } from '@zeltjs/graphql';
 type Account = {
   readonly id: ID;
   readonly email: string;
-  readonly passwordHash: string;
 };
+
+type AccountRecord = Account & { readonly passwordHash: string };
+
+function toAccount({ id, email }: AccountRecord): Account {
+  return { id, email };
+}
 
 type NotFound = {
   readonly kind: 'NOT_FOUND';
@@ -1126,9 +1134,12 @@ export class AccountResolver {
 
   @Query()
   asyncAccount(): Result.ResultAsync<Account, NotFound> {
-    return Promise.resolve(
-      Result.succeed({ id: 'acc-1', email: 'ada@example.com', passwordHash: 'hidden' }),
-    );
+    const record: AccountRecord = {
+      id: 'acc-1',
+      email: 'ada@example.com',
+      passwordHash: 'stored-hash',
+    };
+    return Promise.resolve(Result.succeed(toAccount(record)));
   }
 
   @Query()
@@ -1148,7 +1159,7 @@ export class AccountResolver {
 }
 ```
 
-Key generated SDL behaviors:
+The resolver generates the following unions and enums.
 
 ```graphql
 union ResultAccountNotFound = FailureNotFound | SuccessAccount

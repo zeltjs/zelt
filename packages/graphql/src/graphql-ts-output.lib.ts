@@ -1,13 +1,31 @@
-import { isValidGraphqlFieldName, toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
-import type { TsOutputReader, UnnamedMemberDescriptor } from './graphql-ts-name.lib';
+import { getReferenceTypeArguments } from '@zeltjs/decorator-metadata/inspect';
+import { toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
+import type {
+  DeclaredGraphqlName,
+  TsOutputReader,
+  UnnamedMemberDescriptor,
+} from './graphql-ts-name.lib';
 import {
   genericBaseSymbolName,
-  isDefaultLibDeclaration,
-  isDefaultLibSymbol,
   isGraphqlIdMarker,
-  nameUnnamedUnionMember,
+  nameUnionMembers,
   readDeclaredGraphqlName,
 } from './graphql-ts-name.lib';
+import {
+  isNullishFlag,
+  readOutputTypeNode,
+  unwrapArrayTypeNode,
+} from './graphql-ts-output-node.lib';
+import {
+  collectValidObjectProperties,
+  matchingPropertyTypeNode,
+  validatePlainObjectShape,
+} from './graphql-ts-output-property.lib';
+import {
+  isPureNumberBrand,
+  isPureStringBrand,
+  tryConvertScalarOrEnum,
+} from './graphql-ts-output-scalar.lib';
 import type {
   GraphqlTypeRef,
   GraphqlTypeRegistry,
@@ -15,12 +33,11 @@ import type {
 } from './graphql-type-registry.lib';
 import {
   addFieldToObject,
-  buildEnumValues,
-  claimGraphqlEnum,
   claimGraphqlObject,
-  claimGraphqlUnion,
+  finalizeGraphqlUnion,
   recordGraphqlEnumField,
   renderGraphqlTypeRef,
+  reserveGraphqlUnion,
   warnGraphqlWidening,
 } from './graphql-type-registry.lib';
 import {
@@ -32,12 +49,11 @@ type TSType = import('typescript').Type;
 type TSUnionType = import('typescript').UnionType;
 type TSTypeNode = import('typescript').TypeNode;
 type TSSymbol = import('typescript').Symbol;
-type TSTypeAliasDeclaration = import('typescript').TypeAliasDeclaration;
 
 export type OutputSite = {
   readonly nameHint: string;
   readonly path: string;
-  readonly isProperty?: boolean;
+  readonly identity?: string | undefined;
 };
 
 export type TsOutputContext = {
@@ -57,127 +73,6 @@ type TraversalState = {
 
 const INITIAL_TRAVERSAL: TraversalState = { depth: 0, inlineStack: new Set() };
 const MAX_GENERIC_EXPANSION_DEPTH = 64;
-
-const isInternalPropertyName = (name: string): boolean =>
-  name.startsWith('__@') || name === '__zeltGraphqlScalar';
-
-const isNullishFlag = (flags: number, ts: TsOutputReader['ts']): boolean =>
-  (flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)) !== 0;
-
-const isDefaultLibNamedRef = (
-  node: import('typescript').TypeReferenceNode,
-  names: ReadonlySet<string>,
-  reader: TsOutputReader,
-): boolean => {
-  const sym = reader.checker.getSymbolAtLocation(node.typeName);
-  return sym !== undefined && names.has(sym.getName()) && isDefaultLibSymbol(sym, reader.program);
-};
-
-const PROMISE_NAMES = new Set(['Promise']);
-const ARRAY_NAMES = new Set(['Array', 'ReadonlyArray']);
-
-export const unwrapPromiseTypeNode = (
-  typeNode: TSTypeNode | undefined,
-  reader: TsOutputReader,
-): TSTypeNode | undefined => {
-  if (!typeNode) return undefined;
-  if (reader.ts.isParenthesizedTypeNode(typeNode)) {
-    return unwrapPromiseTypeNode(typeNode.type, reader);
-  }
-  if (!reader.ts.isTypeReferenceNode(typeNode)) return typeNode;
-  return isDefaultLibNamedRef(typeNode, PROMISE_NAMES, reader)
-    ? typeNode.typeArguments?.[0]
-    : typeNode;
-};
-
-const unwrapTransparentTypeNode = (
-  typeNode: TSTypeNode,
-  ts: TsOutputReader['ts'],
-): TSTypeNode | undefined =>
-  ts.isParenthesizedTypeNode(typeNode) || ts.isTypeOperatorNode(typeNode)
-    ? typeNode.type
-    : undefined;
-
-const unwrapArrayTypeNode = (
-  typeNode: TSTypeNode | undefined,
-  reader: TsOutputReader,
-): TSTypeNode | undefined => {
-  if (!typeNode) return undefined;
-  const unwrapped = unwrapTransparentTypeNode(typeNode, reader.ts);
-  if (unwrapped) return unwrapArrayTypeNode(unwrapped, reader);
-  if (reader.ts.isArrayTypeNode(typeNode)) return typeNode.elementType;
-  if (!reader.ts.isTypeReferenceNode(typeNode)) return undefined;
-  return isDefaultLibNamedRef(typeNode, ARRAY_NAMES, reader)
-    ? typeNode.typeArguments?.[0]
-    : undefined;
-};
-
-const resolveAliasedSymbol = (symbol: TSSymbol, reader: TsOutputReader): TSSymbol =>
-  (symbol.flags & reader.ts.SymbolFlags.Alias) !== 0
-    ? reader.checker.getAliasedSymbol(symbol)
-    : symbol;
-
-const getNonGenericUserAliasDecl = (
-  typeNode: import('typescript').TypeReferenceNode,
-  reader: TsOutputReader,
-): TSTypeAliasDeclaration | undefined => {
-  const raw = reader.checker.getSymbolAtLocation(typeNode.typeName);
-  if (!raw) return undefined;
-  const decl = resolveAliasedSymbol(raw, reader).declarations?.[0];
-  if (!decl || !reader.ts.isTypeAliasDeclaration(decl)) return undefined;
-  return decl.typeParameters || isDefaultLibDeclaration(decl, reader.program) ? undefined : decl;
-};
-
-const resolveNullableAliasDecl = (
-  typeNode: import('typescript').TypeReferenceNode,
-  reader: TsOutputReader,
-  seen: ReadonlySet<TSTypeAliasDeclaration>,
-): TSTypeAliasDeclaration | undefined => {
-  const decl = getNonGenericUserAliasDecl(typeNode, reader);
-  if (!decl || seen.has(decl)) return undefined;
-  const declType = reader.checker.getTypeFromTypeNode(typeNode);
-  const hasNullish =
-    declType.isUnion() && declType.types.some((m) => isNullishFlag(m.flags, reader.ts));
-  return hasNullish ? decl : undefined;
-};
-
-const unwrapNonNullUnionNode = (
-  typeNode: import('typescript').UnionTypeNode,
-  reader: TsOutputReader,
-): TSTypeNode => {
-  const kept = typeNode.types.filter(
-    (branch) => !isNullishFlag(reader.checker.getTypeFromTypeNode(branch).flags, reader.ts),
-  );
-  return kept.length === 1 && kept[0] ? kept[0] : typeNode;
-};
-
-const unwrapNullableRefNode = (
-  typeNode: import('typescript').TypeReferenceNode,
-  reader: TsOutputReader,
-  seen: ReadonlySet<TSTypeAliasDeclaration>,
-): { readonly node: TSTypeNode | undefined; readonly outerAliasName?: string } => {
-  const decl = resolveNullableAliasDecl(typeNode, reader, seen);
-  if (!decl) return { node: typeNode };
-  const inner = unwrapNonNullTypeNode(decl.type, reader, new Set([...seen, decl]));
-  return { node: inner.node, outerAliasName: inner.outerAliasName ?? decl.name.text };
-};
-
-const unwrapNonNullTypeNode = (
-  typeNode: TSTypeNode | undefined,
-  reader: TsOutputReader,
-  seen: ReadonlySet<TSTypeAliasDeclaration> = new Set(),
-): { readonly node: TSTypeNode | undefined; readonly outerAliasName?: string } => {
-  if (!typeNode) return { node: undefined };
-  if (reader.ts.isParenthesizedTypeNode(typeNode)) {
-    return unwrapNonNullTypeNode(typeNode.type, reader, seen);
-  }
-  if (reader.ts.isUnionTypeNode(typeNode)) {
-    return { node: unwrapNonNullUnionNode(typeNode, reader) };
-  }
-  return reader.ts.isTypeReferenceNode(typeNode)
-    ? unwrapNullableRefNode(typeNode, reader, seen)
-    : { node: typeNode };
-};
 
 /** @throws {Error} */
 const rejectUnsupportedFlags = (type: TSType, path: string, reader: TsOutputReader): void => {
@@ -205,152 +100,26 @@ const rejectUnsupportedFlags = (type: TSType, path: string, reader: TsOutputRead
   }
 };
 
-const isPureStringBrand = (type: TSType, reader: TsOutputReader): boolean =>
-  type.isIntersection() && type.types.some((t) => (t.flags & reader.ts.TypeFlags.String) !== 0);
-
-const isPureNumberBrand = (type: TSType, reader: TsOutputReader): boolean =>
-  type.isIntersection() && type.types.some((t) => (t.flags & reader.ts.TypeFlags.Number) !== 0);
-
-const isFullBooleanType = (type: TSType, reader: TsOutputReader): boolean => {
-  const { TypeFlags } = reader.ts;
-  if ((type.flags & TypeFlags.Boolean) !== 0) return true;
-  if (type.isIntersection() && type.types.some((t) => (t.flags & TypeFlags.Boolean) !== 0)) {
-    return true;
-  }
-  if (!type.isUnion()) return false;
-  const allBool = type.types.every((m) => (m.flags & TypeFlags.BooleanLike) !== 0);
-  if (!allBool) return false;
-  const spellings = new Set(type.types.map((m) => reader.checker.typeToString(m)));
-  return spellings.has('true') && spellings.has('false');
-};
-
-const collectStringLiterals = (type: TSType): readonly string[] | undefined => {
-  if (type.isStringLiteral()) return [type.value];
-  if (!type.isUnion()) return undefined;
-  const values: string[] = [];
-  for (const member of type.types) {
-    if (!member.isStringLiteral()) return undefined;
-    values.push(member.value);
-  }
-  return values.length > 0 ? values : undefined;
-};
-
-const isAllStringLike = (type: TSType, ts: TsOutputReader['ts']): boolean => {
-  const members = type.isUnion() ? type.types : [type];
-  return members.length > 0 && members.every((m) => (m.flags & ts.TypeFlags.StringLike) !== 0);
-};
-
-const isAllNumberLike = (type: TSType, ts: TsOutputReader['ts']): boolean => {
-  const members = type.isUnion() ? type.types : [type];
-  return members.length > 0 && members.every((m) => (m.flags & ts.TypeFlags.NumberLike) !== 0);
-};
-
-const resolveEnumNameHint = (
+/** @throws {Error} */
+const assertHomogeneousTuple = (
   type: TSType,
-  typeNode: TSTypeNode | undefined,
-  outerAliasName: string | undefined,
-  site: OutputSite,
+  elemType: TSType,
+  path: string,
   reader: TsOutputReader,
-): string => {
-  if (site.isProperty) {
-    const sym = type.getSymbol();
+): void => {
+  const { checker, ts } = reader;
+  for (const item of getReferenceTypeArguments(type, checker, ts)) {
+    rejectUnsupportedFlags(item, path, reader);
     if (
-      sym &&
-      (sym.flags & (reader.ts.SymbolFlags.RegularEnum | reader.ts.SymbolFlags.ConstEnum)) !== 0
+      !checker.isTypeAssignableTo(item, elemType) ||
+      !checker.isTypeAssignableTo(elemType, item)
     ) {
-      return sym.getName();
+      throw new Error(
+        `Heterogeneous tuple type '${checker.typeToString(type)}' at ${path} cannot be represented in GraphQL SDL`,
+      );
     }
-    return site.nameHint;
   }
-  const declared = readDeclaredGraphqlName(type, typeNode, reader);
-  return declared?.name ?? outerAliasName ?? site.nameHint;
 };
-
-const tryConvertBooleanScalar = (
-  type: TSType,
-  site: OutputSite,
-  ctx: TsOutputContext,
-): GraphqlTypeRef | undefined => {
-  const { reader, registry } = ctx;
-  if (isFullBooleanType(type, reader)) return { type: 'Boolean', nullable: false };
-  if ((type.flags & reader.ts.TypeFlags.BooleanLiteral) !== 0 && !type.isUnion()) {
-    const label = reader.checker.typeToString(type);
-    warnGraphqlWidening(
-      registry,
-      `TypeScript boolean literal '${label}' at ${site.path} is widened to GraphQL Boolean in SDL`,
-    );
-    return { type: 'Boolean', nullable: false };
-  }
-  return undefined;
-};
-
-/** @throws {Error} */
-const tryConvertStringOrEnum = (
-  type: TSType,
-  typeNode: TSTypeNode | undefined,
-  outerAliasName: string | undefined,
-  site: OutputSite,
-  ctx: TsOutputContext,
-): GraphqlTypeRef | undefined => {
-  const { reader, registry } = ctx;
-  const literals = collectStringLiterals(type);
-  if (literals) {
-    const built = buildEnumValues(literals);
-    if (built.kind === 'ok') {
-      const enumName = resolveEnumNameHint(type, typeNode, outerAliasName, site, reader);
-      return claimGraphqlEnum(registry, enumName, built.values, built.mapping);
-    }
-    warnGraphqlWidening(
-      registry,
-      `TypeScript string literal type at ${site.path} cannot form a distinct GraphQL enum (${built.reason}); widened to GraphQL String`,
-    );
-    return { type: 'String', nullable: false };
-  }
-  if ((type.flags & reader.ts.TypeFlags.String) !== 0 || isPureStringBrand(type, reader)) {
-    return { type: 'String', nullable: false };
-  }
-  if (isAllStringLike(type, reader.ts)) {
-    const label = reader.checker.typeToString(type);
-    warnGraphqlWidening(
-      registry,
-      `TypeScript string subtype '${label}' at ${site.path} is widened to GraphQL String in SDL`,
-    );
-    return { type: 'String', nullable: false };
-  }
-  return undefined;
-};
-
-const tryConvertNumberScalar = (
-  type: TSType,
-  site: OutputSite,
-  ctx: TsOutputContext,
-): GraphqlTypeRef | undefined => {
-  const { reader, registry } = ctx;
-  if ((type.flags & reader.ts.TypeFlags.Number) !== 0 || isPureNumberBrand(type, reader)) {
-    return { type: 'Float', nullable: false };
-  }
-  if (isAllNumberLike(type, reader.ts)) {
-    const label = reader.checker.typeToString(type);
-    warnGraphqlWidening(
-      registry,
-      `TypeScript numeric literal type '${label}' at ${site.path} is widened to GraphQL Float in SDL`,
-    );
-    return { type: 'Float', nullable: false };
-  }
-  return undefined;
-};
-
-/** @throws {Error} */
-const tryConvertScalarOrEnum = (
-  type: TSType,
-  typeNode: TSTypeNode | undefined,
-  outerAliasName: string | undefined,
-  site: OutputSite,
-  ctx: TsOutputContext,
-): GraphqlTypeRef | undefined =>
-  tryConvertBooleanScalar(type, site, ctx) ??
-  tryConvertStringOrEnum(type, typeNode, outerAliasName, site, ctx) ??
-  tryConvertNumberScalar(type, site, ctx);
 
 /** @throws {Error} */
 const convertTupleType = async (
@@ -366,6 +135,7 @@ const convertTupleType = async (
       `Empty tuple type '${reader.checker.typeToString(type)}' at ${site.path} cannot be represented in GraphQL SDL`,
     );
   }
+  assertHomogeneousTuple(type, elemType, site.path, reader);
   const inner = await convertTsOutputTypeInternal(elemType, undefined, site, ctx, {
     depth: state.depth + 1,
     inlineStack: new Set([...state.inlineStack, type]),
@@ -453,146 +223,102 @@ const assertAllObjectUnionMembers = (
 };
 
 /** @throws {Error} */
+const readUnionMember = (type: TSType, site: OutputSite, reader: TsOutputReader) => {
+  const declared = readUnionMemberDeclaredName(type, reader);
+  const label = declared?.label ?? reader.checker.typeToString(type);
+  const analysis = analyzeObjectUnionMember(type, label, site.path, reader);
+  const descriptor: UnnamedMemberDescriptor = {
+    declaredName: declared?.name,
+    baseName: genericBaseSymbolName(type, reader),
+    fields: analysis.fields,
+    literals: Object.fromEntries(
+      [...analysis.discriminants].map(([key, entries]) => [key, entries.map(({ value }) => value)]),
+    ),
+  };
+  return { type, analysis, descriptor };
+};
+
+/** @throws {Error} */
 const registerUnionMembers = async (
   type: TSUnionType,
-  unionName: string,
+  name: string,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
 ): Promise<readonly UnionMemberRegistration[]> => {
-  const { reader } = ctx;
-  const members = type.types;
-  const memberDeclared = members.map((m) => readUnionMemberDeclaredName(m, reader));
-  const analyzed = members.map((m, idx) =>
-    analyzeObjectUnionMember(
-      m,
-      memberDeclared[idx]?.label ?? reader.checker.typeToString(m),
-      reader.checker,
-      reader.ts,
-    ),
+  const members = type.types.map((member) => readUnionMember(member, site, ctx.reader));
+  assertUnionMembersDistinguishable(
+    name,
+    members.map(({ analysis }) => analysis),
+    ctx.reader,
   );
-  assertUnionMembersDistinguishable(unionName, analyzed, reader.checker, reader.ts);
-  const descriptors: UnnamedMemberDescriptor[] = members.map((m, idx) => ({
-    baseName: genericBaseSymbolName(m, reader),
-    fields: analyzed[idx]?.fields ?? [],
-    literals: analyzed[idx]?.literals ?? {},
-  }));
+  const names = nameUnionMembers(
+    name,
+    members.map(({ descriptor }) => descriptor),
+  );
   const registrations: UnionMemberRegistration[] = [];
-  for (let i = 0; i < members.length; i++) {
-    const memberType = members[i];
-    const analysis = analyzed[i];
-    const descriptor = descriptors[i];
-    if (!memberType || !analysis || !descriptor) continue;
-    const hint =
-      memberDeclared[i]?.name ?? nameUnnamedUnionMember(unionName, descriptor, descriptors);
+  for (const [index, member] of members.entries()) {
+    const hint = names[index];
+    if (hint === undefined) throw new Error(`Missing GraphQL union member name for ${name}`);
     const memberRef = await convertTsOutputTypeInternal(
-      memberType,
+      member.type,
       undefined,
-      { nameHint: hint, path: `${site.path}|${hint}` },
+      {
+        nameHint: hint,
+        path: `${site.path}|${hint}`,
+        ...(site.identity !== undefined && { identity: `${site.identity}|${hint}` }),
+      },
       ctx,
-      { depth: state.depth + 1, inlineStack: new Set([...state.inlineStack, type]) },
+      state,
     );
-    registrations.push({
-      name: memberRef.type,
-      fields: analysis.fields,
-      literals: analysis.literals,
-    });
+    const { fields, literals } = member.descriptor;
+    registrations.push({ name: memberRef.type, fields, literals });
   }
   return registrations;
+};
+
+const resolveOutputIdentity = (
+  type: TSType,
+  typeNode: TSTypeNode | undefined,
+  outerAlias: DeclaredGraphqlName | undefined,
+  site: OutputSite,
+  reader: TsOutputReader,
+) => {
+  const declared = readDeclaredGraphqlName(type, typeNode, reader) ?? outerAlias;
+  return declared
+    ? { ...declared, isDeclared: true }
+    : { name: site.nameHint, identity: site.identity, label: site.path, isDeclared: false };
 };
 
 /** @throws {Error} */
 const convertObjectUnionType = async (
   type: TSUnionType,
   typeNode: TSTypeNode | undefined,
-  outerAliasName: string | undefined,
+  outerAlias: DeclaredGraphqlName | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
 ): Promise<GraphqlTypeRef> => {
-  assertAllObjectUnionMembers(type, site.path, ctx.reader);
-  const declared = readDeclaredGraphqlName(type, typeNode, ctx.reader);
-  const unionName = toGraphqlTypeName(declared?.name ?? outerAliasName ?? site.nameHint);
-  const registrations = await registerUnionMembers(type, unionName, site, ctx, state);
-  return claimGraphqlUnion(
+  const target = resolveOutputIdentity(type, typeNode, outerAlias, site, ctx.reader);
+  const { name, alreadyDefined } = reserveGraphqlUnion(
     ctx.registry,
-    unionName,
-    declared?.identity,
-    declared?.label ?? site.path,
-    registrations,
+    target.name,
+    target.identity,
+    target.label,
   );
-};
-
-const readDeclaredPropertyTypeNode = (
-  prop: TSSymbol,
-  ts: TsOutputReader['ts'],
-): TSTypeNode | undefined => {
-  const decl = prop.valueDeclaration ?? prop.declarations?.[0];
-  if (!decl) return undefined;
-  return ts.isPropertySignature(decl) || ts.isPropertyDeclaration(decl) ? decl.type : undefined;
-};
-
-const matchingPropertyTypeNode = (
-  prop: TSSymbol,
-  propType: TSType,
-  reader: TsOutputReader,
-): TSTypeNode | undefined => {
-  const node = readDeclaredPropertyTypeNode(prop, reader.ts);
-  if (!node) return undefined;
-  return reader.checker.getTypeFromTypeNode(node) === propType ? node : undefined;
-};
-
-/** @throws {Error} */
-const validatePlainObjectShape = (type: TSType, path: string, reader: TsOutputReader): void => {
-  if (type.getCallSignatures().length > 0 || type.getConstructSignatures().length > 0) {
-    throw new Error(`Function or constructor type at ${path} cannot be represented in GraphQL SDL`);
+  if (!alreadyDefined) {
+    assertAllObjectUnionMembers(type, site.path, ctx.reader);
+    const inlineStack = target.isDeclared
+      ? new Set<TSType>()
+      : new Set([...state.inlineStack, type]);
+    const memberSite = { ...site, identity: target.identity };
+    const registrations = await registerUnionMembers(type, name, memberSite, ctx, {
+      depth: state.depth + 1,
+      inlineStack,
+    });
+    finalizeGraphqlUnion(ctx.registry, name, registrations);
   }
-  if (reader.checker.getAwaitedType(type) !== type) {
-    throw new Error(
-      `Nested Promise type at ${path} cannot be represented as a GraphQL object field`,
-    );
-  }
-  if (reader.checker.getIndexInfosOfType(type).length > 0) {
-    throw new Error(
-      `Dictionary / index-signature type '${reader.checker.typeToString(type)}' at ${path} cannot be represented as a GraphQL object type`,
-    );
-  }
-};
-
-/** @throws {Error} */
-const collectValidObjectProperties = (
-  type: TSType,
-  objectLabel: string,
-  path: string,
-  reader: TsOutputReader,
-): readonly TSSymbol[] => {
-  const props = reader.checker
-    .getPropertiesOfType(type)
-    .filter((prop) => !isInternalPropertyName(prop.getName()));
-
-  for (const prop of props) {
-    const name = prop.getName();
-    const propType = reader.checker.getTypeOfSymbol(prop);
-    const nonNullProp = reader.checker.getNonNullableType(propType);
-    if (
-      (prop.flags & reader.ts.SymbolFlags.Method) !== 0 ||
-      nonNullProp.getCallSignatures().length > 0
-    ) {
-      throw new Error(
-        `Object type '${objectLabel}' at ${path} has method or function property '${name}', which cannot be represented in GraphQL SDL`,
-      );
-    }
-    if (!isValidGraphqlFieldName(name)) {
-      throw new Error(`Invalid GraphQL field name: ${objectLabel}.${name}`);
-    }
-  }
-
-  if (props.length === 0) {
-    throw new Error(
-      `Empty object type '${objectLabel}' at ${path} has no GraphQL fields and cannot be represented in SDL`,
-    );
-  }
-  return props;
+  return { type: name, nullable: false };
 };
 
 /** @throws {Error} */
@@ -615,7 +341,6 @@ const populateObjectFields = async (
       {
         nameHint: `${claimed.name}${toPascalCase(propName)}`,
         path: `${site.path}.${propName}`,
-        isProperty: true,
       },
       ctx,
       nextState,
@@ -626,27 +351,11 @@ const populateObjectFields = async (
   }
 };
 
-const resolveObjectIdentity = (
-  type: TSType,
-  typeNode: TSTypeNode | undefined,
-  outerAliasName: string | undefined,
-  site: OutputSite,
-  reader: TsOutputReader,
-) => {
-  const declared = readDeclaredGraphqlName(type, typeNode, reader);
-  return {
-    isDeclared: declared !== undefined,
-    rawName: declared?.name ?? outerAliasName ?? site.nameHint,
-    identity: declared?.identity,
-    label: declared?.label ?? site.path,
-  };
-};
-
 /** @throws {Error} */
 const convertObjectType = async (
   type: TSType,
   typeNode: TSTypeNode | undefined,
-  outerAliasName: string | undefined,
+  outerAlias: DeclaredGraphqlName | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
@@ -654,14 +363,14 @@ const convertObjectType = async (
   const { reader, registry } = ctx;
   validatePlainObjectShape(type, site.path, reader);
 
-  const target = resolveObjectIdentity(type, typeNode, outerAliasName, site, reader);
+  const target = resolveOutputIdentity(type, typeNode, outerAlias, site, reader);
   const props = collectValidObjectProperties(
     type,
-    toGraphqlTypeName(target.rawName),
+    toGraphqlTypeName(target.name),
     site.path,
     reader,
   );
-  const claimed = claimGraphqlObject(registry, target.rawName, target.identity, target.label);
+  const claimed = claimGraphqlObject(registry, target.name, target.identity, target.label);
 
   if (!claimed.alreadyDefined) {
     const inlineStack = target.isDeclared
@@ -677,7 +386,7 @@ const convertObjectType = async (
 const convertLeafOutputType = async (
   type: TSType,
   typeNode: TSTypeNode | undefined,
-  outerAliasName: string | undefined,
+  outerAlias: DeclaredGraphqlName | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
 ): Promise<GraphqlTypeRef | undefined> => {
@@ -686,14 +395,14 @@ const convertLeafOutputType = async (
   const customScalar = await ctx.resolveCustomScalar(type, typeNode, site.path);
   if (customScalar) return customScalar;
   if (isGraphqlIdMarker(type, ctx.reader)) return { type: 'ID', nullable: false };
-  return tryConvertScalarOrEnum(type, typeNode, outerAliasName, site, ctx);
+  return tryConvertScalarOrEnum(type, typeNode, outerAlias, site, ctx);
 };
 
 /** @throws {Error} */
 const convertCompositeOutputType = (
   type: TSType,
   typeNode: TSTypeNode | undefined,
-  outerAliasName: string | undefined,
+  outerAlias: DeclaredGraphqlName | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
@@ -702,10 +411,10 @@ const convertCompositeOutputType = (
   if (reader.checker.isTupleType(type)) return convertTupleType(type, site, ctx, state);
   if (reader.checker.isArrayType(type)) return convertArrayType(type, typeNode, site, ctx, state);
   if (type.isUnion()) {
-    return convertObjectUnionType(type, typeNode, outerAliasName, site, ctx, state);
+    return convertObjectUnionType(type, typeNode, outerAlias, site, ctx, state);
   }
   if (isObjectCandidate(type, reader)) {
-    return convertObjectType(type, typeNode, outerAliasName, site, ctx, state);
+    return convertObjectType(type, typeNode, outerAlias, site, ctx, state);
   }
   throw new Error(
     `Unsupported GraphQL output type '${reader.checker.typeToString(type)}' at ${site.path}`,
@@ -716,20 +425,21 @@ const convertCompositeOutputType = (
 const convertNonNullOutputType = async (
   type: TSType,
   typeNode: TSTypeNode | undefined,
-  outerAliasName: string | undefined,
+  outerAlias: DeclaredGraphqlName | undefined,
   site: OutputSite,
   ctx: TsOutputContext,
   state: TraversalState,
 ): Promise<GraphqlTypeRef> => {
   rejectUnsupportedFlags(type, site.path, ctx.reader);
-  const leaf = await convertLeafOutputType(type, typeNode, outerAliasName, site, ctx);
+  const leaf = await convertLeafOutputType(type, typeNode, outerAlias, site, ctx);
   if (leaf) return leaf;
-  return convertCompositeOutputType(type, typeNode, outerAliasName, site, ctx, state);
+  return convertCompositeOutputType(type, typeNode, outerAlias, site, ctx, state);
 };
 
 /** @throws {Error} */
 const assertValidTraversal = (
   type: TSType,
+  nonNull: TSType,
   site: OutputSite,
   reader: TsOutputReader,
   state: TraversalState,
@@ -739,7 +449,7 @@ const assertValidTraversal = (
       `GraphQL output type '${reader.checker.typeToString(type)}' at ${site.path} expands without bound`,
     );
   }
-  if (state.inlineStack.has(type)) {
+  if (state.inlineStack.has(type) || state.inlineStack.has(nonNull)) {
     throw new Error(
       `GraphQL output type '${reader.checker.typeToString(type)}' at ${site.path} recursively references itself without a declared object name`,
     );
@@ -758,20 +468,19 @@ const convertTsOutputTypeInternal = async (
   ctx: TsOutputContext,
   state: TraversalState,
 ): Promise<GraphqlTypeRef> => {
-  assertValidTraversal(type, site, ctx.reader, state);
-
   const nullable =
     type.isUnion() && type.types.some((member) => isNullishFlag(member.flags, ctx.reader.ts));
   const nonNull = nullable ? ctx.reader.checker.getNonNullableType(type) : type;
+  assertValidTraversal(type, nonNull, site, ctx.reader, state);
   if ((nonNull.flags & ctx.reader.ts.TypeFlags.Never) !== 0) {
     throw new Error(`Bare null or undefined GraphQL output type is not supported at ${site.path}`);
   }
 
-  const unwrappedNode = unwrapNonNullTypeNode(typeNode, ctx.reader);
+  const unwrappedNode = readOutputTypeNode(typeNode, nullable ? type : undefined, ctx.reader);
   const inner = await convertNonNullOutputType(
     nonNull,
     unwrappedNode.node,
-    unwrappedNode.outerAliasName,
+    unwrappedNode.outerAlias,
     site,
     ctx,
     state,
