@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { GenerateCommand } from '../commands';
 import { GeneratorService } from '../generator';
-import type { ControllerClass, HttpMetadata } from '../generator/generator.types';
+import type { HttpMetadata } from '../generator/generator.types';
 
 const createTestCliConfig = (cwd: string): typeof CliConfig => {
   @Config
@@ -79,15 +79,15 @@ describe('GenerateCommand', () => {
       controllers: [
         {
           basePath: '/test',
+          controller: TestController,
           name: 'TestController',
           routes: [{ method: 'GET', path: '/', fullPath: '/test', methodName: 'index' }],
         },
       ],
     };
-    const controllers: readonly ControllerClass[] = [TestController];
 
     const output = await service.generateFromApp(
-      { getMetadata: () => metadata, getControllers: () => controllers },
+      { getMetadata: () => metadata },
       { distDir: '/dist' },
     );
 

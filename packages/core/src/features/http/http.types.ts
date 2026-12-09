@@ -4,8 +4,15 @@ import type { ControllerClass, ControllerRouteInfo } from './routing';
 
 export type { ControllerClass } from './routing';
 
+export type HttpControllerMetadata = ControllerRouteInfo & {
+  readonly controller: ControllerClass;
+  // Outermost first. Lets tools tell which module a route belongs to, which the class alone
+  // cannot when the same class or class name is mounted by several modules.
+  readonly modules: readonly HttpMountableFeatureModule[];
+};
+
 export type HttpMetadata = {
-  readonly controllers: readonly ControllerRouteInfo[];
+  readonly controllers: readonly HttpControllerMetadata[];
 };
 
 export type HttpStaticCapabilities = {

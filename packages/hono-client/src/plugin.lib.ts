@@ -2,9 +2,13 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
 import type { ZeltPlugin } from '@zeltjs/cli';
-import type { HttpMountableFeatureModule, HttpStaticCapabilities } from '@zeltjs/core';
+import type {
+  HttpMetadata,
+  HttpMountableFeatureModule,
+  HttpStaticCapabilities,
+} from '@zeltjs/core';
 import { ZeltPluginConfigurationError } from '@zeltjs/core';
-import type { GenerateOptions, HttpAppLike } from './generator';
+import type { GenerateOptions } from './generator';
 import { GeneratorService } from './generator';
 import { selectModuleControllers } from './module-selection.lib';
 
@@ -51,18 +55,21 @@ const buildGenerateOptions = (
 };
 
 /** @throws {ZeltPluginConfigurationError} */
-const selectTarget = (app: HttpAppLike, module: HonoClientPluginOptions['module']): HttpAppLike => {
-  if (!module) return app;
-  const result = selectModuleControllers(app, module.blueprint().getControllers());
+const selectTarget = (
+  metadata: HttpMetadata,
+  module: HonoClientPluginOptions['module'],
+): HttpMetadata => {
+  if (!module) return metadata;
+  const result = selectModuleControllers(metadata, module);
   if (result.ok) return result.value;
   throw new ZeltPluginConfigurationError({
     pluginName: 'hono-client',
     reason: 'invalid_app',
-    details: `module controller ${result.error.controller} is not mounted in app.http`,
+    details: 'module has no controllers mounted in app.http',
   });
 };
 
-/** @throws {ZeltPluginConfigurationError | ZeltDecoratorUsageError | ZeltHonoClientGenerationError} */
+/** @throws {ZeltPluginConfigurationError | ZeltHonoClientGenerationError} */
 export const honoClientPlugin = (
   options: HonoClientPluginOptions = {},
 ): ZeltPlugin<HttpStaticApp> => ({
@@ -75,14 +82,9 @@ export const honoClientPlugin = (
     const resolvedDistDir = resolve(ctx.cwd, distDir);
     const generator = new GeneratorService();
 
+    const metadata = selectTarget(app.http.getMetadata(), options.module);
     const content = await generator.generateFromApp(
-      selectTarget(
-        {
-          getMetadata: () => app.http.getMetadata(),
-          getControllers: () => app.http.getControllers(),
-        },
-        options.module,
-      ),
+      { getMetadata: () => metadata },
       buildGenerateOptions(options, { ...ctx, distDir: resolvedDistDir }),
     );
 

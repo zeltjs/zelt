@@ -33,7 +33,9 @@ type EmitContext = {
 export const emitAppType = (ctx: EmitContext): string => {
   const controllersWithSource = ctx.controllers;
 
-  const imports = controllersWithSource.map((c) => renderImport(ctx.distDir, c)).join('\n');
+  // A controller mounted at several paths has several entries but needs one import.
+  const imported = new Map(controllersWithSource.map((c) => [c.controller, c]));
+  const imports = [...imported.values()].map((c) => renderImport(ctx.distDir, c)).join('\n');
   const routes = controllersWithSource.flatMap((c) => c.routes.map((r) => renderRouteLine(c, r)));
 
   return [

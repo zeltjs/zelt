@@ -16,9 +16,23 @@ export class PluginUserController {
   }
 }
 
+// Shares PluginUserController's name but is a different class with different routes.
+const legacyUserController = () => {
+  @Controller('/users')
+  class PluginUserController {
+    @Get('/legacy')
+    legacy() {
+      return [];
+    }
+  }
+  return PluginUserController;
+};
+
 const commands = http({ path: '/commands', controllers: [PluginUserController] });
 const unexported = http({ path: '/internal', controllers: [hiddenController()] });
-const app = createApp([http({ path: '/api', children: [commands, unexported] })]);
+const legacy = http({ path: '/legacy', controllers: [legacyUserController()] });
+const twin = http({ path: '/twin', controllers: [PluginUserController] });
+const app = createApp([http({ path: '/api', children: [commands, unexported, legacy, twin] })]);
 
 describe('honoClientPlugin', () => {
   let cwd: string;
@@ -53,6 +67,32 @@ describe('honoClientPlugin', () => {
     expect(output).not.toContain('HiddenController');
   });
 
+  it('excludes controllers of other modules that share a class or a class name', async () => {
+    const output = await runPreBuild({ module: commands });
+
+    expect(output).not.toContain('/api/legacy');
+    expect(output).not.toContain('.prototype.legacy');
+    expect(output).not.toContain('/api/twin');
+    expect(output.match(/import type \{ PluginUserController \}/g)).toHaveLength(1);
+  });
+
+  it('generates every mount of a module mounted more than once', async () => {
+    const remounted = createApp([
+      http({ children: [commands, http({ path: '/v2', children: [commands] })] }),
+    ]);
+    await honoClientPlugin({ module: commands }).preBuild?.({
+      cwd,
+      build: {},
+      loadStaticApp: async () => remounted,
+      registerGeneratedFile: () => undefined,
+    });
+    const output = await readFile(join(cwd, 'generated', 'app-type.ts'), 'utf-8');
+
+    expect(output).toContain("Route<'GET', '/commands/users'");
+    expect(output).toContain("Route<'GET', '/v2/commands/users'");
+    expect(output.match(/import type \{ PluginUserController \}/g)).toHaveLength(1);
+  });
+
   it('rejects a module that is not mounted in the app', async () => {
     const detached = http({ path: '/detached', controllers: [PluginUserController] });
     const other = createApp([http({ controllers: [] })]);
@@ -64,6 +104,6 @@ describe('honoClientPlugin', () => {
         loadStaticApp: async () => other,
         registerGeneratedFile: () => undefined,
       }),
-    ).rejects.toThrow('not mounted');
+    ).rejects.toThrow('module has no controllers mounted');
   });
 });

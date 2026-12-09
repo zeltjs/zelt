@@ -13,7 +13,11 @@ import type {
   HttpMountableFeatureModule,
   HttpStaticCapabilities,
 } from './http.types';
-import { collectOwnControllerMetadata, prefixHttpMetadata } from './http-children.lib';
+import {
+  collectOwnControllerMetadata,
+  mountControllerMetadata,
+  prefixHttpMetadata,
+} from './http-children.lib';
 import type { MiddlewareInput } from './middleware/middleware.types';
 import { collectRoutes } from './routing';
 
@@ -95,9 +99,15 @@ export class HttpFeature<TName extends string = string>
     const ownControllers = collectOwnControllerMetadata(this.controllers, this.path);
     const childControllers = this.children.flatMap((child) => {
       const metadata = child.blueprint().getMetadata();
-      return prefixHttpMetadata(metadata, this.path).controllers;
+      return prefixHttpMetadata(metadata, this.path).controllers.map((info) =>
+        mountControllerMetadata(info, child),
+      );
     });
-    return { controllers: [...ownControllers, ...childControllers] };
+    return {
+      controllers: [...ownControllers, ...childControllers].map((info) =>
+        mountControllerMetadata(info, this),
+      ),
+    };
   }
 
   private collectControllers(): readonly ControllerClass[] {

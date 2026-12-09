@@ -56,7 +56,7 @@ export default defineConfig({
 
 ### 特定の module だけを生成する {#generating-a-single-module}
 
-`graphql()` が mount する endpoint のように、ソースから import できない controller があると生成が止まります。client から呼ぶ controller を別の `http()` module にまとめ、`module` に渡してください。route の path には、mount 先の module の prefix がそのまま付きます。
+`graphql()` が mount する endpoint のように、ソースから import できない controller があると生成が止まります。client から呼ぶ controller を別の `http()` module にまとめ、`module` に渡してください。route の path には、mount 先の module の prefix がそのまま付きます。controller は、どの module を通って mount されたかで選びます。同じ controller クラスや同じクラス名を使う別の module のルートは含まれません。同じ module を複数の場所に mount した場合は、それぞれの mount のルートを生成します。
 
 ```typescript
 import { defineConfig } from '@zeltjs/cli';

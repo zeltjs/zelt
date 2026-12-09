@@ -56,7 +56,7 @@ export default defineConfig({
 
 ### Generating a single module
 
-Controllers that cannot be imported from source, such as the endpoint that `graphql()` mounts, stop generation. Put the controllers the client calls in their own `http()` module and pass it as `module`. Route paths keep the prefixes of the modules they are mounted under.
+Controllers that cannot be imported from source, such as the endpoint that `graphql()` mounts, stop generation. Put the controllers the client calls in their own `http()` module and pass it as `module`. Route paths keep the prefixes of the modules they are mounted under. Controllers are matched by the module they are mounted through, so other modules that reuse the same controller class or class name are left out, and a module mounted in several places generates routes for each mount.
 
 ```typescript
 import { defineConfig } from '@zeltjs/cli';

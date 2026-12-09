@@ -4,7 +4,7 @@ import { Controller } from '@zeltjs/core';
 import { describe, expect, it } from 'vitest';
 
 import { GeneratorService } from './generator.service';
-import type { ControllerClass, HttpMetadata } from './generator.types';
+import type { HttpMetadata } from './generator.types';
 import DefaultController, {
   hiddenController,
   PublicController,
@@ -32,13 +32,13 @@ describe('GeneratorService', () => {
         getMetadata: () => ({
           controllers: [
             {
+              controller: cls,
               name: cls.name,
               basePath: '/',
               routes: [{ method: 'GET', path: '/', fullPath: '/', methodName: 'show' }],
             },
           ],
         }),
-        getControllers: () => [cls],
       },
       { distDir: '/app/generated' },
     );
@@ -51,31 +51,20 @@ describe('GeneratorService', () => {
     await expect(
       new GeneratorService().generateFromApp(
         {
-          getMetadata: () => ({ controllers: [{ name: cls.name, basePath: '/', routes: [] }] }),
-          getControllers: () => [cls],
+          getMetadata: () => ({
+            controllers: [{ controller: cls, name: cls.name, basePath: '/', routes: [] }],
+          }),
         },
         { distDir: '/app/generated' },
       ),
     ).rejects.toThrow('EXPORT_NOT_FOUND');
   });
 
-  it('reports a controller missing from the application', async () => {
-    await expect(
-      new GeneratorService().generateFromApp(
-        {
-          getMetadata: () => ({
-            controllers: [{ name: 'MissingController', basePath: '/', routes: [] }],
-          }),
-          getControllers: () => [],
-        },
-        { distDir: '/app/generated' },
-      ),
-    ).rejects.toThrow('MissingController is missing @Controller decorator');
-  });
   const metadata: HttpMetadata = {
     controllers: [
       {
         basePath: '/users',
+        controller: UserController,
         name: 'UserController',
         routes: [
           { method: 'GET', path: '/:id', fullPath: '/users/:id', methodName: 'show' },
@@ -85,11 +74,9 @@ describe('GeneratorService', () => {
     ],
   };
 
-  const controllers: readonly ControllerClass[] = [UserController];
-
   it('generates AppType from app', async () => {
     const service = new GeneratorService();
-    const app = { getMetadata: () => metadata, getControllers: () => controllers };
+    const app = { getMetadata: () => metadata };
 
     const output = await service.generateFromApp(app, { distDir: '/app/generated' });
 
@@ -102,7 +89,7 @@ describe('GeneratorService', () => {
     'generates portable AppType from app',
     async () => {
       const service = new GeneratorService();
-      const app = { getMetadata: () => metadata, getControllers: () => controllers };
+      const app = { getMetadata: () => metadata };
 
       const output = await service.generateFromApp(app, {
         distDir: resolve(__dirname, '../../generated'),

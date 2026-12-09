@@ -1699,6 +1699,27 @@ describe('nested children', () => {
     expect(meta.controllers[0]?.basePath).toBe('/api/items');
     expect(meta.controllers[0]?.routes[0]?.fullPath).toBe('/api/items/:id');
   });
+
+  it('getMetadata() records the controller class and the modules each controller is mounted through', () => {
+    @Controller('/items')
+    class MountedController {
+      @Get('/')
+      list() {
+        return [];
+      }
+    }
+
+    const inner = http({ path: '/inner', controllers: [MountedController] });
+    const twin = http({ path: '/twin', controllers: [MountedController] });
+    const root = http({ controllers: [], children: [inner, twin] });
+    const app = createApp([root]);
+
+    const meta = app.http.getMetadata();
+    expect(meta.controllers.map((info) => [info.controller, info.modules, info.basePath])).toEqual([
+      [MountedController, [root, inner], '/inner/items'],
+      [MountedController, [root, twin], '/twin/items'],
+    ]);
+  });
 });
 
 describe('warmup option', () => {

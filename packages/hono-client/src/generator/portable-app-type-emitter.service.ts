@@ -7,14 +7,13 @@ import type { ResolveError } from './app-type-resolver.service';
 import { AppTypeResolverService } from './app-type-resolver.service';
 import { describeControllerSourceError, resolveControllerSources } from './controller-sources.lib';
 import { emitAppType } from './emit.lib';
-import type { ControllerClass, HttpMetadata } from './generator.types';
+import type { HttpMetadata } from './generator.types';
 
 type TypeScriptModule = typeof import('typescript');
 type TSProgram = import('typescript').Program;
 
 export type PortableEmitContext = Pick<SourceContext, 'loadModule'> & {
   readonly metadata: HttpMetadata;
-  readonly controllers: readonly ControllerClass[];
   readonly distDir: string;
   readonly tsconfig: string;
   readonly projectRoot: string;
