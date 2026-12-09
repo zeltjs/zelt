@@ -1,5 +1,7 @@
 import type { GqlOutput, GqlScalar } from './gql-scalar.lib';
 import type { ID } from './graphql-id.types';
+import { GRAPHQL_SCALAR_MARKER } from './graphql-id.types';
+import { readTypeScriptLiteral } from './graphql-ts-literal.lib';
 
 type TS = typeof import('typescript');
 type Type = import('typescript').Type;
@@ -7,19 +9,17 @@ type Checker = import('typescript').TypeChecker;
 
 type MarkerReader = { readonly checker: Checker; readonly ts: TS };
 
-// The marker is written by the types `GqlOutput` and `ID` and read here by property name. The
-// names are checked against those types, so renaming one side without the other fails to compile.
 type ScalarMarked = GqlOutput<GqlScalar<'Name', object>>;
-type MarkerKey = keyof ScalarMarked & Exclude<keyof ID, keyof string>;
+type MarkerKey = typeof GRAPHQL_SCALAR_MARKER;
 type ScalarMark = NonNullable<ScalarMarked[MarkerKey]>;
 
-const MARKER_PROPERTY = '__zeltGraphqlScalar' satisfies MarkerKey;
 const NAME_PROPERTY = 'name' satisfies keyof ScalarMark;
 const VALUE_PROPERTY = 'value' satisfies keyof ScalarMark;
 const ID_MARK = 'ID' satisfies NonNullable<ID[MarkerKey]>;
 
 /** The marker is a fact about the type, never a field of the schema. */
-export const isGraphqlScalarMarkerProperty = (name: string): boolean => name === MARKER_PROPERTY;
+export const isGraphqlScalarMarkerProperty = (name: string): boolean =>
+  name === GRAPHQL_SCALAR_MARKER;
 
 const propertyType = (type: Type, name: string, checker: Checker): Type | undefined => {
   const property = checker.getPropertyOfType(type, name);
@@ -48,18 +48,16 @@ const isPrimitive = (type: Type, { ts }: MarkerReader): boolean => {
   return parts.some((part) => Boolean(part.flags & primitive));
 };
 
-// A value type takes a property it declares, and one whose name its index signatures accept: a
-// string index takes every name, as `Record<string, string>` takes `id`, and a number index takes a
-// numeric name such as `1`. The type of the property is already checked: the object is
-// assignable to the value type. A pattern key such as `x-${string}` takes no name here, because
-// the checker of the oldest supported TypeScript has no public way to compare a name with it.
-const takes = (value: Type, name: string, { checker, ts }: MarkerReader): boolean => {
-  if (checker.getPropertiesOfType(value).some((property) => property.name === name)) return true;
-  const numeric = String(Number(name)) === name;
-  return checker.getIndexInfosOfType(value).some((info) => {
-    const { flags } = info.keyType;
+const takes = (value: Type, name: string, reader: MarkerReader): boolean => {
+  const { checker, ts } = reader;
+  if (checker.getPropertyOfType(value, name)) return true;
+  return checker.getIndexInfosOfType(value).some(({ keyType }) => {
+    const { TypeFlags } = ts;
+    if (keyType.flags & TypeFlags.String) return true;
+    if (keyType.flags & TypeFlags.Number) return String(Number(name)) === name;
     return (
-      Boolean(flags & ts.TypeFlags.String) || (numeric && Boolean(flags & ts.TypeFlags.Number))
+      Boolean(keyType.flags & (TypeFlags.TemplateLiteral | TypeFlags.StringMapping)) &&
+      checker.isTypeAssignableTo(readTypeScriptLiteral(name, reader), keyType)
     );
   });
 };
@@ -80,7 +78,7 @@ const addedProperties = (type: Type, value: Type, reader: MarkerReader): readonl
         .map((property) => property.name)
         .filter(
           (name) =>
-            name !== MARKER_PROPERTY &&
+            name !== GRAPHQL_SCALAR_MARKER &&
             !values.some((valueMember) => takes(valueMember, name, reader)),
         );
     });
@@ -179,7 +177,7 @@ export const readGraphqlScalarMarker = (
   reader: MarkerReader,
 ): GraphqlScalarMarker | undefined => {
   const { checker, ts } = reader;
-  const marker = propertyType(type, MARKER_PROPERTY, checker);
+  const marker = propertyType(type, GRAPHQL_SCALAR_MARKER, checker);
   if (!marker) return undefined;
   const marked = checker.getNonNullableType(marker);
   if (marked.isStringLiteral()) return marked.value === ID_MARK ? readId(type, reader) : undefined;

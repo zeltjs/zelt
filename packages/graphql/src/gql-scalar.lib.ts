@@ -1,3 +1,4 @@
+import { GRAPHQL_SCALAR_MARKER } from './graphql-id.types';
 import { toGraphqlTypeName } from './graphql-name.lib';
 
 export type GqlScalarCodec<TOutput> = {
@@ -31,7 +32,7 @@ type GqlScalarMark<TName extends string, TOutput> = {
 // every other member of the value type.
 type Marked<TOutput, TMark> = TOutput extends null | undefined
   ? TOutput
-  : TOutput & { __zeltGraphqlScalar?: TMark };
+  : TOutput & { [GRAPHQL_SCALAR_MARKER]?: TMark };
 
 /**
  * The value type of a scalar, marked with the scalar's name and value type. Schema generation
@@ -60,9 +61,11 @@ type ReservedScalarName = keyof typeof reservedScalarNames;
 
 type ScalarName<TName extends string> = string extends TName
   ? never
-  : TName extends '' | `__${string}` | ReservedScalarName | Lowercase<ReservedScalarName>
+  : TName extends '' | `__${string}` | ReservedScalarName
     ? never
-    : TName;
+    : Capitalize<TName> extends ReservedScalarName
+      ? never
+      : TName;
 
 export const gqlScalar = <const TName extends string, TOutput>(
   name: ScalarName<TName>,

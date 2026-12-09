@@ -1,154 +1,19 @@
 import { runInNewContext } from 'node:vm';
-import { buildSchema, defaultFieldResolver, graphql } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import type {
-  GraphqlModelBinding,
   GraphqlModelFields,
   GraphqlModelProperty,
   GraphqlModels,
 } from './graphql-model.types';
-import { createGraphqlModelExecution } from './graphql-model-runtime.lib';
-
-const binding = (method: string): GraphqlModelBinding => ({ resolver: 'Users', method });
-const inputId = (value: unknown): string => {
-  if (typeof value !== 'object' || value === null) throw new Error('Expected parent');
-  const id: unknown = Reflect.get(value, 'id');
-  if (typeof id !== 'string') throw new Error('Expected parent id');
-  return id;
-};
-const byJson = (left: unknown, right: unknown): number =>
-  JSON.stringify(left).localeCompare(JSON.stringify(right));
-const bindingsOf = (fields: GraphqlModelFields) =>
-  Object.fromEntries(
-    Object.entries(fields).map(([type, owned]) => [
-      type,
-      Object.fromEntries(Object.keys(owned).map((name) => [name, binding(name)])),
-    ]),
-  );
-const models = {
-  User: {
-    kind: 'provided',
-    mode: 'batch',
-    provider: binding('provide'),
-    properties: [
-      { name: 'id', optional: false, value: { kind: 'scalar', name: 'ID' } },
-      { name: 'name', optional: false, value: { kind: 'scalar', name: 'string' } },
-      { name: '$friend', optional: false, value: { kind: 'scalar', name: 'string' } },
-    ],
-  },
-} satisfies GraphqlModels;
-const modelFields: GraphqlModelFields = {
-  Query: {
-    user: { kind: 'query', target: 'User', shape: { kind: 'one', nullable: true } },
-    users: {
-      kind: 'query',
-      target: 'User',
-      shape: { kind: 'many', nullable: false, itemNullable: true },
-    },
-  },
-  User: {
-    label: {
-      kind: 'computed',
-      mode: 'single',
-      dependencies: ['name'],
-      value: { kind: 'scalar', name: 'string' },
-    },
-    friend: {
-      kind: 'relation',
-      mode: 'single',
-      dependencies: ['$friend'],
-      target: 'User',
-      shape: { kind: 'one', nullable: true },
-    },
-    peers: {
-      kind: 'relation',
-      mode: 'batch',
-      dependencies: ['id'],
-      target: 'User',
-      shape: { kind: 'many', nullable: false, itemNullable: false },
-    },
-  },
-};
-const schema = buildSchema(`
-  type Query { users: [User]!, user: User }
-  type User { id: ID!, name: String!, label: String!, shout: String!, maybeLabel: String, friend: User, peers: [User!]! }
-`);
-type Invocation = { readonly method: string; readonly positional: readonly unknown[] };
-const fixture = (
-  overrides: Readonly<Record<string, (positional: readonly unknown[]) => unknown>> = {},
-  definitions: GraphqlModels = models,
-  fieldDefinitions: GraphqlModelFields = modelFields,
-) => {
-  const calls: Invocation[] = [];
-  const methods: Readonly<Record<string, (positional: readonly unknown[]) => unknown>> = {
-    users: () => [{ id: 'a', ignored: true }, { id: 'b' }, { id: 'a' }],
-    provide: (positional) => {
-      const refs = positional[0];
-      if (!Array.isArray(refs)) throw new Error('Expected provider refs');
-      return new Map(
-        refs.map((ref: unknown) => {
-          const id: unknown =
-            typeof ref === 'object' && ref !== null ? Reflect.get(ref, 'id') : undefined;
-          return [id, { id, name: `User ${String(id)}`, $friend: id === 'a' ? 'b' : 'a' }];
-        }),
-      );
-    },
-    label: (positional) => JSON.stringify(positional[0]),
-    friend: (positional) => {
-      const parent = positional[0];
-      return {
-        id:
-          typeof parent === 'object' && parent !== null
-            ? Reflect.get(parent, '$friend')
-            : undefined,
-      };
-    },
-    peers: (positional) => {
-      const refs = positional[0];
-      if (!Array.isArray(refs)) throw new Error('Expected relation refs');
-      return new Map(
-        refs.map((ref: unknown) => {
-          const id: unknown =
-            typeof ref === 'object' && ref !== null ? Reflect.get(ref, 'id') : undefined;
-          return [id, [{ id: 'a' }, { id: 'a' }]];
-        }),
-      );
-    },
-    ...overrides,
-  };
-  const execute = async (source: string) => {
-    const operation = createGraphqlModelExecution({
-      models: definitions,
-      modelFields: fieldDefinitions,
-      bindings: bindingsOf(fieldDefinitions),
-      invoke: async (selected, positional) => {
-        calls.push({ method: selected.method, positional });
-        const method = methods[selected.method];
-        if (!method) throw new Error('Missing fixture method');
-        const value: unknown = method(positional);
-        return { value };
-      },
-    });
-    return graphql({
-      schema,
-      source,
-      fieldResolver: (
-        parent: unknown,
-        args: Readonly<Record<string, unknown>>,
-        context: unknown,
-        info,
-      ) => {
-        const type = info.parentType.name;
-        if (type === 'Query')
-          return operation.resolveQuery(type, info.fieldName, binding(info.fieldName), args);
-        if (info.fieldName === 'id' || !definitions[type])
-          return defaultFieldResolver(parent, args, context, info);
-        return operation.resolveField(type, info.fieldName, parent, args);
-      },
-    });
-  };
-  return { calls, execute };
-};
+import {
+  binding,
+  byJson,
+  execution,
+  fixture,
+  inputId,
+  modelFields,
+  models,
+} from './model-execution-test.lib';
 
 describe('model execution contracts', () => {
   it.each([0, 1, -1, 0.5, Number.MAX_SAFE_INTEGER, Number.NaN, Number.POSITIVE_INFINITY])(
@@ -158,7 +23,10 @@ describe('model execution contracts', () => {
       const result = await execute('{ users { name } }');
       expect(result.data?.['users']).toEqual([null]);
       expect(result.errors?.map(({ message, path }) => ({ message, path }))).toEqual([
-        { message: 'GraphQL model reference must have a string id', path: ['users', 0] },
+        {
+          message: 'GraphQL model reference must have a string id',
+          path: ['users', 0],
+        },
       ]);
       expect(calls.map(({ method }) => method)).toEqual(['users']);
     },
@@ -168,17 +36,16 @@ describe('model execution contracts', () => {
     const definitions: GraphqlModels = {
       User: {
         kind: 'identity',
-        properties: [{ name: 'id', optional: false, value: { kind: 'scalar', name: 'ID' } }],
+        properties: [
+          {
+            name: 'id',
+            optional: false,
+            value: { kind: 'scalar', name: 'ID' },
+          },
+        ],
       },
     };
     const fieldDefinitions: GraphqlModelFields = {
-      Query: {
-        users: {
-          kind: 'query',
-          target: 'User',
-          shape: { kind: 'many', nullable: false, itemNullable: true },
-        },
-      },
       User: {
         label: {
           kind: 'computed',
@@ -191,7 +58,10 @@ describe('model execution contracts', () => {
     const { execute, calls } = fixture({}, definitions, fieldDefinitions);
     expect(await execute('{ users { id label } }')).toEqual({
       data: {
-        users: ['a', 'b', 'a'].map((id) => ({ id, label: JSON.stringify({ id }) })),
+        users: ['a', 'b', 'a'].map((id) => ({
+          id,
+          label: JSON.stringify({ id }),
+        })),
       },
     });
     // The duplicate `a` reuses its computed label within the operation.
@@ -207,7 +77,10 @@ describe('model execution contracts', () => {
           {
             name: 'nickname',
             optional: true,
-            value: { kind: 'optional', inner: { kind: 'scalar', name: 'string' } },
+            value: {
+              kind: 'optional',
+              inner: { kind: 'scalar', name: 'string' },
+            },
           },
         ],
       },
@@ -243,7 +116,9 @@ describe('model execution contracts', () => {
       fields,
     );
     expect(await execute('{ users { label } }')).toEqual({
-      data: { users: [{ label: 'MISSING' }, { label: 'UNDEFINED' }, { label: 'ADA' }] },
+      data: {
+        users: [{ label: 'MISSING' }, { label: 'UNDEFINED' }, { label: 'ADA' }],
+      },
     });
   });
   it('hydrates a single Query reference without reading an extra then getter', async () => {
@@ -254,7 +129,9 @@ describe('model execution contracts', () => {
       },
     });
     const { execute } = fixture({ user: () => ref });
-    expect(await execute('{ user { id } }')).toEqual({ data: { user: { id: 'a' } } });
+    expect(await execute('{ user { id } }')).toEqual({
+      data: { user: { id: 'a' } },
+    });
   });
 
   it.each([
@@ -380,7 +257,10 @@ describe('model execution contracts', () => {
       const result = await execute('{ users { label other: label } }');
       expect(result.errors).toBeUndefined();
       expect(result.data?.['users']).toEqual(
-        ['a', 'b', 'a'].map((id) => ({ label: `Computed ${id}`, other: `Computed ${id}` })),
+        ['a', 'b', 'a'].map((id) => ({
+          label: `Computed ${id}`,
+          other: `Computed ${id}`,
+        })),
       );
       const computed = calls.filter((call) => call.method === 'label');
       expect(computed).toHaveLength(mode === 'batch' ? 1 : 2);
@@ -399,7 +279,9 @@ describe('model execution contracts', () => {
   );
 
   it('isolates single-provider failures and reports ids without data as errors', async () => {
-    const definitions: GraphqlModels = { User: { ...models.User, mode: 'single' } };
+    const definitions: GraphqlModels = {
+      User: { ...models.User, mode: 'single' },
+    };
     const { execute, calls } = fixture(
       {
         provide: async ([ref]) => {
@@ -553,7 +435,10 @@ describe('model execution contracts', () => {
             kind: 'computed',
             mode,
             dependencies: ['id'],
-            value: { kind: 'nullable', inner: { kind: 'scalar', name: 'string' } },
+            value: {
+              kind: 'nullable',
+              inner: { kind: 'scalar', name: 'string' },
+            },
           },
         },
       };
@@ -680,7 +565,11 @@ describe('model execution contracts', () => {
         User: {
           ...models.User,
           properties: [
-            { name: 'id', optional: false, value: { kind: 'scalar', name: 'string' } },
+            {
+              name: 'id',
+              optional: false,
+              value: { kind: 'scalar', name: 'string' },
+            },
             { name: '$friend', optional, value },
           ],
         },
@@ -715,7 +604,9 @@ describe('model execution contracts', () => {
       },
     });
     const { execute } = fixture({ users: () => [ref] });
-    expect(await execute('{ users { id } }')).toEqual({ data: { users: [{ id: 'a' }] } });
+    expect(await execute('{ users { id } }')).toEqual({
+      data: { users: [{ id: 'a' }] },
+    });
   });
   it('batches providers, preserves root duplicates and reuses nested identities only within an operation', async () => {
     const { execute, calls } = fixture();
@@ -765,10 +656,18 @@ describe('model execution contracts', () => {
   });
 
   it('keeps identical IDs in different model caches independent', async () => {
-    const calls: string[] = [];
-    const execution = createGraphqlModelExecution({
-      models: {
-        User: models.User,
+    const { execute, calls } = execution(
+      {
+        first: () => ({ id: 'a' }),
+        second: () => ({ id: 'a' }),
+        provide: () => new Map([['a', { id: 'a', name: 'A', $friend: 'a' }]]),
+        otherProvider: () => new Map([['a', { id: 'a', name: 'Other' }]]),
+      },
+      {
+        User: {
+          ...models.User,
+          properties: models.User.properties.slice(0, 2),
+        },
         Other: {
           kind: 'provided',
           mode: 'batch',
@@ -776,34 +675,21 @@ describe('model execution contracts', () => {
           properties: models.User.properties.slice(0, 2),
         },
       },
-      modelFields: {
-        Query: {
-          first: { kind: 'query', target: 'User', shape: { kind: 'one', nullable: false } },
-          second: { kind: 'query', target: 'Other', shape: { kind: 'one', nullable: false } },
-        },
-      },
-      bindings: {},
-      invoke: async (selected) => {
-        calls.push(selected.method);
-        if (selected.method === 'provide')
-          return { value: new Map([['a', { id: 'a', name: 'A', $friend: 'a' }]]) };
-        if (selected.method === 'otherProvider')
-          return { value: new Map([['a', { id: 'a', name: 'Other' }]]) };
-        return { value: { id: 'a' } };
+      {},
+      { first: 'User!', second: 'Other!' },
+    );
+    expect(await execute('{ first { id name } second { id name } }')).toEqual({
+      data: {
+        first: { id: 'a', name: 'A' },
+        second: { id: 'a', name: 'Other' },
       },
     });
-    const refs = await Promise.all([
-      execution.resolveQuery('Query', 'first', binding('first'), {}),
-      execution.resolveQuery('Query', 'second', binding('second'), {}),
+    expect(calls.map(({ method }) => method).sort()).toEqual([
+      'first',
+      'otherProvider',
+      'provide',
+      'second',
     ]);
-    expect(refs).toEqual([{ id: 'a' }, { id: 'a' }]);
-    const names = await Promise.all([
-      execution.resolveField('User', 'name', refs[0], {}),
-      execution.resolveField('Other', 'name', refs[1], {}),
-    ]);
-    expect(names).toEqual(['A', 'Other']);
-    expect(calls).toContain('provide');
-    expect(calls).toContain('otherProvider');
   });
 
   it('preserves nullable references and reports element and missing-data failures at their paths', async () => {
@@ -992,7 +878,9 @@ describe('model execution contracts', () => {
   });
 
   it('propagates rejected computed I/O with field paths', async () => {
-    const { execute } = fixture({ label: () => Promise.reject(new Error('Computed I/O failed')) });
+    const { execute } = fixture({
+      label: () => Promise.reject(new Error('Computed I/O failed')),
+    });
     const result = await execute('{ users { label } }');
     expect(result.errors?.map((error) => error.path).sort(byJson)).toEqual([
       ['users', 0, 'label'],

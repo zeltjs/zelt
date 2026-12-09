@@ -1,3 +1,4 @@
+import { readTypeScriptLiteral } from './graphql-ts-literal.lib';
 import type { TsOutputReader } from './graphql-ts-name.lib';
 import { hasDefinedPropertyValue, isInternalPropertyName } from './graphql-ts-output-property.lib';
 import { assertFiniteNumberLiteral } from './graphql-ts-output-scalar.lib';
@@ -23,6 +24,15 @@ const isPrototypeAccessor = (prop: TSSymbol, ts: TsOutputReader['ts']): boolean 
       ts.isAutoAccessorPropertyDeclaration(decl),
   ) ?? false;
 
+const runtimeDiscriminantType = (type: TSType, { ts }: TsOutputReader): TSType => {
+  if (!type.isIntersection()) return type;
+  const { StringLike, NumberLike, BooleanLike } = ts.TypeFlags;
+  // Brands constrain TypeScript assignment without changing primitive values at runtime.
+  return (
+    type.types.find((part) => Boolean(part.flags & (StringLike | NumberLike | BooleanLike))) ?? type
+  );
+};
+
 const readLiteralValue = (type: TSType, reader: TsOutputReader): UnionLiteral | undefined => {
   if (type.isStringLiteral() || type.isNumberLiteral()) return type.value;
   if ((type.flags & reader.ts.TypeFlags.Null) !== 0) return null;
@@ -39,7 +49,8 @@ const readDiscriminants = (
   reader: TsOutputReader,
 ): readonly Discriminant[] | undefined => {
   const entries: Discriminant[] = [];
-  for (const type of prop.isUnion() ? prop.types : [prop]) {
+  for (const part of prop.isUnion() ? prop.types : [prop]) {
+    const type = runtimeDiscriminantType(part, reader);
     assertFiniteNumberLiteral(type, path);
     const value = readLiteralValue(type, reader);
     if (value === undefined) return undefined;
@@ -86,17 +97,40 @@ export const analyzeObjectUnionMember = (
   return { label, fields, discriminants, possibleProperties };
 };
 
+const sourceAdmitsDiscriminant = (
+  sourceProp: TSType,
+  entry: Discriminant,
+  reader: TsOutputReader,
+): boolean => {
+  const { checker } = reader;
+  const { value, type } = entry;
+  const isEnum = Boolean(type.flags & reader.ts.TypeFlags.EnumLiteral);
+  const plainType =
+    isEnum && (typeof value === 'string' || typeof value === 'number')
+      ? readTypeScriptLiteral(value, reader)
+      : type;
+  const parts = sourceProp.isUnion() ? sourceProp.types : [sourceProp];
+  return parts.some((part) => {
+    const sourceType = runtimeDiscriminantType(part, reader);
+    return (
+      readLiteralValue(sourceType, reader) === value ||
+      checker.isTypeAssignableTo(type, sourceType) ||
+      checker.isTypeAssignableTo(plainType, sourceType)
+    );
+  });
+};
+
 const canValueMatchCandidate = (
   source: UnionMemberAnalysis,
   candidate: UnionMemberAnalysis,
-  { checker, ts }: TsOutputReader,
+  reader: TsOutputReader,
 ): boolean =>
   candidate.fields.every((field) => {
     const sourceProp = source.possibleProperties.get(field);
     if (!sourceProp) return true;
-    if (!hasDefinedPropertyValue(sourceProp, ts)) return false;
+    if (!hasDefinedPropertyValue(sourceProp, reader.ts)) return false;
     const entries = candidate.discriminants.get(field);
-    return !entries || entries.some((entry) => checker.isTypeAssignableTo(entry.type, sourceProp));
+    return !entries || entries.some((entry) => sourceAdmitsDiscriminant(sourceProp, entry, reader));
   });
 
 /** @throws {Error} */

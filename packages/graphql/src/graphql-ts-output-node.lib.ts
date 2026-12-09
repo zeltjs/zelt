@@ -1,9 +1,6 @@
+import { isDefaultLibDeclaration, isDefaultLibSymbol } from './graphql-model-checker.lib';
 import type { DeclaredGraphqlName, TsOutputReader } from './graphql-ts-name.lib';
-import {
-  isDefaultLibDeclaration,
-  isDefaultLibSymbol,
-  readDeclaredGraphqlName,
-} from './graphql-ts-name.lib';
+import { readDeclaredGraphqlName } from './graphql-ts-name.lib';
 
 type TSType = import('typescript').Type;
 type TSTypeNode = import('typescript').TypeNode;

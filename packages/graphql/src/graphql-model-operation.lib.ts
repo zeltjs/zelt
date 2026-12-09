@@ -60,9 +60,6 @@ const perParentResult = (
   reader: ModelTypeReader,
 ): Result<Type> => readPerParent(readMethodReturnType(method, reader), parent, reader);
 
-/**
- * `@ResolveMultiField`: supplies properties of the models whose ids it receives.
- */
 const readProvider = (method: ModelMethod, reader: ModelTypeReader): Result<ModelOperation> =>
   andThen(requiredParent(method, reader), (parent) => {
     const { keys, model } = parent.ref;
@@ -93,9 +90,6 @@ const declaredField = (
   });
 };
 
-/**
- * `@ResolveField`: computes one declared model property when parent is `Pick<Model, keys>`.
- */
 const readComputed = (method: ModelMethod, reader: ModelTypeReader): Read<ModelOperation> => {
   const parent = readParent(method, reader);
   if (parent.kind !== 'ok') return parent;
@@ -140,9 +134,6 @@ const relationShape = (
   });
 };
 
-/**
- * `@Relation`: selects the ids of related models from the parent's properties.
- */
 const readRelation = (method: ModelMethod, reader: ModelTypeReader): Result<ModelOperation> =>
   andThen(requiredParent(method, reader), (parent) =>
     andThen(declaredField(method, parent, reader), (field) =>
@@ -154,9 +145,6 @@ const readRelation = (method: ModelMethod, reader: ModelTypeReader): Result<Mode
     ),
   );
 
-/**
- * Absent when the method does not require model-operation handling, leaving it to the output engine.
- */
 export const readModelOperation = (
   method: ModelMethod,
   reader: ModelTypeReader,

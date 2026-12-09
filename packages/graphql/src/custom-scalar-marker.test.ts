@@ -311,8 +311,9 @@ class RewrittenMarkerResolver {
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const AnyCodecScalar = gqlScalar('AnyVal', { serialize: (value: any) => value });
+const AnyCodecScalar = gqlScalar('AnyVal', {
+  serialize: (value: ReturnType<typeof JSON.parse>) => value,
+});
 
 @Resolver()
 class AnyCodecScalarResolver {
@@ -323,8 +324,7 @@ class AnyCodecScalarResolver {
 }
 
 type ForgedAnyMarker = string & {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  __zeltGraphqlScalar?: { name: 'ForgedAny'; readonly value: () => any };
+  __zeltGraphqlScalar?: { name: 'ForgedAny'; readonly value: typeof JSON.parse };
 };
 
 @Resolver()
@@ -342,6 +342,20 @@ class BrokenMarkerInUnionResolver {
   @Query()
   bad(): NormalBox | (Money & { readonly extra: string }) {
     return { kind: 'BOX', label: 'ok' };
+  }
+}
+
+type PatternRecord = { readonly [key: `x-${string}`]: string };
+
+const PatternRecordScalar = gqlScalar('PatternRecord', {
+  serialize: (value: PatternRecord) => value['x-key'],
+});
+
+@Resolver()
+class PatternRecordResolver {
+  @Query()
+  accepted(): GqlOutput<typeof PatternRecordScalar> & { readonly 'x-key': string } {
+    return { 'x-key': 'value' };
   }
 }
 
@@ -555,6 +569,9 @@ describe('type-level custom scalar markers', () => {
     expect(() => indexGqlScalars(['not-a-scalar'])).toThrow(/gqlScalar\(\)/);
     expect(() => indexGqlScalars([MoneyScalar, MoneyScalar])).toThrow(/registered twice/);
 
+    const lowerId = gqlScalar('id', { serialize: (value: string) => value });
+    expect([...indexGqlScalars([lowerId]).keys()]).toEqual(['Id']);
+
     const lowerMoney = gqlScalar('money', { serialize: (v: Amount) => v.cents });
     expect(() => indexGqlScalars([MoneyScalar, lowerMoney])).toThrow(
       /GraphQL scalar Money is registered twice \(Money and money\)/,
@@ -566,6 +583,22 @@ describe('type-level custom scalar markers', () => {
         scalars: [MoneyScalar, lowerMoney],
       }),
     ).toThrow(/registered twice/);
+  });
+
+  it('serializes properties admitted by a template literal index signature', async () => {
+    const runtime = await generateGraphqlRuntimeForResolvers([PatternRecordResolver], {
+      tsconfig,
+      scalars: [PatternRecordScalar],
+    });
+    expect(runtime.schemaSdl).toContain('accepted: PatternRecord!');
+    const result = await executeGraphqlRequest({
+      runtime,
+      resolvers: [PatternRecordResolver],
+      scalars: [PatternRecordScalar],
+      resolveResolver: (Cls) => new Cls(),
+      request: { query: '{ accepted }' },
+    });
+    expect(result).toEqual({ data: { accepted: 'value' } });
   });
 
   it('rejects broken scalar markers (conflicts, extra props, rewritten markers, any value type, broken union member, value-type conflict)', async () => {
@@ -633,7 +666,7 @@ describe('type-level custom scalar markers', () => {
       | 'Query'
       | 'Mutation'
       | 'Subscription';
-    type Invalid = Reserved | Lowercase<Reserved> | '' | '__Custom';
+    type Invalid = Reserved | Lowercase<Exclude<Reserved, 'ID'>> | 'iD' | '' | '__Custom';
     expectTypeOf<Parameters<typeof gqlScalar<Invalid, string>>[0]>().toBeNever();
   });
 

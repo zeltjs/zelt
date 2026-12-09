@@ -299,7 +299,8 @@ Choose a name with at least one ASCII letter. Names starting with `__` are reser
 `Boolean`, and `ID`, and the root names `Query`, `Mutation`, and `Subscription`.
 These restrictions apply after normalization, so `float` and `I-D` are reserved too.
 
-Register each custom scalar in the endpoint's `scalars` array. Code-first SDL
+Use the same `gqlScalar` definition in `GqlOutput` and in the endpoint's
+`scalars` array. Registration matches definitions by name. Code-first SDL
 generation fails if a marked output uses an unregistered scalar. At startup,
 every custom scalar declared in SDL needs a registered codec, including in
 schema-first endpoints. Each name listed in the generated runtime manifest must

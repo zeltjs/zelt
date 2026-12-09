@@ -240,6 +240,8 @@ export const app = createApp([
 
 Choose a name with at least one ASCII letter. Names starting with `__` are reserved. `gqlScalar` also reserves `String`, `Int`, `Float`, `Boolean`, `ID`, `Query`, `Mutation`, and `Subscription`. The checks apply after normalization, so `float` and `I-D` are reserved too.
 
+Use the same `gqlScalar` definition in `GqlOutput` and in the endpoint's `scalars` array. Registration matches definitions by name.
+
 If a marked type uses an unregistered scalar, code-first SDL generation fails. At startup, every custom scalar declared in SDL needs a registered codec, including in schema-first endpoints. Each scalar name in the generated runtime manifest must also be declared as a custom scalar in SDL. The generated `.zelt/graphql/<key>.runtime.ts` stores the names as data. Pass the codecs through `graphql({ scalars: [...] })`.
 
 ### Output type conversion policy {#output-type-policy}
@@ -892,7 +894,6 @@ export class ComposedUserResolver {
     };
   }
 
-  // Result union carrying a Model reference
   @Query()
   findUser(input = args(FindUserInput)): Result.Result<Pick<User, 'id'>, NotFound> {
     if (!USERS.has(input.id)) {
@@ -975,7 +976,6 @@ export class UserResolver {
     return input.ids.map(id => ({ id }));
   }
 
-  // Receives a single ID and supplies source data
 // ---cut---
 @ResolveMultiField()
 values(

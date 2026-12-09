@@ -193,7 +193,6 @@ describe('unified model layer on top of the output type engine', () => {
     expect(warnings).toEqual([]);
     expect(() => buildSchema(runtime.schemaSdl)).not.toThrow();
 
-    // Paginated inline object + generic Page<Pick<User, 'id'>>
     expect(runtime.schemaSdl).toContain('users: QueryUsers!');
     expect(runtime.schemaSdl).toContain(
       'type QueryUsers {\n  items: [User!]!\n  pageInfo: QueryUsersPageInfo!\n}',
@@ -206,7 +205,6 @@ describe('unified model layer on top of the output type engine', () => {
       'type PageUser {\n  items: [User!]!\n  nextCursor: String\n}',
     );
 
-    // Byethrow Result + ResultAsync with Pick<User, 'id'>
     expect(runtime.schemaSdl).toContain('union ResultUserNotFound = FailureNotFound | SuccessUser');
     expect(runtime.schemaSdl).toContain(
       'type SuccessUser {\n  type: SuccessUserType!\n  value: User!\n}',
@@ -216,7 +214,6 @@ describe('unified model layer on top of the output type engine', () => {
     );
     expect(runtime.schemaSdl).toContain('union QueryUserOrNotFound = NotFound | UserFound');
 
-    // Model fields: enums, custom scalars, value objects, and Result
     expect(runtime.schemaSdl).toContain('scalar Timestamp');
     expect(runtime.schemaSdl).toContain('role: UserRole!');
     expect(runtime.schemaSdl).toContain('status: UserStatus!');
@@ -225,7 +222,6 @@ describe('unified model layer on top of the output type engine', () => {
     expect(runtime.schemaSdl).toContain('featuredPost: ResultPostNotFound!');
     expect(runtime.schemaSdl).toContain('publishedAt: Timestamp!');
 
-    // Manifest has no modelFields.Query (no top-level Pick<Model, 'id'> query) and survives pure JSON round-trip
     expect(runtime.modelFields?.['Query']).toBeUndefined();
     expect(runtime.scalarNames).toEqual(['Timestamp']);
     const serialized: unknown = JSON.parse(JSON.stringify({ runtime, resolversHash: 'h1' }));
@@ -235,7 +231,6 @@ describe('unified model layer on top of the output type engine', () => {
     expect(parsed?.runtime.modelFields).toEqual(runtime.modelFields);
     expect(parsed?.runtime.scalarNames).toEqual(['Timestamp']);
 
-    // Execute paginated query + nested model fields + relations
     const pageResult = await executeGraphqlRequest({
       runtime,
       resolvers: [UserResolver, PostResolver],
@@ -333,7 +328,6 @@ describe('unified model layer on top of the output type engine', () => {
         },
       },
     });
-    // u1 and u2 were deduplicated and batched into a single provider & relation call
     expect(calls.filter((c) => c.method === 'loadUsers')).toEqual([
       { method: 'loadUsers', ids: ['u1', 'u2'] },
     ]);
@@ -341,7 +335,6 @@ describe('unified model layer on top of the output type engine', () => {
       { method: 'userPosts', ids: ['u1', 'u2'] },
     ]);
 
-    // Execute Result, union, nested list, and Mutation
     calls.length = 0;
     const mixedResult = await executeGraphqlRequest({
       runtime,
@@ -400,7 +393,6 @@ describe('unified model layer on top of the output type engine', () => {
       { method: 'loadUsers', ids: ['u1', 'u2'] },
     ]);
 
-    // Execute Mutations (Success hydrates User; Failure skips provider)
     calls.length = 0;
     const mutationResult = await executeGraphqlRequest({
       runtime,
@@ -916,4 +908,60 @@ it('generates and runs all five inherited Model resolver decorators', async () =
   ).toEqual({
     data: { inheritedSave: user },
   });
+});
+
+type ToRef<T> = T extends { readonly id: ID } ? Pick<T, 'id'> : never;
+type IdOf<T extends Entity> = Pick<T, 'id'>;
+type ElemRef<A extends readonly Entity[]> = IdOf<A[number]>;
+type FieldRef<T extends Readonly<Record<K, Entity>>, K extends PropertyKey> = IdOf<T[K]>;
+type EntityRef<T extends Entity> = IdOf<T & Entity>;
+
+@Resolver()
+class ConditionalRefResolver {
+  @Query()
+  conditional(): ToRef<AliasUser> {
+    return { id: 'Ada' };
+  }
+}
+
+@Resolver()
+class IndexedRefResolver {
+  @Query()
+  element(): ElemRef<readonly AliasUser[]> {
+    return { id: 'Ada' };
+  }
+}
+
+@Resolver()
+class KeyedRefResolver {
+  @Query()
+  owner(): FieldRef<{ readonly owner: AliasUser }, 'owner'> {
+    return { id: 'Ada' };
+  }
+}
+
+@Resolver()
+class UnresolvedRefResolver {
+  @Query()
+  pending(): EntityRef<AliasUser> {
+    return { id: 'Ada' };
+  }
+}
+
+it.each([
+  [ConditionalRefResolver, 'conditional'],
+  [IndexedRefResolver, 'element'],
+  [KeyedRefResolver, 'owner'],
+] as const)('resolves the model behind a Pick alias in %p', async (resolver, field) => {
+  const { sdl, response } = await execute([resolver, AliasUserFields], `{ ${field} { name } }`);
+  expect(sdl).toContain(`${field}: AliasUser!`);
+  expect(response).toEqual({ data: { [field]: { name: 'Ada' } } });
+});
+
+it('rejects a Pick alias whose model stays a type-parameter expression', async () => {
+  await expect(
+    generateGraphqlRuntimeForResolvers([UnresolvedRefResolver, AliasUserFields], { tsconfig }),
+  ).rejects.toThrow(
+    'UnresolvedRefResolver.pending: model must be a named object type; got T & Entity',
+  );
 });

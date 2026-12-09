@@ -468,7 +468,6 @@ const rejecting = {
   })(),
 };
 
-// Multi-key Pick queries, enum properties on models, and mutations beside model queries all compose.
 @Resolver()
 class QueryReturnsDataResolver {
   @QueryDecorator()

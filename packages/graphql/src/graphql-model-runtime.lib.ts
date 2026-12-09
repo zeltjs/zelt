@@ -263,15 +263,6 @@ const hydrate = (value: unknown, shape: GraphqlModelResultShape): unknown => {
 };
 
 /**
- * @throws {Error} from graphql-model-runtime.lib.ts:field
- */
-const field = (operation: Operation, typeName: string, fieldName: string): GraphqlModelField => {
-  const descriptor = operation.options.modelFields[typeName]?.[fieldName];
-  if (!descriptor) throw new Error(`GraphQL model field missing: ${typeName}.${fieldName}`);
-  return descriptor;
-};
-
-/**
  * @throws {Error} from graphql-model-runtime.lib.ts:bindingOf
  */
 const bindingOf = (operation: Operation, typeName: string, fieldName: string) => {
@@ -302,20 +293,21 @@ const failMissingModelReference = async (): Promise<never> => {
   throw new Error('GraphQL model reference must be an object');
 };
 
+const isArrayHole = (list: readonly unknown[], index: number): boolean =>
+  Object.getOwnPropertyDescriptor(list, index) === undefined;
+
 /** @throws {Error} */
 const hydrateListEntry = (
   list: readonly unknown[],
   index: number,
   elementType: GraphQLOutputType,
-): unknown => {
-  if (Object.getOwnPropertyDescriptor(list, index) === undefined) {
-    return failMissingModelReference();
-  }
-  return hydrateModelOutputInternal(list[index], elementType);
-};
+): unknown =>
+  isArrayHole(list, index)
+    ? failMissingModelReference()
+    : hydrateModelOutput(list[index], elementType);
 
-/** @throws {Error} from graphql-model-runtime.lib.ts:hydrateModelOutputInternal */
-const hydrateModelOutputInternal = (value: unknown, outputType: GraphQLOutputType): unknown => {
+/** @throws {Error} from graphql-model-runtime.lib.ts:hydrateModelOutput */
+export const hydrateModelOutput = (value: unknown, outputType: GraphQLOutputType): unknown => {
   const { inner, nullable } = unwrapNullableType(outputType);
   if (isListType(inner)) {
     if (nullable && (value === null || value === undefined)) return null;
@@ -326,14 +318,6 @@ const hydrateModelOutputInternal = (value: unknown, outputType: GraphQLOutputTyp
   }
   return hydrateSingleModel(value, nullable);
 };
-
-/**
- * Hydrates model references at any GraphQL output position (single, nullable, list,
- * or nested list) while preserving sparse-array error paths and never reading extra getters.
- * @throws {Error} from graphql-model-runtime.lib.ts:hydrateModelOutputInternal
- */
-export const hydrateModelOutput = (value: unknown, outputType: GraphQLOutputType): unknown =>
-  hydrateModelOutputInternal(value, outputType);
 
 // Preserve reference extras while accepting Promise-compatible query implementations.
 export const resolveModelReferenceResult = async (
@@ -384,7 +368,7 @@ const invokeField = async (
   operation: Operation,
   typeName: string,
   fieldName: string,
-  descriptor: Exclude<GraphqlModelField, { kind: 'query' }>,
+  descriptor: GraphqlModelField,
   id: string,
   args: Readonly<Record<string, unknown>>,
 ): Promise<MethodResult> => {
@@ -449,11 +433,7 @@ const resolveProperty = async (
   return { present: true, value: resolved.value };
 };
 
-/**
- * Each property of one model id is resolved at most once per execution scope, whether a selection
- * or another field's dependency asked for it first.
- * @throws {Error} from graphql-model-runtime.lib.ts:readProperty
- */
+/** @throws {Error} from graphql-model-runtime.lib.ts:readProperty */
 const readProperty = (
   operation: Operation,
   model: string,
@@ -493,7 +473,6 @@ const resolvePropertyField = async (
   return output ? hydrateModelOutput(slot.value, output) : slot.value;
 };
 
-/** Creates loaders for a query operation or one top-level mutation field. */
 export const createGraphqlModelExecution = (options: Options) => {
   const operation: Operation = {
     options,
@@ -502,20 +481,7 @@ export const createGraphqlModelExecution = (options: Options) => {
     properties: new Map(),
   };
   return {
-    resolveQuery: async (
-      typeName: string,
-      fieldName: string,
-      binding: GraphqlModelBinding,
-      args: Readonly<Record<string, unknown>>,
-    ): Promise<unknown> => {
-      const descriptor = field(operation, typeName, fieldName);
-      if (descriptor.kind !== 'query')
-        throw new Error('GraphQL model query binding has the wrong kind');
-      const result = await options.invoke(binding, [], args);
-      const resolved = await referenceResult(result, descriptor.shape);
-      return hydrate(resolved.value, descriptor.shape);
-    },
-    /** Resolves a model property for GraphQL: a supplied value, a computed field or a relation. */
+    /** @throws {Error} */
     resolveField: async (
       typeName: string,
       fieldName: string,
@@ -524,8 +490,6 @@ export const createGraphqlModelExecution = (options: Options) => {
     ): Promise<unknown> => {
       const id = identity(parent);
       const descriptor = operation.options.modelFields[typeName]?.[fieldName];
-      if (descriptor?.kind === 'query')
-        throw new Error('GraphQL model field binding has the wrong kind');
       if (descriptor?.kind !== 'relation')
         return resolvePropertyField(operation, typeName, id, fieldName);
       const result = await invokeField(operation, typeName, fieldName, descriptor, id, args);

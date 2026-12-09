@@ -120,10 +120,7 @@ const resolveSuppliedProperty = (
   return ok({ name: key, optional, value });
 };
 
-/**
- * The properties a reference is hydrated with; they always include a scalar id.
- * @throws {Error} from graphql-model-ownership.lib.ts:resolveSuppliedProperty
- */
+/** @throws {Error} from graphql-model-ownership.lib.ts:resolveSuppliedProperty */
 const hydratedProperties = (
   model: CollectedModel,
   method: ModelMethod,
@@ -143,10 +140,7 @@ const hydratedProperties = (
   return ok(properties);
 };
 
-/**
- * A model with a provider is hydrated from it; without one, only its id is known.
- * @throws {Error} from graphql-model-ownership.lib.ts:hydratedProperties
- */
+/** @throws {Error} from graphql-model-ownership.lib.ts:hydratedProperties */
 const defineModel = (
   model: CollectedModel,
   provider: Provider | undefined,
@@ -423,8 +417,6 @@ const namedDefinitions = (
 };
 
 /**
- * Combines the operations of all resolvers so that every discovered model and property
- * has exactly one owner and valid GraphQL types.
  * @throws {Error} from graphql-model-ownership.lib.ts:defineModels
  * @throws {Error} from graphql-model-ownership.lib.ts:collectFields
  */

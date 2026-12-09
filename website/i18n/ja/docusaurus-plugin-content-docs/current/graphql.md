@@ -240,6 +240,8 @@ export const app = createApp([
 
 名前には ASCII の英字を一文字以上含めてください。`__` で始まる名前と、`String`、`Int`、`Float`、`Boolean`、`ID`、`Query`、`Mutation`、`Subscription` は予約されています。正規化後の名前も検証するため、`float` や `I-D` も登録できません。
 
+`GqlOutput` とエンドポイントの `scalars` には、同じ `gqlScalar` の定義を使ってください。登録の照合にはスカラー名を使います。
+
 未登録のスカラーを参照する型があると、Code-first の SDL 生成は失敗します。起動時には、Schema-first を含め、SDL に宣言したすべてのカスタムスカラーに登録済みの codec が必要です。生成されたランタイムマニフェストに載るスカラー名も、SDL でカスタムスカラーとして宣言する必要があります。`.zelt/graphql/<key>.runtime.ts` にはスカラー名がデータとして出力されます。codec は `graphql({ scalars: [...] })` に渡してください。
 
 ### 出力型の変換ポリシー {#output-type-policy}
@@ -892,7 +894,6 @@ export class ComposedUserResolver {
     };
   }
 
-  // Model 参照を包んだ Result ユニオン
   @Query()
   findUser(input = args(FindUserInput)): Result.Result<Pick<User, 'id'>, NotFound> {
     if (!USERS.has(input.id)) {
@@ -975,7 +976,6 @@ export class UserResolver {
     return input.ids.map(id => ({ id }));
   }
 
-  // 単体 ID を受け取りプロパティを供給する
 // ---cut---
 @ResolveMultiField()
 values(

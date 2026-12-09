@@ -15,11 +15,7 @@ import { discoverGraphqlModels, resolveGraphqlModelAnalysis } from './graphql-mo
 import type { ModelResolverInput, RuntimeResolverMetadata } from './graphql-model-method.lib';
 import { readFirstParameterType, readMethodReturnType } from './graphql-model-method.lib';
 import { readModelIdPick } from './graphql-model-pick.lib';
-import {
-  renderGraphqlModelProperty,
-  renderGraphqlModelResult,
-  renderGraphqlModelValue,
-} from './graphql-model-shape.lib';
+import { renderGraphqlModelField, renderGraphqlModelProperty } from './graphql-model-shape.lib';
 import { toGraphqlTypeName, toPascalCase } from './graphql-name.lib';
 import { readOwnEntry } from './graphql-record.lib';
 import type { GeneratedGraphqlBinding, GeneratedGraphqlRuntime } from './graphql-runtime.lib';
@@ -107,6 +103,7 @@ const inspectResolverInProgram = (
     classNode,
     checker: cached.checker,
     ts: cached.ts,
+    program: cached.program,
   };
 };
 
@@ -301,11 +298,7 @@ const renderSingleModelType = (
   for (const [fieldName, field] of Object.entries(analysis.fields[name] ?? {})) {
     const binding = analysis.bindings[name]?.[fieldName];
     if (!binding) throw new Error(`Missing binding ${name}.${fieldName}`);
-    if (field.kind === 'computed') {
-      lines.push(`  ${fieldName}: ${renderGraphqlModelValue(field.value)}`);
-    } else if (field.kind === 'relation') {
-      lines.push(`  ${fieldName}: ${renderGraphqlModelResult(field.target, field.shape)}`);
-    }
+    lines.push(`  ${fieldName}: ${renderGraphqlModelField(field)}`);
     addRuntimeBinding(state.bindings, name, fieldName, binding);
   }
   return `type ${name} {\n${lines.join('\n')}\n}`;
@@ -334,7 +327,7 @@ const createAnalysisState = (
 ): AnalysisState => {
   const registry = createGraphqlTypeRegistry(new Set(modelNameByType.values()), options.onWarning);
   const registeredScalars = indexGqlScalars(options.scalars ?? []);
-  const modelReader = { checker: cached.checker, ts: cached.ts };
+  const modelReader = { checker: cached.checker, ts: cached.ts, program: cached.program };
   const reader: TsOutputReader = {
     checker: cached.checker,
     program: cached.program,

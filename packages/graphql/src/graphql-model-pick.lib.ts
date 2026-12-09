@@ -16,7 +16,7 @@ const isPickInstance = (type: Type, reader: ModelTypeReader): boolean =>
       const { parent } = declaration;
       return (
         reader.ts.isTypeAliasDeclaration(parent) &&
-        isLibSymbol(reader.checker.getSymbolAtLocation(parent.name), 'Pick')
+        isLibSymbol(reader.checker.getSymbolAtLocation(parent.name), 'Pick', reader.program)
       );
     }),
   );
@@ -52,6 +52,27 @@ const bindAliasParameters = (
   return substitutions;
 };
 
+const indexedType = (object: Type, index: Type, { checker, ts }: ModelTypeReader) => {
+  if ((index.flags & ts.TypeFlags.Number) !== 0) {
+    return checker.getIndexTypeOfType(object, ts.IndexKind.Number);
+  }
+  if (!index.isStringLiteral() && !index.isNumberLiteral()) return undefined;
+  const property = checker.getPropertyOfType(object, String(index.value));
+  return property && checker.getTypeOfSymbol(property);
+};
+
+const resolveTypeArgument = (
+  node: TypeNode,
+  substitutions: Substitutions,
+  reader: ModelTypeReader,
+): Type => {
+  const declared = substitutedType(reader.checker.getTypeFromTypeNode(node), substitutions);
+  if (!reader.ts.isIndexedAccessTypeNode(node)) return declared;
+  const object = resolveTypeArgument(node.objectType, substitutions, reader);
+  const index = resolveTypeArgument(node.indexType, substitutions, reader);
+  return indexedType(object, index, reader) ?? declared;
+};
+
 const findPickTarget = (
   node: TypeNode,
   substitutions: Substitutions,
@@ -63,9 +84,9 @@ const findPickTarget = (
   const reference = checker.getSymbolAtLocation(node.typeName);
   const symbol = reference && unwrapAliasSymbol(reference, reader);
   const arguments_ = (node.typeArguments ?? []).map((arg) =>
-    substitutedType(checker.getTypeFromTypeNode(arg), substitutions),
+    resolveTypeArgument(arg, substitutions, reader),
   );
-  if (isLibSymbol(symbol, 'Pick')) return arguments_[0];
+  if (isLibSymbol(symbol, 'Pick', reader.program)) return arguments_[0];
   const alias = aliasDeclaration(symbol, reader);
   return (
     alias && findPickTarget(alias.type, bindAliasParameters(alias, arguments_, reader), reader)
@@ -74,12 +95,11 @@ const findPickTarget = (
 
 const readAliasTarget = (type: Type, reader: ModelTypeReader): Type | undefined => {
   const args = type.aliasTypeArguments ?? [];
-  if (isLibSymbol(type.aliasSymbol, 'Pick')) return args[0];
+  if (isLibSymbol(type.aliasSymbol, 'Pick', reader.program)) return args[0];
   const alias = aliasDeclaration(type.aliasSymbol, reader);
   return alias && findPickTarget(alias.type, bindAliasParameters(alias, args, reader), reader);
 };
 
-// The property declarations still identify the model when TypeScript drops the Pick alias.
 const declaringModel = (type: Type, reader: ModelTypeReader): Type | undefined => {
   const owners = new Set(
     reader.checker
@@ -91,7 +111,6 @@ const declaringModel = (type: Type, reader: ModelTypeReader): Type | undefined =
   return others.length === 0 ? model : undefined;
 };
 
-/** Reads `Pick<Model, keys>`, whether written directly or named through an alias. */
 export const readPick = (type: Type, reader: ModelTypeReader): Read<PickRef> => {
   if (!isPickInstance(type, reader)) return absent;
   const model = readAliasTarget(type, reader) ?? declaringModel(type, reader);
@@ -100,7 +119,6 @@ export const readPick = (type: Type, reader: ModelTypeReader): Read<PickRef> => 
   return ok({ model, keys });
 };
 
-/** Reads a single-key `Pick<Model, 'id'>`, returning `absent` for multi-key or non-id Picks. */
 export const readModelIdPick = (type: Type, reader: ModelTypeReader): Read<Type> => {
   if (!isPickInstance(type, reader)) return absent;
   const keys = reader.checker.getPropertiesOfType(type).map((property) => property.name);

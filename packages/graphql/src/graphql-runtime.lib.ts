@@ -215,14 +215,11 @@ const resolveDirectBoundField = async (
 };
 
 const createBoundFieldResolver = (opts: BoundFieldOptions): BoundFieldResolver => {
-  const { binding, typeName, fieldName, enumMapping, modelField } = opts;
+  const { typeName, fieldName, enumMapping, modelField } = opts;
   const isList = isListOutputType(opts.outputType);
   return async (parent, args, context, info) => {
     // GraphQL completes the previous mutation field's selection before starting this field.
     if (opts.startsMutationField && !info.path.prev) context.resetModels();
-    if (modelField?.kind === 'query') {
-      return context.getModels().resolveQuery(typeName, fieldName, binding, args);
-    }
     if (modelField) {
       const value = await context.getModels().resolveField(typeName, fieldName, parent, args);
       return enumMapping ? normalizeEnumValue(value, enumMapping) : value;
@@ -469,7 +466,7 @@ const createOperationExecutor = (
   };
 };
 
-/** Builds a schema once and scopes model caches to a query or a serial mutation field.
+/**
  * @throws {Error} from graphql-model-schema.lib.ts:validateGraphqlModelSchema
  * @throws {Error} from graphql-runtime.lib.ts:attachScalarSerializers
  */
