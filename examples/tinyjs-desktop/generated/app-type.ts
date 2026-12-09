@@ -50,7 +50,15 @@ export type AppType = import('hono').Hono<
             outputFormat: "json";
             status: 201;
         } | {
-            output: import("@zeltjs/core").ValidationErrorBody;
+            output: {
+                code: "VALIDATION_FAILED";
+                readonly issues: readonly {
+                    readonly kind: string;
+                    readonly type: string;
+                    readonly message: string;
+                    readonly path?: readonly import("hono/utils/types").JSONValue[] | undefined;
+                }[];
+            };
             outputFormat: "json";
             status: 400;
         });
@@ -68,7 +76,15 @@ export type AppType = import('hono').Hono<
                 };
             };
         } & ({
-            output: import("@zeltjs/core").ValidationErrorBody;
+            output: {
+                code: "VALIDATION_FAILED";
+                readonly issues: readonly {
+                    readonly kind: string;
+                    readonly type: string;
+                    readonly message: string;
+                    readonly path?: readonly import("hono/utils/types").JSONValue[] | undefined;
+                }[];
+            };
             outputFormat: "json";
             status: 400;
         } | {
@@ -116,7 +132,15 @@ export type AppType = import('hono').Hono<
                 };
             };
         } & ({
-            output: import("@zeltjs/core").ValidationErrorBody;
+            output: {
+                code: "VALIDATION_FAILED";
+                readonly issues: readonly {
+                    readonly kind: string;
+                    readonly type: string;
+                    readonly message: string;
+                    readonly path?: readonly import("hono/utils/types").JSONValue[] | undefined;
+                }[];
+            };
             outputFormat: "json";
             status: 400;
         } | {

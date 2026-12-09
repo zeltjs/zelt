@@ -99,8 +99,6 @@ export class AppTypeResolverService {
     ['/hono/dist/types/types', 'hono/types'],
     ['/hono/dist/types/hono', 'hono'],
     ['/hono/dist/types/utils/http-status', 'hono/utils/http-status'],
-    ['/@zeltjs/core/dist/index', '@zeltjs/core'],
-    ['/@zeltjs/hono-client/dist/index', '@zeltjs/hono-client'],
   ];
 
   resolve(
