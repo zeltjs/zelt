@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import { createApp } from '../../../../app';
 import { http } from '../../http.feature';
 import { Controller } from '../../routing/controller.decorator';
 import { Get, Post } from '../../routing/http-method.decorator';
+import type { ExtractRequestBody, ExtractRequestBodyInput } from './request.lib';
 import { request } from './request.lib';
 import { createStandardSchema } from './test.lib';
 
@@ -673,5 +675,16 @@ describe('request() — async body', () => {
       }),
     );
     expect(await res.json()).toEqual({ data: { name: 'Ada' }, raw });
+  });
+});
+
+describe('request() — body types', () => {
+  it('keeps the schema input type for clients beside the validated output type', () => {
+    type Input = { age: string };
+    type Output = { age: number };
+    type Accessor = ReturnType<typeof request<StandardSchemaV1<Input, Output>>>;
+
+    expectTypeOf<ExtractRequestBody<Accessor>>().toEqualTypeOf<Output>();
+    expectTypeOf<ExtractRequestBodyInput<Accessor>>().toEqualTypeOf<Input>();
   });
 });

@@ -14,6 +14,7 @@ export { middlewareValue, recordMiddlewareValue } from './middleware-value.lib';
 export { setPathParams } from './path-param.lib';
 export type {
   ExtractRequestBody,
+  ExtractRequestBodyInput,
   HasRequestBody,
   RequestAccessor,
   RequestBodyAccessor,

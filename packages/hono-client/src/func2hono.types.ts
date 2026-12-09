@@ -1,5 +1,5 @@
 import type {
-  ExtractRequestBody,
+  ExtractRequestBodyInput,
   HasRequestBody,
   HttpReply,
   HttpReplyFormat,
@@ -25,15 +25,15 @@ export type ExtractHandlerBody<H extends (...args: never[]) => unknown> = H exte
   a0: infer A0,
   ...r0: infer _R0
 ) => unknown
-  ? ExtractRequestBody<A0> extends never
+  ? ExtractRequestBodyInput<A0> extends never
     ? H extends (b0: infer _B0, a1: infer A1, ...r1: infer _R1) => unknown
-      ? ExtractRequestBody<A1> extends never
+      ? ExtractRequestBodyInput<A1> extends never
         ? H extends (c0: infer _C0, c1: infer _C1, a2: infer A2, ...r2: infer _R2) => unknown
-          ? ExtractRequestBody<A2>
+          ? ExtractRequestBodyInput<A2>
           : never
-        : ExtractRequestBody<A1>
+        : ExtractRequestBodyInput<A1>
       : never
-    : ExtractRequestBody<A0>
+    : ExtractRequestBodyInput<A0>
   : never;
 
 type ReplyData = HttpReply<unknown, HttpStatusCode, HttpReplyFormat>;

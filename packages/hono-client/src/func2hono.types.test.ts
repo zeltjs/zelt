@@ -3,7 +3,12 @@ import { response } from '@zeltjs/core';
 import { hc } from 'hono/client';
 import type { TypedResponse } from 'hono/types';
 import { describe, expectTypeOf, it } from 'vitest';
-import type { BuildAppType, ExtractResponse, Route } from './func2hono.types.js';
+import type {
+  BuildAppType,
+  ExtractHandlerBody,
+  ExtractResponse,
+  Route,
+} from './func2hono.types.js';
 
 type DummyHandler = () => Promise<{ id: string }>;
 
@@ -105,6 +110,18 @@ describe('validated route response status', () => {
     type Response = Awaited<ReturnType<ValidatedClient['validated']['$post']>>;
 
     expectTypeOf<Response['status']>().toEqualTypeOf<201 | 400>();
+  });
+});
+
+type TransformedInput = { name: string; age?: string };
+type TransformedOutput = { name: string; age: number };
+type TransformedHandler = (
+  req?: RequestBodyAccessor<TransformedOutput, TransformedInput>,
+) => Promise<ReplyData<{ message: string }, 201, 'json'>>;
+
+describe('validated route request body', () => {
+  it('uses the schema input type, before transforms, as the client body', () => {
+    expectTypeOf<ExtractHandlerBody<TransformedHandler>>().toEqualTypeOf<TransformedInput>();
   });
 });
 
