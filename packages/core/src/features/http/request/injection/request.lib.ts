@@ -14,6 +14,7 @@ import { resolveClientIp } from './resolve-client-ip.lib';
 
 declare const __zeltRequestBodyBrand: unique symbol;
 declare const __zeltRequestBodyType: unique symbol;
+declare const __zeltRequestBodyInputType: unique symbol;
 
 type RequestAccessorBase<TBody> = {
   body(): Promise<TBody>;
@@ -31,13 +32,18 @@ type RequestAccessorBase<TBody> = {
 
 export type RequestAccessor<TBody = unknown> = RequestAccessorBase<TBody>;
 
-export type RequestBodyAccessor<TBody> = RequestAccessor<TBody> & {
+// TInput is what a client sends before the schema's transforms; TBody is what the handler receives after them.
+export type RequestBodyAccessor<TBody, TInput = TBody> = RequestAccessor<TBody> & {
   [__zeltRequestBodyBrand]: true;
   readonly [__zeltRequestBodyType]: TBody;
+  readonly [__zeltRequestBodyInputType]: TInput;
 };
 
 export type ExtractRequestBody<H> =
   NonNullable<H> extends Record<typeof __zeltRequestBodyType, infer T> ? T : never;
+
+export type ExtractRequestBodyInput<H> =
+  NonNullable<H> extends Record<typeof __zeltRequestBodyInputType, infer T> ? T : never;
 
 export type HasRequestBody<H> =
   NonNullable<H> extends Record<typeof __zeltRequestBodyBrand, true> ? true : false;
@@ -80,7 +86,7 @@ export function request(): RequestAccessor<unknown>;
 export function request<Schema extends StandardSchemaV1>(
   schema: Schema,
   opts?: { target?: ValidationTarget },
-): RequestBodyAccessor<StandardSchemaV1.InferOutput<Schema>>;
+): RequestBodyAccessor<StandardSchemaV1.InferOutput<Schema>, StandardSchemaV1.InferInput<Schema>>;
 /** @throws {ZeltContextNotAvailableError | ZeltRouteConfigurationError | BadRequestException | UnsupportedMediaTypeException | AsyncValidationUnsupportedException | ValidationFailedException} */
 export function request<Schema extends StandardSchemaV1>(
   schema?: Schema,

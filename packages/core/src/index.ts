@@ -167,6 +167,7 @@ export type {
 export { middlewareOptions, middlewareValue, request } from './features/http/request/injection';
 export type {
   ExtractRequestBody,
+  ExtractRequestBodyInput,
   HasRequestBody,
   RequestAccessor,
   RequestBodyAccessor,

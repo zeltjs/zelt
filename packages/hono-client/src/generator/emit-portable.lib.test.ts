@@ -8,6 +8,7 @@ import { PortableAppTypeEmitterService } from './portable-app-type-emitter.servi
 import { PortableDtoController } from './test/fixtures/portable-dto.controller';
 import { PortableLicenseController } from './test/fixtures/portable-license.controller';
 import { PortableReplyController } from './test/fixtures/portable-reply.controller';
+import { PortableValidatedController } from './test/fixtures/portable-validated.controller';
 
 @Controller('/users')
 export class UserController {
@@ -380,6 +381,37 @@ describe('emitPortableAppType', () => {
       expect(result.value).toContain('status: 500');
       expect(result.value).not.toContain('HTTP_REPLY_BRAND');
       expect(result.value).not.toContain('headerOperations');
+      await expectGeneratedAppTypeToTypeCheck(result.value);
+    },
+    portableTestTimeout,
+  );
+
+  it(
+    'emits the validation error body without importing zelt packages',
+    async () => {
+      const metadata: HttpMetadata = {
+        controllers: [
+          {
+            basePath: '/portable-validated',
+            name: 'PortableValidatedController',
+            routes: [
+              { method: 'POST', path: '/', fullPath: '/portable-validated', methodName: 'create' },
+            ],
+          },
+        ],
+      };
+      const result = await emitter.emit({
+        metadata,
+        controllers: [PortableValidatedController],
+        distDir,
+        tsconfig,
+        projectRoot,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error(result.error.kind);
+      expect(result.value).toContain('status: 400');
+      expect(result.value).toContain('VALIDATION_FAILED');
+      expect(result.value).not.toContain('@zeltjs/');
       await expectGeneratedAppTypeToTypeCheck(result.value);
     },
     portableTestTimeout,
