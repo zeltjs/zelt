@@ -6,6 +6,7 @@ import {
   generateGraphqlRuntimeForResolvers,
   generateSdlForResolvers,
 } from './graphql-sdl-generator.lib';
+import type { ID } from './index';
 import { Query, Resolver } from './index';
 
 const tsconfig = resolve(__dirname, '../tsconfig.json');
@@ -248,6 +249,18 @@ class EnumMembersOverlapResolver {
   }
 }
 
+type ActiveId = ID<'active'> & { readonly brand: unique symbol };
+
+@Resolver()
+class BrandedDiscriminantResolver {
+  @Query()
+  item():
+    | { readonly kind: ActiveId; readonly detail: string }
+    | { kind: 'active'; readonly detail?: never } {
+    return { kind: 'active' as ActiveId, detail: 'x' };
+  }
+}
+
 @Resolver()
 class NonFiniteDiscriminantResolver {
   @Query()
@@ -264,6 +277,12 @@ it.each([
   [NonFiniteDiscriminantResolver, /non-finite.+Query.overflow/i],
 ])('rejects output that cannot be represented for %p', async (resolver, diagnostic) => {
   await expect(generateSdlForResolvers([resolver], { tsconfig })).rejects.toThrow(diagnostic);
+});
+
+it('rejects union members whose branded and plain discriminants have the same value', async () => {
+  await expect(
+    generateSdlForResolvers([BrandedDiscriminantResolver], { tsconfig }),
+  ).rejects.toThrow(/cannot distinguish.+at runtime/i);
 });
 
 it('rejects a scalar discriminant in a prebuilt union manifest', () => {
