@@ -7,10 +7,7 @@ import {
 import { assertName } from 'graphql';
 import type { GqlSchemaResolver, GraphqlArgsSchemaRef } from './analyze-gql-args.lib';
 import { extractGraphqlArgsRef, resolveGraphqlArgs } from './analyze-gql-args.lib';
-import {
-  createLegacyScalarLoader,
-  resolveLegacyScalarRefFromNode,
-} from './graphql-legacy-scalar.lib';
+import { createLegacyScalarReader } from './graphql-legacy-scalar.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import { analyzeGraphqlModels } from './graphql-model-analysis.lib';
 import type { ModelResolverInput, RuntimeResolverMetadata } from './graphql-model-method.lib';
@@ -224,6 +221,7 @@ const resolveDirectFieldParent = async (entry: DirectMethodEntry, state: Analysi
     parentType,
     reader,
   );
+  await state.outputCtx.loadScalarArgumentNames(paramNode);
   const parentDeclared = readDeclaredGraphqlName(parentType, paramNode, reader);
   if (!parentDeclared) {
     throw new Error(
@@ -411,19 +409,20 @@ const createAnalysisState = (
   options: GenerateSdlOptions,
 ): AnalysisState => {
   const registry = createGraphqlTypeRegistry(modelNames, options.onWarning);
-  const loadLegacyScalar = createLegacyScalarLoader(options);
+  const scalars = createLegacyScalarReader(cached, options);
   const reader: TsOutputReader = {
     checker: cached.checker,
     program: cached.program,
     ts: cached.ts,
+    readCustomScalarName: (_type, typeNode) => scalars.readArgumentName(typeNode),
   };
   const outputCtx: TsOutputContext = {
     reader,
     registry,
+    loadScalarArgumentNames: scalars.loadArgumentNames,
     resolveCustomScalar: async (_type, typeNode) => {
-      const ref = resolveLegacyScalarRefFromNode(typeNode, cached.checker, cached.ts);
-      if (!ref) return undefined;
-      const loaded = await loadLegacyScalar(ref);
+      const loaded = await scalars.loadScalar(typeNode);
+      if (!loaded) return undefined;
       return claimGraphqlScalar(registry, loaded.name, { ref: loaded.ref, scalar: loaded.scalar });
     },
   };

@@ -86,17 +86,39 @@ export const analyzeObjectUnionMember = (
   return { label, fields, discriminants, possibleProperties };
 };
 
+const sourceAdmitsDiscriminant = (
+  sourceProp: TSType,
+  entry: Discriminant,
+  reader: TsOutputReader,
+): boolean => {
+  const { checker } = reader;
+  const { value, type } = entry;
+  let plainType = type;
+  if (typeof value === 'string') {
+    plainType = checker.getStringLiteralType(value);
+  } else if (typeof value === 'number') {
+    plainType = checker.getNumberLiteralType(value);
+  }
+  const parts = sourceProp.isUnion() ? sourceProp.types : [sourceProp];
+  return parts.some(
+    (part) =>
+      readLiteralValue(part, reader) === value ||
+      checker.isTypeAssignableTo(type, part) ||
+      checker.isTypeAssignableTo(plainType, part),
+  );
+};
+
 const canValueMatchCandidate = (
   source: UnionMemberAnalysis,
   candidate: UnionMemberAnalysis,
-  { checker, ts }: TsOutputReader,
+  reader: TsOutputReader,
 ): boolean =>
   candidate.fields.every((field) => {
     const sourceProp = source.possibleProperties.get(field);
     if (!sourceProp) return true;
-    if (!hasDefinedPropertyValue(sourceProp, ts)) return false;
+    if (!hasDefinedPropertyValue(sourceProp, reader.ts)) return false;
     const entries = candidate.discriminants.get(field);
-    return !entries || entries.some((entry) => checker.isTypeAssignableTo(entry.type, sourceProp));
+    return !entries || entries.some((entry) => sourceAdmitsDiscriminant(sourceProp, entry, reader));
   });
 
 /** @throws {Error} */

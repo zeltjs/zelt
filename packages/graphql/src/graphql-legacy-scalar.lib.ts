@@ -138,7 +138,7 @@ const resolveLegacyScalarFromRefNode = (
   return resolveLegacyScalarRefFromNode(alias.type, checker, ts, new Set([...seen, alias]));
 };
 
-export const resolveLegacyScalarRefFromNode = (
+const resolveLegacyScalarRefFromNode = (
   typeNode: TSTypeNode | undefined,
   checker: TSTypeChecker,
   ts: TS,
@@ -152,7 +152,7 @@ export const resolveLegacyScalarRefFromNode = (
   return resolveLegacyScalarFromRefNode(typeNode, checker, ts, seen);
 };
 
-export const createLegacyScalarLoader = (options: LegacyScalarOptions) => {
+const createLegacyScalarLoader = (options: LegacyScalarOptions) => {
   const cache = new Map<string, Promise<LoadedLegacyScalar>>();
   const resolver = options.scalarResolver ?? options.schemaResolver ?? defaultScalarResolver;
 
@@ -171,5 +171,38 @@ export const createLegacyScalarLoader = (options: LegacyScalarOptions) => {
     })();
     cache.set(key, pending);
     return pending;
+  };
+};
+
+export const createLegacyScalarReader = (
+  { checker, ts }: { readonly checker: TSTypeChecker; readonly ts: TS },
+  options: LegacyScalarOptions,
+) => {
+  const load = createLegacyScalarLoader(options);
+  const argumentNames = new WeakMap<TSTypeNode, string>();
+
+  /** @throws {Error} */
+  const loadScalar = async (node: TSTypeNode | undefined) => {
+    const ref = resolveLegacyScalarRefFromNode(node, checker, ts);
+    return ref ? load(ref) : undefined;
+  };
+
+  /** @throws {Error} */
+  const loadArgumentNames = async (node: TSTypeNode | undefined): Promise<void> => {
+    if (!node || !ts.isTypeReferenceNode(node)) return;
+    for (const argument of node.typeArguments ?? []) {
+      const scalar = await loadScalar(argument);
+      if (scalar) {
+        argumentNames.set(argument, scalar.name);
+      } else {
+        await loadArgumentNames(argument);
+      }
+    }
+  };
+
+  return {
+    loadScalar,
+    loadArgumentNames,
+    readArgumentName: (node: TSTypeNode | undefined) => node && argumentNames.get(node),
   };
 };

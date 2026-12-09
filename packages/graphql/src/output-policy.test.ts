@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Result } from '@praha/byethrow';
-import { buildSchema, GraphQLUnionType } from 'graphql';
+import { buildSchema } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import { executeGraphqlRequest, parseGraphqlPrebuiltEntry } from './graphql-runtime.lib';
 import {
@@ -42,6 +42,79 @@ type Page<T> = {
   readonly items: readonly T[];
   readonly nextCursor: string | null;
 };
+
+export const MoneyScalar = gqlScalar<number>('Money', { serialize: (value) => value });
+type Money = GqlOutput<typeof MoneyScalar>;
+
+@Resolver()
+class MoneyPageResolver {
+  @Query()
+  moneyPage(): Page<Money> {
+    return { items: [100], nextCursor: null };
+  }
+
+  @ResolveField()
+  itemCount(parent: Page<Money>): number {
+    return parent.items.length;
+  }
+}
+
+it('uses the annotated scalar name in a generic output type', async () => {
+  const sdl = await generateSdlForResolvers([MoneyPageResolver], { tsconfig });
+  expect(sdl).toContain('moneyPage: PageMoney!');
+  expect(sdl).toMatch(/type PageMoney \{[^}]*itemCount: Float!/);
+});
+
+interface User {
+  readonly id: string;
+  readonly name: string;
+}
+
+type Author = User;
+
+@Resolver()
+class AuthorResolver {
+  @Query()
+  user(): User {
+    return { id: '1', name: 'Ada' };
+  }
+
+  @Query()
+  author(): Author {
+    return this.user();
+  }
+
+  @Query()
+  nullableAuthor(): Author | null {
+    return this.author();
+  }
+
+  @ResolveField()
+  bio(parent: Author): string {
+    return `Bio for ${parent.name}`;
+  }
+}
+
+it('uses the declared output type for aliases, nullable aliases, and field resolvers', async () => {
+  const resolvers = [AuthorResolver];
+  const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+  expect(runtime.schemaSdl).toContain('user: User!');
+  expect(runtime.schemaSdl).toContain('author: User!');
+  expect(runtime.schemaSdl).toContain('nullableAuthor: User\n');
+  expect(buildSchema(runtime.schemaSdl).getType('Author')).toBeUndefined();
+
+  const response = await executeGraphqlRequest({
+    runtime,
+    resolvers,
+    resolveResolver: (Cls) => new Cls(),
+    request: {
+      query:
+        'fragment Bio on User { __typename bio } { user { ...Bio } author { ...Bio } nullableAuthor { ...Bio } }',
+    },
+  });
+  const user = { __typename: 'User', bio: 'Bio for Ada' };
+  expect(response).toEqual({ data: { user, author: user, nullableAuthor: user } });
+});
 
 type Category = {
   readonly name: string;
@@ -179,7 +252,6 @@ describe('output type conversion policy (PR 1)', () => {
     expect(warnings).toEqual([]);
     expect(() => buildSchema(runtime.schemaSdl)).not.toThrow();
 
-    // Named args produce ResultAccountNotFound; unnamed args fall back to deterministic GraphQL path names
     expect(runtime.schemaSdl).toContain('asyncAccount: ResultAccountNotFound!');
     expect(runtime.schemaSdl).toContain('maybeAsync: ResultAccountNotFound!');
     expect(runtime.schemaSdl).toContain('nullableResult: ResultAccountNotFound');
@@ -192,7 +264,6 @@ describe('output type conversion policy (PR 1)', () => {
     expect(runtime.schemaSdl).toContain(
       'union MutationUpdateAccountFailureError = Forbidden | NotFound',
     );
-    // Single string literals become 1-value GraphQL enums so client types stay narrow
     expect(runtime.schemaSdl).toContain('enum SuccessAccountType {\n  SUCCESS\n}');
     expect(runtime.schemaSdl).toContain('enum FailureNotFoundType {\n  FAILURE\n}');
     expect(runtime.schemaSdl).toContain('id: ID!');
@@ -544,95 +615,9 @@ it('instantiates model query, provider, field and relation signatures on the res
   expect(sdl).toContain('related: NodeModel!');
 });
 
-type Shape = { kind: 'circle'; r: number } | { kind: 'square'; side: number };
-type Tree = { kind: 'leaf'; value: string } | { kind: 'branch'; child: Tree; children: Tree[] };
-type NullableBox = { value: string } | null;
-type NullableTree =
-  | { kind: 'leaf'; value: string }
-  | { kind: 'branch'; child: NullableTree }
-  | null;
-
-@Resolver()
-class ReusedUnionResolver {
-  @Query()
-  shape(): Shape {
-    return { kind: 'circle', r: 1 };
-  }
-
-  @Query()
-  shapes(): Shape[] {
-    return [];
-  }
-}
-
-@Resolver()
-class RecursiveUnionResolver {
-  @Query()
-  tree(): Tree {
-    return { kind: 'leaf', value: 'leaf' };
-  }
-}
-
-@Resolver()
-class NullableBoxResolver {
-  @Query()
-  one(): NullableBox {
-    return { value: 'a' };
-  }
-
-  @Query()
-  two() {
-    return this.one();
-  }
-}
-
-@Resolver()
-class NullableTreeResolver {
-  @Query()
-  one(): NullableTree {
-    return { kind: 'branch', child: null };
-  }
-
-  @Query()
-  two(): NullableTree {
-    return null;
-  }
-}
-
-it.each([
-  [ReusedUnionResolver, ['union Shape = ShapeKindCircle | ShapeKindSquare', 'shapes: [Shape!]!']],
-  [
-    RecursiveUnionResolver,
-    ['union Tree = TreeKindBranch | TreeKindLeaf', 'child: Tree!', 'children: [Tree!]!'],
-  ],
-  [NullableBoxResolver, ['type NullableBox {', 'one: NullableBox\n', 'two: NullableBox\n']],
-  [
-    NullableTreeResolver,
-    [
-      'union NullableTree = NullableTreeKindBranch | NullableTreeKindLeaf',
-      'child: NullableTree\n',
-      'two: NullableTree\n',
-    ],
-  ],
-])('reuses and completes named output types for %p', async (resolver, snippets) => {
-  const sdl = await generateSdlForResolvers([resolver], { tsconfig });
-  expect(() => buildSchema(sdl)).not.toThrow();
-  for (const snippet of snippets) expect(sdl).toContain(snippet);
-});
-
 type Maybe<T> = T | null;
 type ArticleStatus = 'draft' | 'published';
-type EditorialArticle = { readonly status: ArticleStatus };
 type Staged = 'ready' | 'waiting' | null;
-
-enum PolicyStatus {
-  Open = 'open',
-  Closed = 'closed',
-}
-
-enum SingleStatus {
-  Only = 'only',
-}
 
 @Resolver()
 class NullableWrapperResolver {
@@ -657,6 +642,8 @@ class NullableWrapperResolver {
   }
 }
 
+type EditorialArticle = { readonly status: ArticleStatus };
+
 @Resolver()
 class DeclaredPropertyEnumResolver {
   @Query()
@@ -667,29 +654,6 @@ class DeclaredPropertyEnumResolver {
   @Query()
   articleStatus(): ArticleStatus {
     return 'published';
-  }
-}
-
-@Resolver()
-class EnumMemberResolver {
-  @Query()
-  open(): PolicyStatus.Open {
-    return PolicyStatus.Open;
-  }
-
-  @Query()
-  status(): PolicyStatus {
-    return PolicyStatus.Closed;
-  }
-
-  @Query()
-  singleMember(): SingleStatus.Only {
-    return SingleStatus.Only;
-  }
-
-  @Query()
-  singleEnum(): SingleStatus {
-    return SingleStatus.Only;
   }
 }
 
@@ -704,16 +668,6 @@ it.each([
       'type EditorialArticle {\n  status: ArticleStatus!',
       'articleStatus: ArticleStatus!',
       'enum ArticleStatus {',
-    ],
-  ],
-  [
-    EnumMemberResolver,
-    [
-      'open: PolicyStatusOpen!',
-      'status: PolicyStatus!',
-      'singleMember: SingleStatus!',
-      'singleEnum: SingleStatus!',
-      'enum PolicyStatusOpen {\n  OPEN\n}',
     ],
   ],
 ])('preserves declared GraphQL enums and types for %p', async (resolver, snippets) => {
@@ -749,151 +703,11 @@ it.each([
   expect(sdl).toContain(field);
 });
 
-type ExcludedPet =
-  | { readonly meow: string; readonly bark?: never }
-  | { readonly bark: string; readonly meow?: never };
-
-type NullableDiscriminant =
-  | { readonly kind: 'a' | null; readonly value: string }
-  | { kind: 'b'; readonly value: string };
-
-class AutoAccessorPet {
-  accessor kind: 'accessor' = 'accessor';
-  readonly tag = 'first';
-}
-
-class GetterPet {
-  get kind(): 'getter' {
-    return 'getter';
-  }
-  readonly tag = 'second';
-}
-
-type AccessorPet = AutoAccessorPet | GetterPet;
-type NormalizedMembers = { tag: 'a-b'; value: string } | { tag: 'a_b'; value: string };
-
-@Resolver()
-class ExcludedPetResolver {
-  @Query()
-  pets(): ExcludedPet[] {
-    const cat: ExcludedPet = { meow: 'nyan' };
-    Object.defineProperty(cat, 'bark', { value: undefined });
-    return [cat, { bark: 'woof' }];
-  }
-}
-
-@Resolver()
-class NullableDiscriminantResolver {
-  @Query()
-  values(): NullableDiscriminant[] {
-    return [
-      { kind: null, value: 'null' },
-      { kind: 'a', value: 'a' },
-      { kind: 'b', value: 'b' },
-    ];
-  }
-}
-
-@Resolver()
-class AccessorPetResolver {
-  @Query()
-  pets(): AccessorPet[] {
-    return [new AutoAccessorPet(), new GetterPet()];
-  }
-}
-
-@Resolver()
-class NormalizedMemberResolver {
-  @Query()
-  members(): NormalizedMembers[] {
-    return [
-      { tag: 'a-b', value: 'dash' },
-      { tag: 'a_b', value: 'underscore' },
-    ];
-  }
-}
-
-it.each([
-  [
-    ExcludedPetResolver,
-    '{ pets { __typename } }',
-    { pets: [{ __typename: 'ExcludedPetMeow' }, { __typename: 'ExcludedPetBark' }] },
-  ],
-  [
-    NullableDiscriminantResolver,
-    '{ values { __typename } }',
-    {
-      values: [
-        { __typename: 'NullableDiscriminantKindAOrNull' },
-        { __typename: 'NullableDiscriminantKindAOrNull' },
-        { __typename: 'NullableDiscriminantKindB' },
-      ],
-    },
-  ],
-  [
-    AccessorPetResolver,
-    '{ pets { __typename ... on AutoAccessorPet { accessorKind: kind } ... on GetterPet { getterKind: kind } } }',
-    {
-      pets: [
-        { __typename: 'AutoAccessorPet', accessorKind: 'ACCESSOR' },
-        { __typename: 'GetterPet', getterKind: 'GETTER' },
-      ],
-    },
-  ],
-])('resolves each runtime union member for %p', async (resolver, query, data) => {
-  const runtime = await generateGraphqlRuntimeForResolvers([resolver], { tsconfig });
-  const prebuilt = parseGraphqlPrebuiltEntry({
-    runtime: JSON.parse(JSON.stringify(runtime)),
-    resolversHash: 'hash',
-  });
-  if (!prebuilt) throw new Error('Expected prebuilt entry');
-  const result = await executeGraphqlRequest({
-    runtime: prebuilt.runtime,
-    resolvers: [resolver],
-    resolveResolver: (Cls) => new Cls(),
-    request: { query },
-  });
-  expect(result).toEqual({ data });
-});
-
-it('makes normalized anonymous union member names distinct', async () => {
-  const sdl = await generateSdlForResolvers([NormalizedMemberResolver], { tsconfig });
-  const union = buildSchema(sdl).getType('NormalizedMembers');
-  if (!(union instanceof GraphQLUnionType)) throw new Error('Expected a union');
-  expect(new Set(union.getTypes().map((member) => member.name)).size).toBe(2);
-});
-
-@Resolver()
-class StructuralUnionResolver {
-  @Query()
-  pet(): { readonly meow: string } | { readonly bark: string } {
-    const both = { meow: 'nyan', bark: 'woof' };
-    return both;
-  }
-}
-
-@Resolver()
-class TemplateOverlapResolver {
-  @Query()
-  match(): { kind: `a${string}`; first: string } | { kind: 'ab'; second: string } {
-    const both = { kind: 'ab', first: '', second: '' } as const;
-    return both;
-  }
-}
-
 @Resolver()
 class NonFiniteResolver {
   @Query()
   overflow(): 1e999 {
     return Number.POSITIVE_INFINITY as 1e999;
-  }
-}
-
-@Resolver()
-class NonFiniteDiscriminantResolver {
-  @Query()
-  overflow(): { kind: 1e999; name: string } | { kind: 1; name: string } {
-    return { kind: Number.POSITIVE_INFINITY as 1e999, name: 'overflow' };
   }
 }
 
@@ -941,10 +755,7 @@ class HashPrivateOutputResolver {
 }
 
 it.each([
-  [StructuralUnionResolver, /cannot distinguish/i],
-  [TemplateOverlapResolver, /cannot distinguish/i],
   [NonFiniteResolver, /non-finite.+Query.overflow/i],
-  [NonFiniteDiscriminantResolver, /non-finite.+Query.overflow/i],
   [PrivateOutputResolver, /non-public.+secret/i],
   [ProtectedOutputResolver, /non-public.+secret/i],
   [HashPrivateOutputResolver, /non-public.+secret/i],

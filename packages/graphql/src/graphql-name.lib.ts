@@ -16,10 +16,6 @@ export const toGraphqlTypeName = (value: string): string => {
   return /^[A-Za-z_]/.test(name) ? name : `_${name}`;
 };
 
-/**
- * Converts a TypeScript string literal to a GraphQL EnumValue identifier.
- * Returns undefined when the literal has no ASCII alphanumeric characters (e.g. "" or "---").
- */
 export const toEnumValue = (value: string): string | undefined => {
   if (!/[A-Za-z0-9]/.test(value)) return undefined;
   const normalized = value

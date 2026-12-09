@@ -76,8 +76,6 @@ export const readFirstParameterType = (
     : undefined;
 };
 
-// Runtime methods are looked up by their property key, so computed names and overloads map to
-// the one implementation that runs; overload signatures carry no body.
 export const findImplementationMethod = (
   classNode: Class,
   name: string,
@@ -93,13 +91,11 @@ export const findImplementationMethod = (
   return signature ? { classNode, declaration, signature } : undefined;
 };
 
-/** The resolver's decorated methods, driven by the runtime metadata rather than the syntax. */
 export const readModelMethods = (
   input: ModelResolverInput,
   reader: ModelTypeReader,
 ): readonly ModelMethod[] => {
   return input.metadata.methods.flatMap(({ name, props }) => {
-    // Symbol-keyed methods have no GraphQL field name to resolve.
     if (typeof name !== 'string') return [];
     const decorated = decoration(props);
     const method = decorated && findImplementationMethod(input.classNode, name, reader);

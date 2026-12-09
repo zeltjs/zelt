@@ -103,7 +103,6 @@ const readEnumName = (type: TSType, reader: TsOutputReader): DeclaredGraphqlName
 };
 
 type ResolvedNodeAlias = {
-  readonly node: import('typescript').TypeReferenceNode;
   readonly symbol: TSSymbol;
   readonly typeArgs: readonly TSType[];
   readonly argNodes: readonly TSTypeNode[];
@@ -123,7 +122,8 @@ const isUserTypeAlias = (symbol: TSSymbol, reader: TsOutputReader): boolean => {
   );
 };
 
-const resolveNodeAliasSymbol = (
+const resolveMatchingNodeAlias = (
+  type: TSType,
   typeNode: TSTypeNode | undefined,
   reader: TsOutputReader,
 ): ResolvedNodeAlias | undefined => {
@@ -132,9 +132,10 @@ const resolveNodeAliasSymbol = (
   if (!raw) return undefined;
   const symbol = unwrapAliasSymbol(raw, reader);
   if (!isUserTypeAlias(symbol, reader)) return undefined;
-  const argNodes = typeNode.typeArguments ? [...typeNode.typeArguments] : [];
+  if (reader.checker.getTypeFromTypeNode(typeNode) !== type) return undefined;
+  const argNodes = typeNode.typeArguments ?? [];
   const typeArgs = argNodes.map((n) => reader.checker.getTypeFromTypeNode(n));
-  return { node: typeNode, symbol, typeArgs, argNodes };
+  return { symbol, typeArgs, argNodes };
 };
 
 const primitiveArgName = (
@@ -223,7 +224,7 @@ const nameArrayTypeArgument = (
   };
 };
 
-export const nameTypeArgument = (
+const nameTypeArgument = (
   type: TSType,
   typeNode: TSTypeNode | undefined,
   reader: TsOutputReader,
@@ -340,15 +341,11 @@ export const genericBaseSymbolName = (type: TSType, reader: TsOutputReader): str
 };
 
 const readFromNodeAlias = (
-  type: TSType,
-  typeNode: TSTypeNode | undefined,
+  nodeAlias: ResolvedNodeAlias | undefined,
   reader: TsOutputReader,
   depth: number,
 ): DeclaredGraphqlName | undefined => {
-  const nodeAlias = resolveNodeAliasSymbol(typeNode, reader);
   if (!nodeAlias) return undefined;
-  const nodeType = reader.checker.getTypeFromTypeNode(nodeAlias.node);
-  if (nodeType !== type) return undefined;
   return combineSymbolAndArgs(
     nodeAlias.symbol,
     nodeAlias.typeArgs,
@@ -372,6 +369,21 @@ const readDeclaredFromSymbol = (
   return combineSymbolAndArgs(symbol, refArgs, [], reader, depth);
 };
 
+const readDeclaredNameWithAlias = (
+  type: TSType,
+  typeNode: TSTypeNode | undefined,
+  reader: TsOutputReader,
+  depth: number,
+): DeclaredGraphqlName | undefined => {
+  const nodeAlias = resolveMatchingNodeAlias(type, typeNode, reader);
+  if (nodeAlias && nodeAlias.symbol === (type.aliasSymbol ?? type.getSymbol())) {
+    return (
+      readFromNodeAlias(nodeAlias, reader, depth) ?? readDeclaredFromSymbol(type, reader, depth)
+    );
+  }
+  return readDeclaredFromSymbol(type, reader, depth) ?? readFromNodeAlias(nodeAlias, reader, depth);
+};
+
 export const readDeclaredGraphqlName = (
   type: TSType,
   typeNode: TSTypeNode | undefined,
@@ -379,11 +391,7 @@ export const readDeclaredGraphqlName = (
   depth = 0,
 ): DeclaredGraphqlName | undefined => {
   if (depth > 20 || (type.flags & reader.ts.TypeFlags.TypeParameter) !== 0) return undefined;
-  return (
-    readEnumName(type, reader) ??
-    readFromNodeAlias(type, typeNode, reader, depth) ??
-    readDeclaredFromSymbol(type, reader, depth)
-  );
+  return readEnumName(type, reader) ?? readDeclaredNameWithAlias(type, typeNode, reader, depth);
 };
 
 export type UnnamedMemberDescriptor = {
