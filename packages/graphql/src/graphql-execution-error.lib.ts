@@ -1,6 +1,23 @@
-import type { GraphQLError } from 'graphql';
+import { GraphQLError } from 'graphql';
 import type { GraphqlArgsValidationError } from './args.lib';
 import { findGraphqlArgsRejection, isThenable } from './args.lib';
+
+class PublicGraphqlError extends GraphQLError {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message, { extensions: { code } });
+  }
+}
+
+export const graphqlError = (options: {
+  readonly code: string;
+  readonly message: string;
+}): GraphQLError => new PublicGraphqlError(options.code, options.message);
+
+export const getPublicGraphqlError = (error: GraphQLError): PublicGraphqlError | undefined =>
+  error.originalError instanceof PublicGraphqlError ? error.originalError : undefined;
 
 // The wrapper carries no path or extensions, so graphql-js locates it as a fresh
 // field error and the callback's own GraphQLError data never reaches the response.
@@ -21,7 +38,13 @@ const toError = (value: unknown): Error =>
     : new Error('GraphQL callback threw a non-Error value', { cause: value });
 
 const toCallbackFailure = (error: unknown): unknown => {
-  if (error instanceof GraphqlCallbackFailure || findGraphqlArgsRejection(error)) return error;
+  if (
+    error instanceof GraphqlCallbackFailure ||
+    error instanceof PublicGraphqlError ||
+    findGraphqlArgsRejection(error)
+  ) {
+    return error;
+  }
   return new GraphqlCallbackFailure(toError(error));
 };
 

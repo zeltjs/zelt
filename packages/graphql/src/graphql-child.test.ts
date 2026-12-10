@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readGraphqlArgs } from './args.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import { getGraphqlControllerMetadata, getResolverMetadata } from './graphql-metadata.lib';
-import { args, graphql, Mutation, Query, ResolveField, Resolver } from './index';
+import { args, graphql, graphqlError, Mutation, Query, ResolveField, Resolver } from './index';
 import { computeGraphqlPrebuiltHash } from './prebuilt-hash.lib';
 
 type UserPublic = {
@@ -24,6 +24,10 @@ type UserPublic = {
 };
 
 const databaseFailure = new Error('private database failure');
+const graphFailure = new GraphQLError('private resolver message', {
+  path: ['fabricated'],
+  extensions: { code: 'SERVICE_CONNECT_ERROR', privateValue: 'private extension' },
+});
 
 @Resolver()
 class UserResolver {
@@ -37,9 +41,13 @@ class UserResolver {
   }
 
   graphError(): UserPublic {
-    throw new GraphQLError('private resolver message', {
-      path: ['fabricated'],
-      extensions: { code: 'GRAPHQL_ARGS_VALIDATION_FAILED', privateValue: 'private extension' },
+    throw graphFailure;
+  }
+
+  async publicError(): Promise<UserPublic> {
+    throw graphqlError({
+      code: 'SERVICE_CONNECT_ERROR',
+      message: 'Service is temporarily unavailable.',
     });
   }
 
@@ -417,6 +425,7 @@ describe('GraphQL HTTP protocol', () => {
                   broken: UserPublic!
                   databaseUser: UserPublic
                   graphError: UserPublic
+                  publicError: UserPublic
                   checkedUser(quantity: Int!, token: String!): UserPublic
                 }
                 type Mutation { createUser: UserPublic }
@@ -430,6 +439,7 @@ describe('GraphQL HTTP protocol', () => {
                   broken: { resolver: 'UserResolver', method: 'missing' },
                   databaseUser: { resolver: 'UserResolver', method: 'databaseUser' },
                   graphError: { resolver: 'UserResolver', method: 'graphError' },
+                  publicError: { resolver: 'UserResolver', method: 'publicError' },
                   checkedUser: { resolver: 'UserResolver', method: 'checkedUser' },
                 },
                 Mutation: { createUser: { resolver: 'UserResolver', method: 'createUser' } },
@@ -487,29 +497,60 @@ describe('GraphQL HTTP protocol', () => {
     }
   });
 
-  it('passes the original resolver exception to the parent HTTP error handler', async () => {
-    const seen: Error[] = [];
-    @ErrorHandler
-    class ResolverErrorHandler {
-      onError(error: Error) {
-        seen.push(error);
-        return Response.json({ code: 'UNAVAILABLE' }, { status: 503 });
+  it.each([
+    { field: 'databaseUser', failure: databaseFailure },
+    { field: 'graphError', failure: graphFailure },
+  ])(
+    'passes the original exception from $field to the HTTP error handler',
+    async ({ field, failure }) => {
+      const seen: Error[] = [];
+      @ErrorHandler
+      class ResolverErrorHandler {
+        onError(error: Error) {
+          seen.push(error);
+          return Response.json({ code: 'UNAVAILABLE' }, { status: 503 });
+        }
       }
-    }
 
-    await withEndpoint(
-      async (request) => {
-        const query = '{ user { id } databaseUser { id } }';
-        const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
-        expect(response.status).toBe(503);
-        expect(await response.json()).toEqual({ code: 'UNAVAILABLE' });
-        expect(seen).toHaveLength(1);
-        expect(seen[0]).toBe(databaseFailure);
-      },
-      { rethrowResolverErrors: true },
-      [ResolverErrorHandler],
-    );
-  });
+      await withEndpoint(
+        async (request) => {
+          const query = `{ user { id } publicError { id } ${field} { id } }`;
+          const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+          expect(response.status).toBe(503);
+          expect(await response.json()).toEqual({ code: 'UNAVAILABLE' });
+          expect(seen).toHaveLength(1);
+          expect(seen[0]).toBe(failure);
+        },
+        { rethrowResolverErrors: true },
+        [ResolverErrorHandler],
+      );
+    },
+  );
+
+  it.each([false, true])(
+    'returns public field errors with rethrow %s',
+    async (rethrowResolverErrors) => {
+      await withEndpoint(
+        async (request) => {
+          const query = '{ user { id } service: publicError { id } }';
+          const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+          expect(response.status).toBe(200);
+          expect(await response.json()).toEqual({
+            data: { user: { id: '1' }, service: null },
+            errors: [
+              {
+                message: 'Service is temporarily unavailable.',
+                locations: [{ line: 1, column: 15 }],
+                path: ['service'],
+                extensions: { code: 'SERVICE_CONNECT_ERROR' },
+              },
+            ],
+          });
+        },
+        { rethrowResolverErrors },
+      );
+    },
+  );
 
   it.each([false, true])(
     'returns safe Zelt argument issues with rethrow %s',

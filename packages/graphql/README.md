@@ -206,12 +206,29 @@ details with `INTERNAL_ERROR`. The GraphQL response retains partial data and
 field paths. Request validation and `args(schema)` validation continue to
 return GraphQL errors with details clients can use to correct their input.
 
+Return business outcomes as values defined in your GraphQL schema. For a
+field failure that clients need to identify in `errors`, throw an error
+created by `graphqlError()` with a stable code and a message safe to expose.
+
+```ts
+import { graphqlError } from '@zeltjs/graphql';
+
+throw graphqlError({
+  code: 'SERVICE_CONNECT_ERROR',
+  message: 'Service is temporarily unavailable.',
+});
+```
+
+The code appears in `errors[].extensions.code`. GraphQL retains the data
+from successful fields according to the schema's nullability rules.
+
 Set `rethrowResolverErrors: true` on `graphql()` to pass exceptions from
 resolver execution, including model callbacks and custom output codecs, to
-your HTTP `@ErrorHandler`. The handler owns the HTTP response. When an
-operation reports multiple resolver exceptions, Zelt passes the first in the
-returned error list. This setting applies after execution, so writes already
-performed by a mutation still take effect.
+your HTTP `@ErrorHandler`. Zelt keeps errors from `graphqlError()` in the
+GraphQL response in both modes. When an operation reports unexpected resolver
+exceptions, the handler receives the first in the returned error list and
+owns the entire HTTP response. This setting applies after execution, so
+writes already performed by a mutation still take effect.
 
 By default, the selected mutation operation may request at most one root
 mutation field. Root fields selected through fragments count. Fields merged

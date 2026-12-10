@@ -4,7 +4,11 @@ import { GraphQLError } from 'graphql';
 import { createHandler } from 'graphql-http';
 import { match, P } from 'ts-pattern';
 import { GRAPHQL_ARGS_VALIDATION_FAILED } from './args.lib';
-import { getGraphqlArgsRejection, getGraphqlCallbackError } from './graphql-execution-error.lib';
+import {
+  getGraphqlArgsRejection,
+  getGraphqlCallbackError,
+  getPublicGraphqlError,
+} from './graphql-execution-error.lib';
 import type { GraphqlExecution } from './graphql-runtime.lib';
 
 // graphql-http owns protocol decisions; this adapter only translates Zelt I/O.
@@ -48,6 +52,9 @@ const toPublicError = (
   });
 
 const publicFieldError = (error: GraphQLError, logger: LoggerService): GraphQLError => {
+  const publicError = getPublicGraphqlError(error);
+  if (publicError) return toPublicError(error, publicError.message, { code: publicError.code });
+
   const validation = getGraphqlArgsRejection(error);
   if (validation) {
     const issues = validation.issues.map(({ message, path }) => ({
