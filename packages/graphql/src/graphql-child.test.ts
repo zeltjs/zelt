@@ -362,6 +362,7 @@ describe.each(['sync', 'async'] as const)('GraphQL HTTP context mode: %s', (cont
 describe('GraphQL HTTP protocol', () => {
   const withEndpoint = async (
     run: (request: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>,
+    options: { readonly singleMutation?: boolean } = {},
   ) => {
     const resolversHash = await computeGraphqlPrebuiltHash('/graphql', [UserResolver]);
     const prebuilt: ZeltPrebuilt = {
@@ -371,14 +372,17 @@ describe('GraphQL HTTP protocol', () => {
           graphql: {
             runtime: {
               schemaSdl:
-                'type Query { user: UserPublic byInt(value: Int!): UserPublic broken: UserPublic! } type Mutation { createUser: UserPublic } type UserPublic { id: ID! name: String! }',
+                'type Query { user: UserPublic byInt(value: Int!): UserPublic broken: UserPublic! } type Mutation { createUser: UserPublic renameUser: UserPublic } type UserPublic { id: ID! name: String! }',
               bindings: {
                 Query: {
                   user: { resolver: 'UserResolver', method: 'user' },
                   byInt: { resolver: 'UserResolver', method: 'user' },
                   broken: { resolver: 'UserResolver', method: 'missing' },
                 },
-                Mutation: { createUser: { resolver: 'UserResolver', method: 'createUser' } },
+                Mutation: {
+                  createUser: { resolver: 'UserResolver', method: 'createUser' },
+                  renameUser: { resolver: 'UserResolver', method: 'createUser' },
+                },
               },
             },
             resolversHash,
@@ -387,7 +391,7 @@ describe('GraphQL HTTP protocol', () => {
       },
     };
     const running = await createApp([
-      http({ children: [graphql({ path: '/graphql', resolvers: [UserResolver] })] }),
+      http({ children: [graphql({ path: '/graphql', resolvers: [UserResolver], ...options })] }),
     ]).createRuntime({ prebuilt });
     try {
       await run((path, init) => running.http.request(path, init));
@@ -498,6 +502,94 @@ describe('GraphQL HTTP protocol', () => {
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({
         errors: [{ message: expect.stringContaining('Cannot query field') }],
+      });
+    });
+  });
+
+  describe('singleMutation', () => {
+    const sendMutation = (
+      request: (path: string, init?: RequestInit) => Promise<Response>,
+      query: string,
+    ) =>
+      request('/graphql', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/graphql-response+json',
+        },
+        body: JSON.stringify({ query }),
+      });
+
+    it.each([
+      ['two root fields', 'mutation { createUser { id } renameUser { id } }'],
+      ['aliases of one field', 'mutation { a: createUser { id } b: createUser { id } }'],
+      [
+        'fields spread from fragments',
+        'mutation { ...Create ... on Mutation { renameUser { id } } } fragment Create on Mutation { createUser { id } }',
+      ],
+    ])('rejects %s before running any resolver', async (_name, query) => {
+      await withEndpoint(
+        async (request) => {
+          const response = await sendMutation(request, query);
+          expect(response.status).toBe(400);
+          expect(await response.json()).toEqual({
+            errors: [
+              expect.objectContaining({
+                message: expect.stringContaining('must select exactly one root field'),
+              }),
+            ],
+          });
+        },
+        { singleMutation: true },
+      );
+    });
+
+    it.each([
+      ['one root field', 'mutation { createUser { id } }', { createUser: { id: '2' } }],
+      [
+        'one root field with __typename',
+        'mutation { __typename createUser { id } }',
+        { __typename: 'Mutation', createUser: { id: '2' } },
+      ],
+      [
+        'the same field selected twice under one response key',
+        'mutation { createUser { id } createUser { name } }',
+        { createUser: { id: '2', name: 'Grace' } },
+      ],
+    ])('executes %s', async (_name, query, data) => {
+      await withEndpoint(
+        async (request) => {
+          const response = await sendMutation(request, query);
+          expect(response.status).toBe(200);
+          expect(await response.json()).toEqual({ data });
+        },
+        { singleMutation: true },
+      );
+    });
+
+    it('leaves queries with several root fields unrestricted', async () => {
+      await withEndpoint(
+        async (request) => {
+          const response = await sendMutation(request, '{ user { id } byInt(value: 1) { id } }');
+          expect(response.status).toBe(200);
+          expect(await response.json()).toEqual({
+            data: { user: { id: '1' }, byInt: { id: '1' } },
+          });
+        },
+        { singleMutation: true },
+      );
+    });
+
+    it('executes several root mutation fields when the option is off', async () => {
+      await withEndpoint(async (request) => {
+        const response = await sendMutation(
+          request,
+          'mutation { createUser { id } renameUser { id } }',
+        );
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          data: { createUser: { id: '2' }, renameUser: { id: '2' } },
+        });
       });
     });
   });
