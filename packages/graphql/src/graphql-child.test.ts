@@ -524,9 +524,10 @@ describe('GraphQL HTTP protocol', () => {
       ['two root fields', 'mutation { createUser { id } renameUser { id } }'],
       ['aliases of one field', 'mutation { a: createUser { id } b: createUser { id } }'],
       [
-        'fields spread from fragments',
-        'mutation { ...Create ... on Mutation { renameUser { id } } } fragment Create on Mutation { createUser { id } }',
+        'one field spread from a fragment',
+        'mutation { ...Create } fragment Create on Mutation { createUser { id } }',
       ],
+      ['one field inside an inline fragment', 'mutation { ... on Mutation { createUser { id } } }'],
     ])('rejects %s before running any resolver', async (_name, query) => {
       await withEndpoint(
         async (request) => {
@@ -550,11 +551,6 @@ describe('GraphQL HTTP protocol', () => {
         'one root field with __typename',
         'mutation { __typename createUser { id } }',
         { __typename: 'Mutation', createUser: { id: '2' } },
-      ],
-      [
-        'the same field selected twice under one response key',
-        'mutation { createUser { id } createUser { name } }',
-        { createUser: { id: '2', name: 'Grace' } },
       ],
     ])('executes %s', async (_name, query, data) => {
       await withEndpoint(

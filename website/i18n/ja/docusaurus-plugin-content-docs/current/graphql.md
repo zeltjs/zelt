@@ -1039,7 +1039,7 @@ HTTP レベルの処理は `graphql-http`、実行は `graphql-js` に準拠し�
 - **メソッド**: `GET` は Query のみ、`POST` は Query と Mutation を受け付けます。
 - **ヘッダー**: `POST` 時の `Content-Type: application/json` をサポートし、`Accept: application/graphql-response+json` に対応しています。
 - **ステータスコード**: `application/graphql-response+json` 利用時、構文エラー・検証エラー・変数エラーは HTTP 400、実行結果は HTTP 200 となります。
-- **1リクエスト1 mutation**: `graphql({ singleMutation: true })` を指定すると、root のフィールドを2つ以上選ぶ mutation を検証エラーとして拒否します。resolver は一つも実行されません。root の mutation フィールドは共通のトランザクションなしに順に実行されるため、一つが失敗しても、ほかのフィールドの副作用は確定したまま残ります。まとめて処理したいときは、その処理を行う mutation を用意してください。GraphQL の仕様では root の mutation フィールドを複数選べるため、既定では無効です。
+- **1リクエスト1 mutation**: `graphql({ singleMutation: true })` を指定すると、root にフィールドを1つだけ直接書いた mutation 以外を検証エラーとして拒否します。root に fragment を書いた場合も拒否します。resolver は一つも実行されません。root の mutation フィールドは共通のトランザクションなしに順に実行されるため、一つが失敗しても、ほかのフィールドの副作用は確定したまま残ります。まとめて処理したいときは、その処理を行う mutation を用意してください。GraphQL の仕様では root の mutation フィールドを複数選べるため、既定では無効です。
 
 ## model と連携しない Query
 

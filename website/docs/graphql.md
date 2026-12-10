@@ -1029,7 +1029,7 @@ HTTP transport conforms to `graphql-http` and execution is powered by `graphql-j
 - **Methods**: `GET` accepts queries; `POST` accepts queries and mutations.
 - **Headers**: Supports `Content-Type: application/json` and `Accept: application/graphql-response+json`.
 - **Status Codes**: When using `application/graphql-response+json`, syntax errors, validation errors, and variable errors return HTTP 400; execution results return HTTP 200.
-- **One mutation per request**: `graphql({ singleMutation: true })` rejects a mutation operation that selects more than one root field as a validation error, before any resolver runs. Root mutation fields run one after another without a shared transaction, so when one fails the others have already committed their side effects. Expose a mutation that does the combined work instead. The option is off by default because the GraphQL specification allows several root mutation fields.
+- **One mutation per request**: `graphql({ singleMutation: true })` rejects a mutation operation as a validation error, before any resolver runs, unless its root selects exactly one field written directly without fragments. Root mutation fields run one after another without a shared transaction, so when one fails the others have already committed their side effects. Expose a mutation that does the combined work instead. The option is off by default because the GraphQL specification allows several root mutation fields.
 
 ## Queries without model resolution
 

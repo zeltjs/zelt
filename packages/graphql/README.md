@@ -201,8 +201,9 @@ Clients should send `Content-Type: application/json` for POST and use
 errors from execution results by HTTP status. Model batching is internal
 and does not enable arrays of GraphQL HTTP requests.
 
-`graphql({ singleMutation: true })` rejects a mutation operation that selects
-more than one root field, before any resolver runs. GraphQL runs root mutation
+`graphql({ singleMutation: true })` rejects a mutation operation unless its
+root selects exactly one field written directly, without fragments, before any
+resolver runs. GraphQL runs root mutation
 fields one after another without a shared transaction, so when one fails the
 others have already committed their side effects. Expose a mutation that does
 the combined work instead. The option is off by default because the GraphQL
