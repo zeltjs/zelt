@@ -1,11 +1,16 @@
-import type { ControllerClass, HttpMetadata } from './http.types';
+import type {
+  ControllerClass,
+  HttpControllerMetadata,
+  HttpMetadata,
+  HttpMountableFeatureModule,
+} from './http.types';
 import type { ControllerRouteInfo } from './routing';
 import { collectControllerRouteInfo, joinPath } from './routing';
 
-export const prefixControllerMetadata = (
-  info: ControllerRouteInfo,
+export const prefixControllerMetadata = <T extends ControllerRouteInfo>(
+  info: T,
   prefix: string,
-): ControllerRouteInfo => {
+): T => {
   if (prefix === '/' || prefix === '') return info;
   return {
     ...info,
@@ -23,10 +28,20 @@ export const prefixHttpMetadata = (metadata: HttpMetadata, prefix: string): Http
   ),
 });
 
+// A module that delegates its blueprint to another module has already been recorded by it, so
+// only modules not yet at the front are added.
+export const mountControllerMetadata = (
+  info: HttpControllerMetadata,
+  module: HttpMountableFeatureModule,
+): HttpControllerMetadata =>
+  info.modules[0] === module ? info : { ...info, modules: [module, ...info.modules] };
+
 export const collectOwnControllerMetadata = (
   controllers: readonly ControllerClass[],
   prefix: string,
-): readonly ControllerRouteInfo[] =>
-  controllers.map((controller) =>
-    prefixControllerMetadata(collectControllerRouteInfo(controller), prefix),
-  );
+): readonly HttpControllerMetadata[] =>
+  controllers.map((controller) => ({
+    ...prefixControllerMetadata(collectControllerRouteInfo(controller), prefix),
+    controller,
+    modules: [],
+  }));

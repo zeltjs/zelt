@@ -39,10 +39,13 @@ describe('toRelativeImport', () => {
   });
 });
 
+class UserController {}
+
 describe('emitAppType', () => {
   const controllers: readonly ControllerWithSource[] = [
     {
       basePath: '/users',
+      controller: UserController,
       name: 'UserController',
       source: { filePath: '/app/src/user.controller.ts', exportName: 'UserController' },
       routes: [
@@ -70,6 +73,20 @@ describe('emitAppType', () => {
   it('strips .ts extension from import path', () => {
     const out = emitAppType({ controllers, distDir: '/app/generated' });
     expect(out).not.toContain('.ts');
+  });
+
+  it('imports a controller mounted at several paths once', () => {
+    const remounted = controllers.flatMap((controller) => [
+      controller,
+      {
+        ...controller,
+        basePath: '/v2/users',
+        routes: [{ method: 'GET', path: '/:id', fullPath: '/v2/users/:id', methodName: 'show' }],
+      },
+    ]);
+    const out = emitAppType({ controllers: remounted, distDir: '/app/generated' });
+    expect(out.match(/import type \{ UserController \}/g)).toHaveLength(1);
+    expect(out).toContain("Route<'GET', '/v2/users/:id', typeof UserController.prototype.show>");
   });
 
   it('marks file as generated', () => {

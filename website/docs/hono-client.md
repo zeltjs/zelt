@@ -52,6 +52,36 @@ export default defineConfig({
 | `entry` | `string` | config.entry | Path to built app module |
 | `outDir` | `string` | `'./generated'` | Output directory |
 | `output` | `string` | `'app-type.ts'` | Output filename |
+| `module` | `HttpMountableFeatureModule` | every controller in the app | Generate only the controllers of this http module |
+
+### Generating a single module
+
+Controllers that cannot be imported from source, such as the endpoint that `graphql()` mounts, stop generation. Put the controllers the client calls in their own `http()` module and pass it as `module`. Route paths keep the prefixes of the modules they are mounted under. Controllers are matched by the module they are mounted through, so other modules that reuse the same controller class or class name are left out, and a module mounted in several places generates routes for each mount.
+
+```typescript
+import { defineConfig } from '@zeltjs/cli';
+import { Controller, createApp, Get, http } from '@zeltjs/core';
+import { graphql } from '@zeltjs/graphql';
+import { honoClientPlugin } from '@zeltjs/hono-client';
+
+@Controller('/users')
+export class UserController {
+  @Get('/')
+  list() {
+    return [{ id: '1' }];
+  }
+}
+
+export const commands = http({ path: '/commands', controllers: [UserController] });
+export const app = createApp([
+  http({ children: [commands, graphql({ path: '/graphql', resolvers: [] })] }),
+]);
+
+export default defineConfig({
+  app: () => app,
+  plugins: [honoClientPlugin({ module: commands })],
+});
+```
 
 ## Generating AppType
 

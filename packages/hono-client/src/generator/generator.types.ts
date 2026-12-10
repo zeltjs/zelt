@@ -10,6 +10,7 @@ export type RouteInfo = {
 export type ControllerClass = new (...args: never[]) => object;
 
 export type ControllerRouteInfo = {
+  readonly controller: ControllerClass;
   readonly basePath: string;
   readonly name: string;
   readonly routes: readonly RouteInfo[];
@@ -35,5 +36,4 @@ export type GenerateOptions = StandardGenerateOptions | PortableGenerateOptions;
 
 export type HttpAppLike = {
   getMetadata: () => HttpMetadata;
-  getControllers: () => readonly ControllerClass[];
 };

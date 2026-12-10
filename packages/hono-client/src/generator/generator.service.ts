@@ -1,4 +1,4 @@
-import { Injectable, ZeltDecoratorUsageError } from '@zeltjs/core';
+import { Injectable } from '@zeltjs/core';
 import { describeControllerSourceError, resolveControllerSources } from './controller-sources.lib';
 import { emitAppType } from './emit.lib';
 import { ZeltHonoClientGenerationError } from './generator.errors';
@@ -10,31 +10,21 @@ import { PortableAppTypeEmitterService } from './portable-app-type-emitter.servi
 export class GeneratorService {
   private readonly portableEmitter = new PortableAppTypeEmitterService();
 
-  /** @throws {ZeltDecoratorUsageError | ZeltHonoClientGenerationError} */
+  /** @throws {ZeltHonoClientGenerationError} */
   async generateFromApp(app: HttpAppLike, options: GenerateOptions): Promise<string> {
     const base = {
       metadata: app.getMetadata(),
-      controllers: app.getControllers(),
       distDir: options.distDir,
       ...(options.loadModule ? { loadModule: options.loadModule } : {}),
     };
 
     if (!options.portable) {
       const sources = await resolveControllerSources(base);
-      if (!sources.ok) {
-        const error = sources.error;
-        if (error.kind === 'controller_missing') {
-          throw new ZeltDecoratorUsageError({
-            decoratorName: 'Controller',
-            reason: 'missing_decorator',
-            targetName: error.name,
-          });
-        }
+      if (!sources.ok)
         throw new ZeltHonoClientGenerationError({
           reason: 'source_emit_failed',
-          details: describeControllerSourceError(error),
+          details: describeControllerSourceError(sources.error),
         });
-      }
       return emitAppType({ distDir: options.distDir, controllers: sources.value });
     }
 

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { Controller } from '@zeltjs/core';
 import { getOrCreateProgram } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
-import type { ControllerClass, HttpMetadata } from './generator.types';
+import type { HttpMetadata } from './generator.types';
 import { PortableAppTypeEmitterService } from './portable-app-type-emitter.service';
 import { PortableDtoController } from './test/fixtures/portable-dto.controller';
 import { PortableLicenseController } from './test/fixtures/portable-license.controller';
@@ -32,6 +32,7 @@ const singleControllerMetadata: HttpMetadata = {
   controllers: [
     {
       basePath: '/users',
+      controller: UserController,
       name: 'UserController',
       routes: [
         { method: 'GET', path: '/:id', fullPath: '/users/:id', methodName: 'show' },
@@ -45,11 +46,13 @@ const multiControllerMetadata: HttpMetadata = {
   controllers: [
     {
       basePath: '/users',
+      controller: UserController,
       name: 'UserController',
       routes: [{ method: 'GET', path: '/:id', fullPath: '/users/:id', methodName: 'show' }],
     },
     {
       basePath: '/posts',
+      controller: PostController,
       name: 'PostController',
       routes: [{ method: 'GET', path: '/', fullPath: '/posts', methodName: 'list' }],
     },
@@ -60,6 +63,7 @@ const missingMethodMetadata: HttpMetadata = {
   controllers: [
     {
       basePath: '/users',
+      controller: UserController,
       name: 'UserController',
       routes: [
         { method: 'GET', path: '/missing', fullPath: '/users/missing', methodName: 'missing' },
@@ -77,6 +81,7 @@ const portableDtoMetadata: HttpMetadata = {
   controllers: [
     {
       basePath: '/portable-dto',
+      controller: PortableDtoController,
       name: 'PortableDtoController',
       routes: [
         {
@@ -94,6 +99,7 @@ const portableLicenseMetadata: HttpMetadata = {
   controllers: [
     {
       basePath: '/license',
+      controller: PortableLicenseController,
       name: 'PortableLicenseController',
       routes: [
         {
@@ -152,7 +158,6 @@ describe('emitPortableAppType', () => {
     async () => {
       const result = await emitter.emit({
         metadata: singleControllerMetadata,
-        controllers: [UserController] as readonly ControllerClass[],
         distDir,
         tsconfig,
         projectRoot,
@@ -174,7 +179,6 @@ describe('emitPortableAppType', () => {
     async () => {
       const result = await emitter.emit({
         metadata: singleControllerMetadata,
-        controllers: [UserController] as readonly ControllerClass[],
         distDir,
         tsconfig,
         projectRoot,
@@ -194,7 +198,6 @@ describe('emitPortableAppType', () => {
     async () => {
       const result = await emitter.emit({
         metadata: singleControllerMetadata,
-        controllers: [UserController] as readonly ControllerClass[],
         distDir,
         tsconfig,
         projectRoot,
@@ -214,7 +217,6 @@ describe('emitPortableAppType', () => {
     async () => {
       const result = await emitter.emit({
         metadata: singleControllerMetadata,
-        controllers: [UserController] as readonly ControllerClass[],
         distDir,
         tsconfig,
         projectRoot,
@@ -234,7 +236,6 @@ describe('emitPortableAppType', () => {
     async () => {
       const result = await emitter.emit({
         metadata: multiControllerMetadata,
-        controllers: [UserController, PostController] as readonly ControllerClass[],
         distDir,
         tsconfig,
         projectRoot,
@@ -256,7 +257,6 @@ describe('emitPortableAppType', () => {
     async () => {
       const result = await emitter.emit({
         metadata: missingMethodMetadata,
-        controllers: [UserController] as readonly ControllerClass[],
         distDir,
         tsconfig,
         projectRoot,
@@ -277,7 +277,6 @@ describe('emitPortableAppType', () => {
     async () => {
       const result = await emitter.emit({
         metadata: portableDtoMetadata,
-        controllers: [PortableDtoController] as readonly ControllerClass[],
         distDir,
         tsconfig,
         projectRoot,
@@ -300,7 +299,6 @@ describe('emitPortableAppType', () => {
     async () => {
       const result = await emitter.emit({
         metadata: portableLicenseMetadata,
-        controllers: [PortableLicenseController] as readonly ControllerClass[],
         distDir,
         tsconfig,
         projectRoot,
@@ -323,7 +321,6 @@ describe('emitPortableAppType', () => {
     async () => {
       const result = await emitter.emit({
         metadata: singleControllerMetadata,
-        controllers: [UserController] as readonly ControllerClass[],
         distDir,
         tsconfig,
         projectRoot,
@@ -343,7 +340,6 @@ describe('emitPortableAppType', () => {
     async () => {
       const result = await emitter.emit({
         metadata: singleControllerMetadata,
-        controllers: [UserController] as readonly ControllerClass[],
         distDir,
         tsconfig: '/nonexistent/tsconfig.json',
         projectRoot,
@@ -364,6 +360,7 @@ describe('emitPortableAppType', () => {
         controllers: [
           {
             basePath: '/portable-reply',
+            controller: PortableReplyController,
             name: 'PortableReplyController',
             routes: [
               { method: 'GET', path: '/:id', fullPath: '/portable-reply/:id', methodName: 'show' },
@@ -373,7 +370,6 @@ describe('emitPortableAppType', () => {
       };
       const result = await emitter.emit({
         metadata,
-        controllers: [PortableReplyController],
         distDir,
         tsconfig,
         projectRoot,
@@ -397,6 +393,7 @@ describe('emitPortableAppType', () => {
         controllers: [
           {
             basePath: '/portable-validated',
+            controller: PortableValidatedController,
             name: 'PortableValidatedController',
             routes: [
               { method: 'POST', path: '/', fullPath: '/portable-validated', methodName: 'create' },
@@ -406,7 +403,6 @@ describe('emitPortableAppType', () => {
       };
       const result = await emitter.emit({
         metadata,
-        controllers: [PortableValidatedController],
         distDir,
         tsconfig,
         projectRoot,

@@ -5,7 +5,7 @@ import { getOrCreateProgram } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
 import { AppTypeResolverService } from './app-type-resolver.service';
 import { GeneratorService } from './generator.service';
-import type { ControllerClass, HttpMetadata } from './generator.types';
+import type { HttpMetadata } from './generator.types';
 
 @Controller('/users')
 export class UserController {
@@ -35,6 +35,7 @@ const metadata: HttpMetadata = {
   controllers: [
     {
       basePath: '/users',
+      controller: UserController,
       name: 'UserController',
       routes: [
         { method: 'GET', path: '/:id', fullPath: '/users/:id', methodName: 'show' },
@@ -49,8 +50,6 @@ const metadata: HttpMetadata = {
     },
   ],
 };
-
-const controllers: readonly ControllerClass[] = [UserController];
 
 const tsconfigPath = resolve(__dirname, '../../tsconfig.json');
 const projectRoot = resolve(__dirname, '../..');
@@ -85,7 +84,7 @@ describe('resolveAppType', () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
       const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata, getControllers: () => controllers },
+        { getMetadata: () => metadata },
         { distDir },
       );
 
@@ -117,7 +116,7 @@ describe('resolveAppType', () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
       const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata, getControllers: () => controllers },
+        { getMetadata: () => metadata },
         { distDir },
       );
 
@@ -180,7 +179,7 @@ describe('resolveAppType', () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
       const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata, getControllers: () => controllers },
+        { getMetadata: () => metadata },
         { distDir },
       );
 
@@ -230,7 +229,7 @@ describe('resolveAppType', () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
       const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata, getControllers: () => controllers },
+        { getMetadata: () => metadata },
         { distDir },
       );
 
@@ -258,7 +257,7 @@ describe('resolveAppType', () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
       const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata, getControllers: () => controllers },
+        { getMetadata: () => metadata },
         { distDir },
       );
 
@@ -288,7 +287,7 @@ describe('resolveAppType', () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
       const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata, getControllers: () => controllers },
+        { getMetadata: () => metadata },
         { distDir },
       );
 
@@ -316,7 +315,7 @@ describe('resolveAppType', () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
       const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata, getControllers: () => controllers },
+        { getMetadata: () => metadata },
         { distDir },
       );
 
