@@ -9,7 +9,7 @@ import { Controller, captureContext, Get, http, Post, request } from '@zeltjs/co
 import { handleGraphqlHttpRequest } from './graphql-http.lib';
 import type { GqlSchemaRef, GraphqlResolverClass } from './graphql-metadata.lib';
 import { setGraphqlControllerMetadata } from './graphql-metadata.lib';
-import type { GeneratedGraphqlRuntime } from './graphql-runtime.lib';
+import type { CreateGraphqlExecutorOptions, GeneratedGraphqlRuntime } from './graphql-runtime.lib';
 import {
   createGraphqlExecution,
   getGraphqlRuntimeState,
@@ -37,7 +37,7 @@ const assertValidGraphqlName = (name: string): void => {
   );
 };
 
-export type GraphqlOptions = {
+export type GraphqlOptions = Pick<CreateGraphqlExecutorOptions, 'allowMultipleMutations'> & {
   readonly path: string;
   readonly resolvers: readonly GraphqlResolverClass[];
   readonly name?: string;
@@ -120,6 +120,9 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
       runtime: generatedRuntime,
       resolvers: this.options.resolvers,
       resolveResolver: createResolverLookup(resolverInstances),
+      ...(this.options.allowMultipleMutations !== undefined && {
+        allowMultipleMutations: this.options.allowMultipleMutations,
+      }),
     });
     setGraphqlRuntimeState(await runtimeContext.get(this.controller), {
       execute: execution.request,

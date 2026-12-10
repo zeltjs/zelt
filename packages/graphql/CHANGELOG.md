@@ -4,6 +4,10 @@
 
 ### Breaking Changes
 
+- GraphQL requests now allow at most one root mutation field by default.
+  Split requests that select multiple root mutation fields, or set
+  `allowMultipleMutations: true` on the endpoint or executor to keep the
+  previous behavior.
 - Build-time GraphQL APIs now belong to `@zeltjs/graphql/codegen`. Update root
   imports of `graphqlPlugin`, SDL/runtime generators, schema-first generators,
   metadata inspection, and GraphQL type conversion helpers to the codegen

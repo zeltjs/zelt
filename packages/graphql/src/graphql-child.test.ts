@@ -1,7 +1,7 @@
 import type { Next, ServiceResolver, ZeltPrebuilt } from '@zeltjs/core';
 import { createApp, http, Middleware, middlewareValue, request } from '@zeltjs/core';
 import { getClassMetadata } from '@zeltjs/decorator-metadata';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readGraphqlArgs } from './args.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import { getGraphqlControllerMetadata, getResolverMetadata } from './graphql-metadata.lib';
@@ -362,6 +362,7 @@ describe.each(['sync', 'async'] as const)('GraphQL HTTP context mode: %s', (cont
 describe('GraphQL HTTP protocol', () => {
   const withEndpoint = async (
     run: (request: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>,
+    options: Pick<Parameters<typeof graphql>[0], 'allowMultipleMutations'> = {},
   ) => {
     const resolversHash = await computeGraphqlPrebuiltHash('/graphql', [UserResolver]);
     const prebuilt: ZeltPrebuilt = {
@@ -387,7 +388,7 @@ describe('GraphQL HTTP protocol', () => {
       },
     };
     const running = await createApp([
-      http({ children: [graphql({ path: '/graphql', resolvers: [UserResolver] })] }),
+      http({ children: [graphql({ path: '/graphql', resolvers: [UserResolver], ...options })] }),
     ]).createRuntime({ prebuilt });
     try {
       await run((path, init) => running.http.request(path, init));
@@ -468,6 +469,84 @@ describe('GraphQL HTTP protocol', () => {
       expect(response.status).toBe(405);
       expect(response.headers.get('allow')).toBe('POST');
     });
+  });
+
+  it.each([
+    {
+      accept: 'application/graphql-response+json',
+      status: 400,
+      query: `mutation {
+        first: createUser { id }
+        ...OtherMutation
+      }
+      fragment OtherMutation on Mutation { ... on Mutation { second: createUser { id } } }`,
+    },
+    {
+      accept: 'application/json',
+      status: 200,
+      query: 'mutation { first: createUser { id } second: createUser @skip(if: true) { id } }',
+    },
+  ])(
+    'rejects multiple mutation fields before any write for $accept',
+    async ({ accept, status, query }) => {
+      using createUser = vi.spyOn(UserResolver.prototype, 'createUser');
+      await withEndpoint(async (request) => {
+        const response = await request('/graphql', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept },
+          body: JSON.stringify({ query }),
+        });
+        expect(response.status).toBe(status);
+        const result: unknown = await response.json();
+        expect(result).not.toHaveProperty('data');
+        expect(result).toMatchObject({
+          errors: [{ extensions: { code: 'GRAPHQL_MUTATION_LIMIT_EXCEEDED' } }],
+        });
+        expect(createUser).not.toHaveBeenCalled();
+      });
+    },
+  );
+
+  it('limits the selected operation and counts merged response names once', async () => {
+    using createUser = vi.spyOn(UserResolver.prototype, 'createUser');
+    await withEndpoint(async (request) => {
+      const response = await request('/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          query: `
+            mutation Selected { __typename createUser { id } ...SameResponse }
+            mutation Unselected { first: createUser { id } second: createUser { id } }
+            fragment SameResponse on Mutation { createUser { name } }
+          `,
+          operationName: 'Selected',
+        }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        data: { __typename: 'Mutation', createUser: { id: '2', name: 'Grace' } },
+      });
+      expect(createUser).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('allows multiple mutation fields when the endpoint opts in', async () => {
+    await withEndpoint(
+      async (request) => {
+        const response = await request('/graphql', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            query: 'mutation { first: createUser { id } second: createUser { name } }',
+          }),
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          data: { first: { id: '2' }, second: { name: 'Grace' } },
+        });
+      },
+      { allowMultipleMutations: true },
+    );
   });
 
   it.each([
