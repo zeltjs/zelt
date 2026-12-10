@@ -40,6 +40,24 @@ class UserResolver {
     throw databaseFailure;
   }
 
+  async users(): Promise<readonly Promise<UserPublic>[]> {
+    return [Promise.resolve(this.user()), Promise.reject(graphFailure)];
+  }
+
+  *iterableUsers(): Iterable<Promise<UserPublic>> {
+    yield Promise.resolve(this.user());
+    yield Promise.reject(graphFailure);
+  }
+
+  asyncIterableUsers(): AsyncIterable<Promise<UserPublic>> {
+    return {
+      [Symbol.asyncIterator]: () => {
+        const iterator = this.iterableUsers()[Symbol.iterator]();
+        return { next: async () => iterator.next() };
+      },
+    };
+  }
+
   graphError(): UserPublic {
     throw graphFailure;
   }
@@ -426,6 +444,9 @@ describe('GraphQL HTTP protocol', () => {
                   databaseUser: UserPublic
                   graphError: UserPublic
                   publicError: UserPublic
+                  users: [UserPublic]
+                  iterableUsers: [UserPublic]
+                  asyncIterableUsers: [UserPublic]
                   checkedUser(quantity: Int!, token: String!): UserPublic
                 }
                 type Mutation { createUser: UserPublic }
@@ -440,6 +461,9 @@ describe('GraphQL HTTP protocol', () => {
                   databaseUser: { resolver: 'UserResolver', method: 'databaseUser' },
                   graphError: { resolver: 'UserResolver', method: 'graphError' },
                   publicError: { resolver: 'UserResolver', method: 'publicError' },
+                  users: { resolver: 'UserResolver', method: 'users' },
+                  iterableUsers: { resolver: 'UserResolver', method: 'iterableUsers' },
+                  asyncIterableUsers: { resolver: 'UserResolver', method: 'asyncIterableUsers' },
                   checkedUser: { resolver: 'UserResolver', method: 'checkedUser' },
                 },
                 Mutation: { createUser: { resolver: 'UserResolver', method: 'createUser' } },
@@ -500,6 +524,9 @@ describe('GraphQL HTTP protocol', () => {
   it.each([
     { field: 'databaseUser', failure: databaseFailure },
     { field: 'graphError', failure: graphFailure },
+    { field: 'users', failure: graphFailure },
+    { field: 'iterableUsers', failure: graphFailure },
+    { field: 'asyncIterableUsers', failure: graphFailure },
   ])(
     'passes the original exception from $field to the HTTP error handler',
     async ({ field, failure }) => {
@@ -524,6 +551,27 @@ describe('GraphQL HTTP protocol', () => {
         { rethrowResolverErrors: true },
         [ResolverErrorHandler],
       );
+    },
+  );
+
+  it.each(['users', 'iterableUsers', 'asyncIterableUsers'])(
+    'preserves successful items and masks failures at their index in %s',
+    async (field) => {
+      await withEndpoint(async (request) => {
+        const query = `{ result: ${field} { id } }`;
+        const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+          data: { result: [{ id: '1' }, null] },
+          errors: [
+            {
+              path: ['result', 1],
+              message: 'internal server error',
+              extensions: { code: 'INTERNAL_ERROR' },
+            },
+          ],
+        });
+      });
     },
   );
 

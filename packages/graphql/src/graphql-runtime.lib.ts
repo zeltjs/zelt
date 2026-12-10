@@ -27,7 +27,11 @@ import {
 import type { AnyGqlScalar } from './gql-scalar.lib';
 import { parseGqlScalar } from './gql-scalar.lib';
 import type { GraphqlCallbackGuard } from './graphql-execution-error.lib';
-import { selectGraphqlCallbackGuard } from './graphql-execution-error.lib';
+import {
+  guardGraphqlFieldResolver,
+  guardGraphqlSchemaFields,
+  selectGraphqlCallbackGuard,
+} from './graphql-execution-error.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import type {
   GraphqlModelBinding,
@@ -432,7 +436,6 @@ const attachTypeBindings = (
   bindings: Readonly<Record<string, GeneratedGraphqlBinding>>,
   runtime: GeneratedGraphqlRuntime,
   invoke: InvokeResolver,
-  guard: GraphqlCallbackGuard,
 ): void => {
   const fields = type.getFields();
   const enumFields = readOwnEntry(runtime.enumFields, type.name);
@@ -440,15 +443,13 @@ const attachTypeBindings = (
   for (const [fieldName, binding] of Object.entries(bindings)) {
     const field = fields[fieldName];
     if (!field) continue;
-    field.resolve = guard(
-      createBoundFieldResolver(
-        binding,
-        type.name,
-        fieldName,
-        invoke,
-        readOwnEntry(enumFields, fieldName),
-        readOwnEntry(modelFields, fieldName),
-      ),
+    field.resolve = createBoundFieldResolver(
+      binding,
+      type.name,
+      fieldName,
+      invoke,
+      readOwnEntry(enumFields, fieldName),
+      readOwnEntry(modelFields, fieldName),
     );
   }
 };
@@ -457,12 +458,10 @@ const attachBindingResolvers = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
   invoke: InvokeResolver,
-  guard: GraphqlCallbackGuard,
 ): void => {
   for (const [typeName, bindings] of Object.entries(runtime.bindings)) {
     const type = schema.getType(typeName);
-    if (type instanceof GraphQLObjectType)
-      attachTypeBindings(type, bindings, runtime, invoke, guard);
+    if (type instanceof GraphQLObjectType) attachTypeBindings(type, bindings, runtime, invoke);
   }
 };
 
@@ -473,17 +472,11 @@ const attachBindingResolvers = (
 const attachModelPropertyResolvers = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
-  guard: GraphqlCallbackGuard,
 ): void => {
   for (const [typeName, model] of Object.entries(runtime.models ?? {})) {
     const type = schema.getType(typeName);
     if (type instanceof GraphQLObjectType)
-      attachPropertyResolvers(
-        type,
-        model.properties,
-        readOwnEntry(runtime.enumFields, typeName),
-        guard,
-      );
+      attachPropertyResolvers(type, model.properties, readOwnEntry(runtime.enumFields, typeName));
   }
 };
 
@@ -491,7 +484,6 @@ const attachPropertyResolvers = (
   type: GraphQLObjectType,
   properties: GraphqlModels[string]['properties'],
   enumFields: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined,
-  guard: GraphqlCallbackGuard,
 ): void => {
   const graphqlFields = type.getFields();
   for (const { name } of properties) {
@@ -506,7 +498,7 @@ const attachPropertyResolvers = (
       const value = await context.models.resolveField(type.name, name, parent, args);
       return mapping ? normalizeEnumValue(value, mapping) : value;
     };
-    field.resolve = guard(resolve);
+    field.resolve = resolve;
   }
 };
 
@@ -523,7 +515,6 @@ const resolveEnumFieldValue = (
 const attachEnumFieldResolvers = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
-  guard: GraphqlCallbackGuard,
 ): void => {
   for (const [typeName, fields] of Object.entries(runtime.enumFields ?? {})) {
     const type = schema.getType(typeName);
@@ -533,7 +524,7 @@ const attachEnumFieldResolvers = (
     for (const [fieldName, mapping] of Object.entries(fields)) {
       const field = graphqlFields[fieldName];
       if (!field || field.resolve) continue;
-      field.resolve = guard((parent: unknown) => resolveEnumFieldValue(parent, fieldName, mapping));
+      field.resolve = (parent: unknown) => resolveEnumFieldValue(parent, fieldName, mapping);
     }
   }
 };
@@ -618,14 +609,16 @@ const attachRuntimeCallbacks = (
   invoke: InvokeResolver,
   internal: GraphqlExecutionInternalOptions,
 ): GraphQLFieldResolver<unknown, unknown> => {
-  const guard = selectGraphqlCallbackGuard(internal.captureCallbackErrors === true);
+  const captureCallbackErrors = internal.captureCallbackErrors === true;
+  const guard = selectGraphqlCallbackGuard(captureCallbackErrors);
   attachScalarSerializers(schema, runtime, guard);
   attachUnionResolvers(schema, runtime, guard);
-  attachBindingResolvers(schema, runtime, invoke, guard);
-  attachModelPropertyResolvers(schema, runtime, guard);
-  attachEnumFieldResolvers(schema, runtime, guard);
-  // The default resolver calls function-valued properties of resolver output.
-  return guard(defaultFieldResolver);
+  attachBindingResolvers(schema, runtime, invoke);
+  attachModelPropertyResolvers(schema, runtime);
+  attachEnumFieldResolvers(schema, runtime);
+  if (!captureCallbackErrors) return defaultFieldResolver;
+  guardGraphqlSchemaFields(schema);
+  return guardGraphqlFieldResolver(defaultFieldResolver);
 };
 
 /** Builds a schema once while keeping model caches local to each operation.

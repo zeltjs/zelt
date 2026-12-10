@@ -224,11 +224,14 @@ from successful fields according to the schema's nullability rules.
 
 Set `rethrowResolverErrors: true` on `graphql()` to pass exceptions from
 resolver execution, including model callbacks and custom output codecs, to
-your HTTP `@ErrorHandler`. Zelt keeps errors from `graphqlError()` in the
-GraphQL response in both modes. When an operation reports unexpected resolver
-exceptions, the handler receives the first in the returned error list and
-owns the entire HTTP response. This setting applies after execution, so
-writes already performed by a mutation still take effect.
+your HTTP `@ErrorHandler`. Errors from `graphqlError()` appear whenever
+Zelt sends a GraphQL response. If the same operation triggers a rethrow,
+the handler receives the first unexpected resolver exception in the
+returned error list and owns the entire HTTP response. This setting
+applies after execution, so writes already performed by a mutation still
+take effect. Rejected promises in returned lists and iterables follow
+the same policy. In a GraphQL response, the error path includes the
+failed item's index.
 
 By default, the selected mutation operation may request at most one root
 mutation field. Root fields selected through fragments count. Fields merged
@@ -255,8 +258,8 @@ These maintenance checks were performed on 2026-11-06. The runtime does not
 require AsyncLocalStorage for batching: it captures Zelt's context and uses
 an explicit portable scheduler. HTTP authentication, rate limits, and
 application-specific resource limits remain application responsibilities.
-Resolver error messages are returned by GraphQL; avoid including private
-backend details in errors exposed by application resolvers.
+If you call `createGraphqlExecutor()` or `executeGraphqlRequest()` directly,
+the executor returns the original resolver error details to your application.
 
 ## Code-first
 

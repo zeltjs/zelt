@@ -208,11 +208,13 @@ describe('GraphQL dogfooding app', () => {
       runtime,
       `mutation {
       checkoutCart {
-        id
-        status
-        itemCount
-        totalCents
-        items { productId quantity unitPriceCents lineTotalCents }
+        ... on OrderPublic {
+          id
+          status
+          itemCount
+          totalCents
+          items { productId quantity unitPriceCents lineTotalCents }
+        }
       }
     }`,
     );
@@ -278,11 +280,14 @@ describe('GraphQL dogfooding app', () => {
     const missing = await postGraphql(runtime, `{ product(id: "p_unknown") { id } }`);
     await expect(missing.json()).resolves.toEqual({ data: { product: null } });
 
-    const emptyCheckout = await postGraphql(runtime, `mutation { checkoutCart { id } }`);
-    const emptyCheckoutBody: { data: unknown; errors?: readonly { message: string }[] } =
-      await emptyCheckout.json();
-    expect(emptyCheckoutBody.data).toBeNull();
-    expect(emptyCheckoutBody.errors?.[0]?.message).toMatch(/cart is empty/i);
+    const emptyCheckout = await postGraphql(
+      runtime,
+      `mutation { checkoutCart { __typename ... on EmptyCart { code } } }`,
+    );
+    expect(emptyCheckout.status).toBe(200);
+    await expect(emptyCheckout.json()).resolves.toEqual({
+      data: { checkoutCart: { __typename: 'EmptyCart', code: 'CART_EMPTY' } },
+    });
 
     const added = await postGraphql(
       runtime,

@@ -13,3 +13,9 @@ export type OrderPublic = {
   readonly totalCents: number;
   readonly items: readonly OrderPublicItems[];
 };
+
+export type EmptyCart = {
+  readonly code: 'CART_EMPTY';
+};
+
+export type CheckoutCartResult = OrderPublic | EmptyCart;

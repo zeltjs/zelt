@@ -1,4 +1,11 @@
-import { GraphQLError } from 'graphql';
+import type { GraphQLFieldResolver, GraphQLOutputType, GraphQLSchema } from 'graphql';
+import {
+  GraphQLError,
+  getNullableType,
+  isIntrospectionType,
+  isListType,
+  isObjectType,
+} from 'graphql';
 import type { GraphqlArgsValidationError } from './args.lib';
 import { findGraphqlArgsRejection, isThenable } from './args.lib';
 
@@ -69,6 +76,81 @@ const passThroughGraphqlCallback: GraphqlCallbackGuard = (callback) => callback;
 
 export const selectGraphqlCallbackGuard = (captureCallbackErrors: boolean): GraphqlCallbackGuard =>
   captureCallbackErrors ? guardGraphqlCallback : passThroughGraphqlCallback;
+
+const mapResolvedValue = (value: unknown, map: (value: unknown) => unknown): unknown =>
+  isThenable(value) ? Promise.resolve(value).then(map) : map(value);
+
+const mapIteration = (step: unknown, mapItem: (value: unknown) => unknown): unknown => {
+  if (step === null || (typeof step !== 'object' && typeof step !== 'function')) return step;
+  if (Reflect.get(step, 'done')) return step;
+  return { done: false, value: mapItem(Reflect.get(step, 'value')) };
+};
+
+const mapIterator = (iterator: unknown, mapItem: (value: unknown) => unknown): unknown => {
+  if (iterator === null || (typeof iterator !== 'object' && typeof iterator !== 'function')) {
+    return iterator;
+  }
+  const next: unknown = Reflect.get(iterator, 'next');
+  if (typeof next !== 'function') return iterator;
+  return {
+    next: guardGraphqlCallback((...args: unknown[]) =>
+      mapResolvedValue(Reflect.apply(next, iterator, args), (step) => mapIteration(step, mapItem)),
+    ),
+    return: (...args: unknown[]): unknown => {
+      const close: unknown = Reflect.get(iterator, 'return');
+      return typeof close === 'function'
+        ? Reflect.apply(close, iterator, args)
+        : { done: true, value: undefined };
+    },
+  };
+};
+
+// Keep iteration lazy so graphql-js controls when it reads items and assigns their paths.
+const mapListItems = (value: unknown, mapItem: (value: unknown) => unknown): unknown => {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return value;
+
+  const asyncIterator: unknown = Reflect.get(value, Symbol.asyncIterator);
+  if (typeof asyncIterator === 'function') {
+    return {
+      [Symbol.asyncIterator]: guardGraphqlCallback((): unknown =>
+        mapIterator(Reflect.apply(asyncIterator, value, []), mapItem),
+      ),
+    };
+  }
+
+  const iterator: unknown = Reflect.get(value, Symbol.iterator);
+  if (typeof value !== 'object' || typeof iterator !== 'function') return value;
+  return {
+    [Symbol.iterator]: guardGraphqlCallback((): unknown =>
+      mapIterator(Reflect.apply(iterator, value, []), mapItem),
+    ),
+  };
+};
+
+const guardListOutput = (value: unknown, type: GraphQLOutputType): unknown => {
+  const list = getNullableType(type);
+  if (!isListType(list)) return value;
+  const guardItem = guardGraphqlCallback((item: unknown) =>
+    mapResolvedValue(item, (resolved) => guardListOutput(resolved, list.ofType)),
+  );
+  return mapResolvedValue(value, (resolved) => mapListItems(resolved, guardItem));
+};
+
+export const guardGraphqlFieldResolver = (
+  resolve: GraphQLFieldResolver<unknown, unknown>,
+): GraphQLFieldResolver<unknown, unknown> =>
+  guardGraphqlCallback((source, args, context, info) =>
+    guardListOutput(resolve(source, args, context, info), info.returnType),
+  );
+
+export const guardGraphqlSchemaFields = (schema: GraphQLSchema): void => {
+  for (const type of Object.values(schema.getTypeMap())) {
+    if (!isObjectType(type) || isIntrospectionType(type)) continue;
+    for (const field of Object.values(type.getFields())) {
+      if (field.resolve) field.resolve = guardGraphqlFieldResolver(field.resolve);
+    }
+  }
+};
 
 export const getGraphqlCallbackError = (error: GraphQLError): Error | undefined =>
   error.originalError instanceof GraphqlCallbackFailure ? error.originalError.failure : undefined;
