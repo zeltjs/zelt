@@ -1,11 +1,21 @@
-import type { Next, ServiceResolver, ZeltPrebuilt } from '@zeltjs/core';
-import { createApp, http, Middleware, middlewareValue, request } from '@zeltjs/core';
+import type { ErrorHandlerClass, Next, ServiceResolver, ZeltPrebuilt } from '@zeltjs/core';
+import {
+  createApp,
+  ErrorHandler,
+  http,
+  LoggerService,
+  Middleware,
+  middlewareValue,
+  request,
+} from '@zeltjs/core';
 import { getClassMetadata } from '@zeltjs/decorator-metadata';
+import { GraphQLError } from 'graphql';
+import * as v from 'valibot';
 import { describe, expect, it, vi } from 'vitest';
 import { readGraphqlArgs } from './args.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import { getGraphqlControllerMetadata, getResolverMetadata } from './graphql-metadata.lib';
-import { graphql, Mutation, Query, ResolveField, Resolver } from './index';
+import { args, graphql, Mutation, Query, ResolveField, Resolver } from './index';
 import { computeGraphqlPrebuiltHash } from './prebuilt-hash.lib';
 
 type UserPublic = {
@@ -13,11 +23,35 @@ type UserPublic = {
   readonly name: string;
 };
 
+const databaseFailure = new Error('private database failure');
+
 @Resolver()
 class UserResolver {
   @Query()
   user(): UserPublic {
     return { id: '1', name: 'Ada' };
+  }
+
+  async databaseUser(): Promise<UserPublic> {
+    throw databaseFailure;
+  }
+
+  graphError(): UserPublic {
+    throw new GraphQLError('private resolver message', {
+      path: ['fabricated'],
+      extensions: { code: 'GRAPHQL_ARGS_VALIDATION_FAILED', privateValue: 'private extension' },
+    });
+  }
+
+  checkedUser(
+    input = args(
+      v.object({
+        quantity: v.pipe(v.number(), v.minValue(1, 'Must be positive')),
+        token: v.string(),
+      }),
+    ),
+  ): UserPublic {
+    return { id: String(input.quantity), name: 'Ada' };
   }
 
   @Mutation()
@@ -362,7 +396,11 @@ describe.each(['sync', 'async'] as const)('GraphQL HTTP context mode: %s', (cont
 describe('GraphQL HTTP protocol', () => {
   const withEndpoint = async (
     run: (request: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>,
-    options: Pick<Parameters<typeof graphql>[0], 'allowMultipleMutations'> = {},
+    options: Pick<
+      Parameters<typeof graphql>[0],
+      'allowMultipleMutations' | 'rethrowResolverErrors'
+    > = {},
+    errorHandlers: readonly ErrorHandlerClass[] = [],
   ) => {
     const resolversHash = await computeGraphqlPrebuiltHash('/graphql', [UserResolver]);
     const prebuilt: ZeltPrebuilt = {
@@ -371,13 +409,28 @@ describe('GraphQL HTTP protocol', () => {
         graphql: {
           graphql: {
             runtime: {
-              schemaSdl:
-                'type Query { user: UserPublic byInt(value: Int!): UserPublic broken: UserPublic! } type Mutation { createUser: UserPublic } type UserPublic { id: ID! name: String! }',
+              schemaSdl: `
+                type Query {
+                  user: UserPublic
+                  byInt(value: Int!): UserPublic
+                  defaulted(value: Int! = 1): UserPublic
+                  broken: UserPublic!
+                  databaseUser: UserPublic
+                  graphError: UserPublic
+                  checkedUser(quantity: Int!, token: String!): UserPublic
+                }
+                type Mutation { createUser: UserPublic }
+                type UserPublic { id: ID! name: String! }
+              `,
               bindings: {
                 Query: {
                   user: { resolver: 'UserResolver', method: 'user' },
                   byInt: { resolver: 'UserResolver', method: 'user' },
+                  defaulted: { resolver: 'UserResolver', method: 'user' },
                   broken: { resolver: 'UserResolver', method: 'missing' },
+                  databaseUser: { resolver: 'UserResolver', method: 'databaseUser' },
+                  graphError: { resolver: 'UserResolver', method: 'graphError' },
+                  checkedUser: { resolver: 'UserResolver', method: 'checkedUser' },
                 },
                 Mutation: { createUser: { resolver: 'UserResolver', method: 'createUser' } },
               },
@@ -388,7 +441,10 @@ describe('GraphQL HTTP protocol', () => {
       },
     };
     const running = await createApp([
-      http({ children: [graphql({ path: '/graphql', resolvers: [UserResolver], ...options })] }),
+      http({
+        children: [graphql({ path: '/graphql', resolvers: [UserResolver], ...options })],
+        errorHandlers,
+      }),
     ]).createRuntime({ prebuilt });
     try {
       await run((path, init) => running.http.request(path, init));
@@ -396,6 +452,116 @@ describe('GraphQL HTTP protocol', () => {
       await running.shutdown();
     }
   };
+
+  it('masks resolver exceptions and logs the original while retaining partial data', async () => {
+    const log = vi.spyOn(LoggerService.prototype, 'error');
+    try {
+      await withEndpoint(async (request) => {
+        const query = '{ user { id } databaseUser { id } actual: graphError { id } }';
+        const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+        expect(response.status).toBe(200);
+        const body = await response.text();
+        expect(body).not.toContain('private');
+        expect(body).not.toContain('fabricated');
+        expect(JSON.parse(body)).toMatchObject({
+          data: { user: { id: '1' }, databaseUser: null, actual: null },
+          errors: expect.arrayContaining(
+            ['databaseUser', 'actual'].map((field) => ({
+              message: 'internal server error',
+              path: [field],
+              locations: [expect.objectContaining({ line: 1 })],
+              extensions: { code: 'INTERNAL_ERROR' },
+            })),
+          ),
+        });
+        expect(log).toHaveBeenCalledWith(
+          'GraphQL field execution failed',
+          expect.objectContaining({
+            path: ['databaseUser'],
+            error: expect.objectContaining({ message: databaseFailure.message }),
+          }),
+        );
+      });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('passes the original resolver exception to the parent HTTP error handler', async () => {
+    const seen: Error[] = [];
+    @ErrorHandler
+    class ResolverErrorHandler {
+      onError(error: Error) {
+        seen.push(error);
+        return Response.json({ code: 'UNAVAILABLE' }, { status: 503 });
+      }
+    }
+
+    await withEndpoint(
+      async (request) => {
+        const query = '{ user { id } databaseUser { id } }';
+        const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+        expect(response.status).toBe(503);
+        expect(await response.json()).toEqual({ code: 'UNAVAILABLE' });
+        expect(seen).toHaveLength(1);
+        expect(seen[0]).toBe(databaseFailure);
+      },
+      { rethrowResolverErrors: true },
+      [ResolverErrorHandler],
+    );
+  });
+
+  it.each([false, true])(
+    'returns safe Zelt argument issues with rethrow %s',
+    async (rethrowResolverErrors) => {
+      await withEndpoint(
+        async (request) => {
+          const query = '{ checkedUser(quantity: 0, token: "private sibling input") { id } }';
+          const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+          expect(response.status).toBe(200);
+          const body = await response.text();
+          expect(body).not.toContain('private sibling input');
+          expect(JSON.parse(body)).toMatchObject({
+            data: { checkedUser: null },
+            errors: [
+              {
+                path: ['checkedUser'],
+                extensions: {
+                  code: 'GRAPHQL_ARGS_VALIDATION_FAILED',
+                  issues: [{ message: 'Must be positive', path: ['quantity'] }],
+                },
+              },
+            ],
+          });
+        },
+        { rethrowResolverErrors },
+      );
+    },
+  );
+
+  it('keeps an engine field argument error in GraphQL with rethrow enabled', async () => {
+    await withEndpoint(
+      async (request) => {
+        const response = await request('/graphql', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/graphql-response+json',
+          },
+          body: JSON.stringify({
+            query: 'query ($value: Int) { user { id } defaulted(value: $value) { id } }',
+            variables: { value: null },
+          }),
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+          data: { user: { id: '1' }, defaulted: null },
+          errors: [{ path: ['defaulted'] }],
+        });
+      },
+      { rethrowResolverErrors: true },
+    );
+  });
 
   it('serves GET queries with GraphQL response media type negotiation', async () => {
     await withEndpoint(async (request) => {
@@ -564,20 +730,26 @@ describe('GraphQL HTTP protocol', () => {
     });
   });
 
-  it('distinguishes GraphQL request validation errors from execution errors', async () => {
-    await withEndpoint(async (request) => {
-      const response = await request('/graphql', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/graphql-response+json',
+  it.each([false, true])(
+    'preserves GraphQL request validation with rethrow %s',
+    async (rethrowResolverErrors) => {
+      await withEndpoint(
+        async (request) => {
+          const response = await request('/graphql', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/graphql-response+json',
+            },
+            body: JSON.stringify({ query: '{ missing }' }),
+          });
+          expect(response.status).toBe(400);
+          expect(await response.json()).toMatchObject({
+            errors: [{ message: expect.stringContaining('Cannot query field') }],
+          });
         },
-        body: JSON.stringify({ query: '{ missing }' }),
-      });
-      expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({
-        errors: [{ message: expect.stringContaining('Cannot query field') }],
-      });
-    });
-  });
+        { rethrowResolverErrors },
+      );
+    },
+  );
 });

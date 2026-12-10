@@ -201,6 +201,18 @@ Clients should send `Content-Type: application/json` for POST and use
 errors from execution results by HTTP status. Model batching is internal
 and does not enable arrays of GraphQL HTTP requests.
 
+GraphQL HTTP endpoints log unexpected field errors and replace their public
+details with `INTERNAL_ERROR`. The GraphQL response retains partial data and
+field paths. Request validation and `args(schema)` validation continue to
+return GraphQL errors with details clients can use to correct their input.
+
+Set `rethrowResolverErrors: true` on `graphql()` to pass exceptions from
+resolver execution, including model callbacks and custom output codecs, to
+your HTTP `@ErrorHandler`. The handler owns the HTTP response. When an
+operation reports multiple resolver exceptions, Zelt passes the first in the
+returned error list. This setting applies after execution, so writes already
+performed by a mutation still take effect.
+
 By default, the selected mutation operation may request at most one root
 mutation field. Root fields selected through fragments count. Fields merged
 under the same response name count once, different aliases count separately,

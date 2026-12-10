@@ -3,6 +3,8 @@ import { createContextStorage } from '@zeltjs/core';
 
 export type StandardSchemaIssue = StandardSchemaV1.Issue;
 
+export const GRAPHQL_ARGS_VALIDATION_FAILED = 'GRAPHQL_ARGS_VALIDATION_FAILED';
+
 export class GraphqlArgsValidationError extends Error {
   constructor(readonly issues: readonly StandardSchemaIssue[]) {
     super(`GraphQL args validation failed: ${issues.map((issue) => issue.message).join('; ')}`);
@@ -10,10 +12,15 @@ export class GraphqlArgsValidationError extends Error {
   }
 }
 
+class GraphqlArgsRejection extends GraphqlArgsValidationError {}
+
+export const findGraphqlArgsRejection = (value: unknown): GraphqlArgsValidationError | undefined =>
+  value instanceof GraphqlArgsRejection ? value : undefined;
+
 const graphqlArgsStorage =
   createContextStorage<Readonly<Record<string, unknown>>>('zelt:graphql:args');
 
-const isThenable = (value: unknown): boolean => {
+export const isThenable = (value: unknown): boolean => {
   if (value === null) return false;
   const valueType = typeof value;
   if (valueType !== 'object' && valueType !== 'function') return false;
@@ -64,7 +71,7 @@ export const validateGraphqlArgs = <Schema extends StandardSchemaV1>(
     throw new Error('args() does not support async validation schemas.');
   }
   if (result.issues) {
-    throw new GraphqlArgsValidationError(result.issues);
+    throw new GraphqlArgsRejection(result.issues);
   }
   return result.value;
 };

@@ -294,11 +294,23 @@ describe.each(['sync', 'async'] as const)('generated model endpoint (%s)', (mode
       });
       expect(await send('{ required: missingStrict { first } }')).toMatchObject({
         data: null,
-        errors: [{ message: 'Account not found', path: ['required', 'first'] }],
+        errors: [
+          {
+            message: 'internal server error',
+            path: ['required', 'first'],
+            extensions: { code: 'INTERNAL_ERROR' },
+          },
+        ],
       });
       expect(await send('{ unavailable { first } }')).toMatchObject({
         data: { unavailable: null },
-        errors: [{ message: 'Data source unavailable', path: ['unavailable', 'first'] }],
+        errors: [
+          {
+            message: 'internal server error',
+            path: ['unavailable', 'first'],
+            extensions: { code: 'INTERNAL_ERROR' },
+          },
+        ],
       });
     } finally {
       await running.shutdown();
