@@ -25,6 +25,7 @@ import type {
 import { parseGraphqlModelManifest } from './graphql-model-manifest.lib';
 import { createGraphqlModelExecution } from './graphql-model-runtime.lib';
 import { validateGraphqlModelSchema } from './graphql-model-schema.lib';
+import { checkMutationLimit } from './graphql-mutation-limit.lib';
 import { readOwnEntry } from './graphql-record.lib';
 
 // GraphQL over HTTP clients (Apollo, GraphiQL, ...) commonly send explicit
@@ -71,7 +72,9 @@ export type CreateGraphqlExecutorOptions = {
   readonly runtime: GeneratedGraphqlRuntime;
   readonly resolvers: readonly GraphqlResolverClass[];
   readonly resolveResolver: (resolver: GraphqlResolverClass) => object | Promise<object>;
-  readonly validationRules?: readonly import('graphql').ValidationRule[];
+  readonly validationRules?: readonly ValidationRule[];
+  /** Allow more than one root mutation field in a request. Defaults to false. */
+  readonly allowMultipleMutations?: boolean;
 };
 
 export type ExecuteGraphqlRequestOptions = CreateGraphqlExecutorOptions & {
@@ -579,11 +582,14 @@ export const createGraphqlExecution = (options: CreateGraphqlExecutorOptions): G
   attachModelPropertyResolvers(schema, options.runtime);
   attachEnumFieldResolvers(schema, options.runtime);
   const validationRules = options.validationRules ?? [];
+  const allowMultipleMutations = options.allowMultipleMutations === true;
 
   const executeOperation = async (
     args: ExecutionArgs,
     captured: CapturedContext,
   ): Promise<ExecutionResult> => {
+    const error = allowMultipleMutations ? undefined : checkMutationLimit(args);
+    if (error) return { errors: [error] };
     const models = createGraphqlModelExecution({
       models: options.runtime.models ?? {},
       modelFields: options.runtime.modelFields ?? {},

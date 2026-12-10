@@ -1040,6 +1040,13 @@ HTTP レベルの処理は `graphql-http`、実行は `graphql-js` に準拠し�
 - **ヘッダー**: `POST` 時の `Content-Type: application/json` をサポートし、`Accept: application/graphql-response+json` に対応しています。
 - **ステータスコード**: `application/graphql-response+json` 利用時、構文エラー・検証エラー・変数エラーは HTTP 400、実行結果は HTTP 200 となります。
 
+デフォルトでは、選択された mutation のルートフィールドは最大1個です。フラグメント内のルートフィールドも数えます。
+同じレスポンス名にマージされるフィールドは1個、異なるエイリアスは別々に数えます。`@skip` や
+`@include` が付いたフィールドも条件に関わらず数えます。`__typename` は mutation フィールドと一緒に取得できます。
+上限を超えたリクエストには、リゾルバを実行する前に `GRAPHQL_MUTATION_LIMIT_EXCEEDED` を返します。
+複数のルートフィールドを許可するには、対象のエンドポイントを
+`graphql({ path, resolvers, allowMultipleMutations: true })` で設定します。
+
 ## model と連携しない Query
 
 `Pick<Model, 'id'>` を返さない `@Query()` は、戻り値をそのまま公開します。`id` や model 定義は不要です。

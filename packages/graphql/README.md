@@ -201,6 +201,15 @@ Clients should send `Content-Type: application/json` for POST and use
 errors from execution results by HTTP status. Model batching is internal
 and does not enable arrays of GraphQL HTTP requests.
 
+By default, the selected mutation operation may request at most one root
+mutation field. Root fields selected through fragments count. Fields merged
+under the same response name count once, different aliases count separately,
+and fields with `@skip` or `@include` count regardless of their conditions.
+`__typename` is allowed alongside a mutation field. Requests over the limit
+return `GRAPHQL_MUTATION_LIMIT_EXCEEDED` before running any resolver.
+To allow multiple root mutation fields, pass `allowMultipleMutations: true`
+to `graphql()`, `createGraphqlExecutor()`, or `executeGraphqlRequest()`.
+
 The implementation uses maintained, MIT-licensed libraries rather than
 reimplementing their responsibilities:
 

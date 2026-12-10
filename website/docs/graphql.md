@@ -1030,6 +1030,15 @@ HTTP transport conforms to `graphql-http` and execution is powered by `graphql-j
 - **Headers**: Supports `Content-Type: application/json` and `Accept: application/graphql-response+json`.
 - **Status Codes**: When using `application/graphql-response+json`, syntax errors, validation errors, and variable errors return HTTP 400; execution results return HTTP 200.
 
+By default, the selected mutation operation may request at most one root mutation
+field. Fields selected through fragments count. Fields merged under the same
+response name count once, different aliases count separately, and fields with
+`@skip` or `@include` count regardless of their conditions. `__typename` is
+allowed alongside a mutation field. Requests over the limit return
+`GRAPHQL_MUTATION_LIMIT_EXCEEDED` before running any resolver. Set
+`allowMultipleMutations: true` in `graphql({ path, resolvers, allowMultipleMutations: true })`
+to allow multiple root mutation fields on that endpoint.
+
 ## Queries without model resolution
 
 A `@Query()` that does not return `Pick<Model, 'id'>` publishes the returned value directly. No `id` or model definition is required.
