@@ -201,10 +201,15 @@ Clients should send `Content-Type: application/json` for POST and use
 errors from execution results by HTTP status. Model batching is internal
 and does not enable arrays of GraphQL HTTP requests.
 
-GraphQL HTTP endpoints log unexpected field errors and replace their public
-details with `INTERNAL_ERROR`. The GraphQL response retains partial data and
-field paths. Request validation and `args(schema)` validation continue to
-return GraphQL errors with details clients can use to correct their input.
+GraphQL HTTP endpoints sort every field error into one of two kinds:
+
+| Kind | What produces it |
+|---|---|
+| Public | Errors created by `graphqlError()`, `args(schema)` validation failures, and argument values that GraphQL rejects during execution |
+| Internal | Everything else: thrown exceptions, rejected promises, returned `Error` values (including list items), and results that do not match the schema, such as `null` for a `String!` field |
+
+Public errors reach the client as they are. Request parsing and validation
+errors are reported before execution and are not field errors.
 
 Return business outcomes as values defined in your GraphQL schema. For a
 field failure that clients need to identify in `errors`, throw an error
@@ -219,21 +224,22 @@ throw graphqlError({
 });
 ```
 
-The code appears in `errors[].extensions.code`. GraphQL retains the data
-from successful fields according to the schema's nullability rules.
+The code appears in `errors[].extensions.code`.
 
-Set `rethrowResolverErrors: true` on `graphql()` to pass exceptions from
-resolver execution, including model callbacks and custom output codecs, to
-your HTTP `@ErrorHandler`. Errors from `graphqlError()` appear whenever
-Zelt sends a GraphQL response. If the same operation triggers a rethrow,
-the handler receives the first unexpected resolver exception in the
-returned error list and owns the entire HTTP response. This setting
-applies after execution, so writes already performed by a mutation still
-take effect. Zelt applies the same error policy to returned `Error` values
-and to failures in returned lists and iterables. GraphQL uses the schema's
-nullability rules to determine which part of the response becomes `null`.
-An item error includes the item's index in its path. If reading the list
-itself fails, the error path points to the list field.
+The `internalErrors` option on `graphql()` selects how internal errors are
+handled:
+
+- `'mask'` (default): follow GraphQL's rules. Failed fields become `null`
+  according to the schema's nullability, the response keeps partial data and
+  each error's path, and Zelt logs the original error and replaces its public
+  details with `INTERNAL_ERROR`. For example, when the second item of `users`
+  fails, `[User]` returns `[userA, null]` and `[User!]` returns `null` for
+  `users`; both report the path `["users", 1]`.
+- `'rethrow'`: if the operation produced any internal error, Zelt discards
+  the GraphQL response and passes the first internal error to your HTTP
+  `@ErrorHandler`, which owns the entire HTTP response. Operations with only
+  public errors still return a GraphQL response. This happens after
+  execution, so writes already performed by a mutation still take effect.
 
 By default, the selected mutation operation may request at most one root
 mutation field. Root fields selected through fragments count. Fields merged

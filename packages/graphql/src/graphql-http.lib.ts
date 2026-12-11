@@ -6,6 +6,7 @@ import { match, P } from 'ts-pattern';
 import { GRAPHQL_ARGS_VALIDATION_FAILED } from './args.lib';
 import {
   getGraphqlArgsRejection,
+  getGraphqlArgumentInputError,
   getGraphqlCallbackError,
   getPublicGraphqlError,
 } from './graphql-execution-error.lib';
@@ -51,9 +52,22 @@ const toPublicError = (
     extensions,
   });
 
-const publicFieldError = (error: GraphQLError, logger: LoggerService): GraphQLError => {
+export type GraphqlInternalErrorMode = 'mask' | 'rethrow';
+
+// Public: the client caused it (input) or the application chose to tell it.
+// Internal: everything else, including results that break the schema contract.
+type ClassifiedFieldError =
+  | { kind: 'public'; readonly error: GraphQLError }
+  | { kind: 'internal'; readonly error: GraphQLError; readonly cause: Error };
+
+const classifyFieldError = (error: GraphQLError): ClassifiedFieldError => {
   const publicError = getPublicGraphqlError(error);
-  if (publicError) return toPublicError(error, publicError.message, { code: publicError.code });
+  if (publicError) {
+    return {
+      kind: 'public',
+      error: toPublicError(error, publicError.message, { code: publicError.code }),
+    };
+  }
 
   const validation = getGraphqlArgsRejection(error);
   if (validation) {
@@ -64,13 +78,29 @@ const publicFieldError = (error: GraphQLError, logger: LoggerService): GraphQLEr
         return typeof key === 'string' || typeof key === 'number' ? [key] : [];
       }),
     }));
-    return toPublicError(error, validation.message, {
-      code: GRAPHQL_ARGS_VALIDATION_FAILED,
-      issues,
-    });
+    return {
+      kind: 'public',
+      error: toPublicError(error, validation.message, {
+        code: GRAPHQL_ARGS_VALIDATION_FAILED,
+        issues,
+      }),
+    };
   }
 
-  const cause = getGraphqlCallbackError(error) ?? error.originalError ?? error;
+  const inputError = getGraphqlArgumentInputError(error);
+  if (inputError) return { kind: 'public', error: toPublicError(error, inputError.message, {}) };
+
+  return {
+    kind: 'internal',
+    error,
+    cause: getGraphqlCallbackError(error) ?? error.originalError ?? error,
+  };
+};
+
+const maskInternalError = (
+  { error, cause }: Extract<ClassifiedFieldError, { kind: 'internal' }>,
+  logger: LoggerService,
+): GraphQLError => {
   logger.error('GraphQL field execution failed', {
     path: error.path,
     error: { name: cause.name, message: cause.message, stack: cause.stack },
@@ -78,12 +108,26 @@ const publicFieldError = (error: GraphQLError, logger: LoggerService): GraphQLEr
   return toPublicError(error, 'internal server error', { code: 'INTERNAL_ERROR' });
 };
 
-/** @throws {Error} from the first failed callback in the execution result. */
-const rethrowFirstCallbackError = (errors: readonly GraphQLError[]): void => {
-  for (const error of errors) {
-    const cause = getGraphqlCallbackError(error);
-    if (cause) throw cause;
+/** @throws {Error} the first internal error when internalErrors is 'rethrow'. */
+const presentFieldErrors = (
+  errors: readonly GraphQLError[],
+  internalErrors: GraphqlInternalErrorMode,
+  logger: LoggerService,
+  captured: CapturedContext,
+): readonly GraphQLError[] => {
+  const classified = errors.map(
+    (error): ClassifiedFieldError =>
+      error.path ? classifyFieldError(error) : { kind: 'public', error },
+  );
+  if (internalErrors === 'rethrow') {
+    const internal = classified.find((entry) => entry.kind === 'internal');
+    if (internal) throw internal.cause;
   }
+  return captured.run(() =>
+    classified.map((entry) =>
+      entry.kind === 'public' ? entry.error : maskInternalError(entry, logger),
+    ),
+  );
 };
 
 /**
@@ -95,9 +139,9 @@ export const handleGraphqlHttpRequest = async (options: {
   readonly captured: CapturedContext;
   readonly execution: GraphqlExecution;
   readonly logger: LoggerService;
-  readonly rethrowResolverErrors: boolean;
+  readonly internalErrors: GraphqlInternalErrorMode;
 }) => {
-  const { request, captured, execution, logger, rethrowResolverErrors } = options;
+  const { request, captured, execution, logger, internalErrors } = options;
   let requestError = false;
   const handler = createHandler({
     schema: execution.schema,
@@ -106,10 +150,7 @@ export const handleGraphqlHttpRequest = async (options: {
       const executionErrors = result.errors;
       requestError = result.data === undefined && Boolean(executionErrors?.length);
       if (!executionErrors?.length || requestError) return result;
-      if (rethrowResolverErrors) rethrowFirstCallbackError(executionErrors);
-      const errors = captured.run(() =>
-        executionErrors.map((error) => (error.path ? publicFieldError(error, logger) : error)),
-      );
+      const errors = presentFieldErrors(executionErrors, internalErrors, logger, captured);
       return { ...result, errors };
     },
     validationRules: execution.validationRules,

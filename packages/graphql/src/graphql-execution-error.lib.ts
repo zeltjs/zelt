@@ -1,10 +1,18 @@
-import type { GraphQLFieldResolver, GraphQLOutputType, GraphQLSchema } from 'graphql';
+import type {
+  ExecutionResult,
+  GraphQLFieldResolver,
+  GraphQLOutputType,
+  GraphQLResolveInfo,
+  GraphQLSchema,
+} from 'graphql';
 import {
   GraphQLError,
   getNullableType,
   isIntrospectionType,
   isListType,
   isObjectType,
+  Kind,
+  responsePathAsArray,
 } from 'graphql';
 import type { GraphqlArgsValidationError } from './args.lib';
 import { findGraphqlArgsRejection, isThenable } from './args.lib';
@@ -131,23 +139,117 @@ const prepareFieldValue = (value: unknown, type: GraphQLOutputType): unknown => 
   return mapListItems(value, prepareItem);
 };
 
+const pathKey = (path: readonly (string | number)[]): string => JSON.stringify(path);
+
+const hasArguments = (nodes: GraphQLError['nodes']): boolean =>
+  nodes?.some((node) => node.kind === Kind.FIELD && (node.arguments?.length ?? 0) > 0) === true;
+
+// graphql-js coerces field arguments before calling the resolver and raises a
+// coercion failure as an unmarked GraphQLError on the field path. Recording which
+// argument-bearing fields reached their resolver is what separates that input
+// error from a GraphQLError raised while completing the resolver's result.
+type GraphqlFieldInvocations = {
+  readonly record: (info: GraphQLResolveInfo) => void;
+  readonly reached: (path: readonly (string | number)[]) => boolean;
+};
+
+const createGraphqlFieldInvocations = (): GraphqlFieldInvocations => {
+  const reachedPaths = new Set<string>();
+  return {
+    record: (info) => {
+      if (hasArguments(info.fieldNodes)) reachedPaths.add(pathKey(responsePathAsArray(info.path)));
+    },
+    reached: (path) => reachedPaths.has(pathKey(path)),
+  };
+};
+
+export type GraphqlInvocationLookup = (context: unknown) => GraphqlFieldInvocations | undefined;
+
 export const guardGraphqlFieldResolver = (
   resolve: GraphQLFieldResolver<unknown, unknown>,
+  invocations: GraphqlInvocationLookup,
 ): GraphQLFieldResolver<unknown, unknown> =>
-  guardGraphqlCallback((source, args, context, info) =>
-    mapResolvedValue(resolve(source, args, context, info), (value) =>
+  guardGraphqlCallback((source, args, context, info) => {
+    invocations(context)?.record(info);
+    return mapResolvedValue(resolve(source, args, context, info), (value) =>
       prepareFieldValue(value, info.returnType),
-    ),
-  );
+    );
+  });
 
-export const guardGraphqlSchemaFields = (schema: GraphQLSchema): void => {
+export const guardGraphqlSchemaFields = (
+  schema: GraphQLSchema,
+  invocations: GraphqlInvocationLookup,
+): void => {
   for (const type of Object.values(schema.getTypeMap())) {
     if (!isObjectType(type) || isIntrospectionType(type)) continue;
     for (const field of Object.values(type.getFields())) {
-      if (field.resolve) field.resolve = guardGraphqlFieldResolver(field.resolve);
+      if (field.resolve) field.resolve = guardGraphqlFieldResolver(field.resolve, invocations);
     }
   }
 };
+
+class GraphqlArgumentInputError extends Error {
+  constructor(readonly error: GraphQLError) {
+    super(error.message, { cause: error });
+    this.name = 'GraphqlArgumentInputError';
+  }
+}
+
+const isArgumentInputError = (error: GraphQLError, invocations: GraphqlFieldInvocations) => {
+  const path = error.path;
+  if (!path || typeof path.at(-1) !== 'string') return false;
+  if (!(error.originalError instanceof GraphQLError)) return false;
+  // Coercion failures point at the offending argument value, or at the field when
+  // the value itself has no node; completion failures always point at a plain field.
+  const pointsAtInput =
+    error.nodes?.some((node) => node.kind !== Kind.FIELD || (node.arguments?.length ?? 0) > 0) ===
+    true;
+  return pointsAtInput && !invocations.reached(path);
+};
+
+const markGraphqlArgumentInputErrors = (
+  errors: readonly GraphQLError[],
+  invocations: GraphqlFieldInvocations,
+): readonly GraphQLError[] =>
+  errors.map((error) =>
+    isArgumentInputError(error, invocations)
+      ? new GraphQLError(error.message, {
+          nodes: error.nodes ?? null,
+          source: error.source ?? null,
+          positions: error.positions ?? null,
+          path: error.path ?? null,
+          originalError: new GraphqlArgumentInputError(error),
+          extensions: error.extensions,
+        })
+      : error,
+  );
+
+export type GraphqlInvocationTracker = {
+  readonly lookup: GraphqlInvocationLookup;
+  readonly track: (context: object) => (result: ExecutionResult) => ExecutionResult;
+};
+
+const untracked = (result: ExecutionResult): ExecutionResult => result;
+
+export const createGraphqlInvocationTracker = (enabled: boolean): GraphqlInvocationTracker => {
+  const byContext = new WeakMap<object, GraphqlFieldInvocations>();
+  return {
+    lookup: (context) =>
+      typeof context === 'object' && context !== null ? byContext.get(context) : undefined,
+    track: (context) => {
+      if (!enabled) return untracked;
+      const invocations = createGraphqlFieldInvocations();
+      byContext.set(context, invocations);
+      return (result) =>
+        result.errors?.length
+          ? { ...result, errors: markGraphqlArgumentInputErrors(result.errors, invocations) }
+          : result;
+    },
+  };
+};
+
+export const getGraphqlArgumentInputError = (error: GraphQLError): GraphQLError | undefined =>
+  error.originalError instanceof GraphqlArgumentInputError ? error.originalError.error : undefined;
 
 export const getGraphqlCallbackError = (error: GraphQLError): Error | undefined =>
   error.originalError instanceof GraphqlCallbackFailure ? error.originalError.failure : undefined;

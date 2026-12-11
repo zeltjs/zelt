@@ -83,6 +83,10 @@ class UserResolver {
     return graphFailure;
   }
 
+  invalidUser(): UserPublic {
+    return { id: '1', name: null as unknown as string };
+  }
+
   graphError(): UserPublic {
     throw graphFailure;
   }
@@ -447,10 +451,7 @@ describe.each(['sync', 'async'] as const)('GraphQL HTTP context mode: %s', (cont
 describe('GraphQL HTTP protocol', () => {
   const withEndpoint = async (
     run: (request: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>,
-    options: Pick<
-      Parameters<typeof graphql>[0],
-      'allowMultipleMutations' | 'rethrowResolverErrors'
-    > = {},
+    options: Pick<Parameters<typeof graphql>[0], 'allowMultipleMutations' | 'internalErrors'> = {},
     errorHandlers: readonly ErrorHandlerClass[] = [],
   ) => {
     const resolversHash = await computeGraphqlPrebuiltHash('/graphql', [UserResolver]);
@@ -479,6 +480,8 @@ describe('GraphQL HTTP protocol', () => {
                   emptyUsers: [UserPublic]
                   returnedErrors: [UserPublic]
                   returnedError: UserPublic
+                  invalidUser: UserPublic
+                  notIterable(value: Int): [UserPublic]
                   checkedUser(quantity: Int!, token: String!): UserPublic
                 }
                 type Mutation { createUser: UserPublic }
@@ -503,6 +506,8 @@ describe('GraphQL HTTP protocol', () => {
                   emptyUsers: { resolver: 'UserResolver', method: 'emptyUsers' },
                   returnedErrors: { resolver: 'UserResolver', method: 'returnedErrors' },
                   returnedError: { resolver: 'UserResolver', method: 'returnedError' },
+                  invalidUser: { resolver: 'UserResolver', method: 'invalidUser' },
+                  notIterable: { resolver: 'UserResolver', method: 'user' },
                   checkedUser: { resolver: 'UserResolver', method: 'checkedUser' },
                 },
                 Mutation: { createUser: { resolver: 'UserResolver', method: 'createUser' } },
@@ -591,7 +596,7 @@ describe('GraphQL HTTP protocol', () => {
           expect(seen).toHaveLength(1);
           expect(seen[0]).toBe(failure);
         },
-        { rethrowResolverErrors: true },
+        { internalErrors: 'rethrow' },
         [ResolverErrorHandler],
       );
     },
@@ -638,9 +643,9 @@ describe('GraphQL HTTP protocol', () => {
     });
   });
 
-  it.each([false, true])(
-    'returns public field errors with rethrow %s',
-    async (rethrowResolverErrors) => {
+  it.each(['mask', 'rethrow'] as const)(
+    'returns public field errors with internalErrors %s',
+    async (internalErrors) => {
       await withEndpoint(
         async (request) => {
           const query = '{ user { id } service: publicError { id } }';
@@ -658,14 +663,14 @@ describe('GraphQL HTTP protocol', () => {
             ],
           });
         },
-        { rethrowResolverErrors },
+        { internalErrors },
       );
     },
   );
 
-  it.each([false, true])(
-    'returns safe Zelt argument issues with rethrow %s',
-    async (rethrowResolverErrors) => {
+  it.each(['mask', 'rethrow'] as const)(
+    'returns safe Zelt argument issues with internalErrors %s',
+    async (internalErrors) => {
       await withEndpoint(
         async (request) => {
           const query = '{ checkedUser(quantity: 0, token: "private sibling input") { id } }';
@@ -686,34 +691,86 @@ describe('GraphQL HTTP protocol', () => {
             ],
           });
         },
-        { rethrowResolverErrors },
+        { internalErrors },
       );
     },
   );
 
-  it('keeps an engine field argument error in GraphQL with rethrow enabled', async () => {
+  it('passes a result that violates the schema to the HTTP error handler', async () => {
+    const seen: Error[] = [];
+    @ErrorHandler
+    class ResolverErrorHandler {
+      onError(error: Error) {
+        seen.push(error);
+        return Response.json({ code: 'UNAVAILABLE' }, { status: 503 });
+      }
+    }
+
     await withEndpoint(
       async (request) => {
-        const response = await request('/graphql', {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            accept: 'application/graphql-response+json',
-          },
-          body: JSON.stringify({
-            query: 'query ($value: Int) { user { id } defaulted(value: $value) { id } }',
-            variables: { value: null },
-          }),
-        });
-        expect(response.status).toBe(200);
-        expect(await response.json()).toMatchObject({
-          data: { user: { id: '1' }, defaulted: null },
-          errors: [{ path: ['defaulted'] }],
-        });
+        const query = '{ user { id } invalidUser { id name } }';
+        const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+        expect(response.status).toBe(503);
+        expect(seen).toHaveLength(1);
+        expect(seen[0]?.message).toContain('Cannot return null for non-nullable field');
       },
-      { rethrowResolverErrors: true },
+      { internalErrors: 'rethrow' },
+      [ResolverErrorHandler],
     );
   });
+
+  it('masks a result that violates the schema on a field with arguments', async () => {
+    await withEndpoint(async (request) => {
+      const query = '{ user { id } notIterable(value: 1) { id } }';
+      const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: { user: { id: '1' }, notIterable: null },
+        errors: [{ path: ['notIterable'], extensions: { code: 'INTERNAL_ERROR' } }],
+      });
+    });
+  });
+
+  it('masks a result that violates the schema', async () => {
+    await withEndpoint(async (request) => {
+      const query = '{ user { id } invalidUser { id name } }';
+      const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: { user: { id: '1' }, invalidUser: null },
+        errors: [{ path: ['invalidUser', 'name'], extensions: { code: 'INTERNAL_ERROR' } }],
+      });
+    });
+  });
+
+  it.each(['mask', 'rethrow'] as const)(
+    'keeps an engine field argument error public with internalErrors %s',
+    async (internalErrors) => {
+      await withEndpoint(
+        async (request) => {
+          const response = await request('/graphql', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/graphql-response+json',
+            },
+            body: JSON.stringify({
+              query: 'query ($value: Int) { user { id } defaulted(value: $value) { id } }',
+              variables: { value: null },
+            }),
+          });
+          expect(response.status).toBe(200);
+          const body = await response.json();
+          expect(body).toMatchObject({
+            data: { user: { id: '1' }, defaulted: null },
+            errors: [{ path: ['defaulted'], message: expect.stringContaining('Argument') }],
+          });
+          expect(JSON.stringify(body)).not.toContain('INTERNAL_ERROR');
+        },
+        { internalErrors },
+      );
+    },
+  );
 
   it('serves GET queries with GraphQL response media type negotiation', async () => {
     await withEndpoint(async (request) => {
@@ -882,9 +939,9 @@ describe('GraphQL HTTP protocol', () => {
     });
   });
 
-  it.each([false, true])(
-    'preserves GraphQL request validation with rethrow %s',
-    async (rethrowResolverErrors) => {
+  it.each(['mask', 'rethrow'] as const)(
+    'preserves GraphQL request validation with internalErrors %s',
+    async (internalErrors) => {
       await withEndpoint(
         async (request) => {
           const response = await request('/graphql', {
@@ -900,7 +957,7 @@ describe('GraphQL HTTP protocol', () => {
             errors: [{ message: expect.stringContaining('Cannot query field') }],
           });
         },
-        { rethrowResolverErrors },
+        { internalErrors },
       );
     },
   );
