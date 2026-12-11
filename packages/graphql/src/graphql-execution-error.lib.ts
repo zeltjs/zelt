@@ -82,10 +82,22 @@ export const selectGraphqlCallbackGuard = (captureCallbackErrors: boolean): Grap
 const mapResolvedValue = (value: unknown, map: (value: unknown) => unknown): unknown =>
   isThenable(value) ? Promise.resolve(value).then(map) : map(value);
 
+// A synchronous throw from next() fails the whole list; a rejected item fails only
+// that item, which is what a failure confined to one item means.
+const mapItemOrReject = (item: unknown, mapItem: (value: unknown) => unknown): unknown => {
+  try {
+    return mapItem(item);
+  } catch (error) {
+    return Promise.resolve().then(() => {
+      throw error;
+    });
+  }
+};
+
 const mapIteration = (step: unknown, mapItem: (value: unknown) => unknown): unknown => {
   if (step === null || (typeof step !== 'object' && typeof step !== 'function')) return step;
   if (Reflect.get(step, 'done')) return step;
-  return { done: false, value: mapItem(Reflect.get(step, 'value')) };
+  return { done: false, value: mapItemOrReject(Reflect.get(step, 'value'), mapItem) };
 };
 
 const mapIterator = (iterator: unknown, mapItem: (value: unknown) => unknown): unknown => {
@@ -195,16 +207,21 @@ class GraphqlArgumentInputError extends Error {
   }
 }
 
+// Coercion failures of field and directive arguments point at the offending value
+// node, while completion failures always point at field nodes. A field argument
+// with no value node is reported on the field itself, so only a field that never
+// reached its resolver can have failed that way.
 const isArgumentInputError = (error: GraphQLError, invocations: GraphqlFieldInvocations) => {
-  const path = error.path;
-  if (!path || typeof path.at(-1) !== 'string') return false;
   if (!(error.originalError instanceof GraphQLError)) return false;
-  // Coercion failures point at the offending argument value, or at the field when
-  // the value itself has no node; completion failures always point at a plain field.
-  const pointsAtInput =
-    error.nodes?.some((node) => node.kind !== Kind.FIELD || (node.arguments?.length ?? 0) > 0) ===
-    true;
-  return pointsAtInput && !invocations.reached(path);
+  const nodes = error.nodes ?? [];
+  if (nodes.some((node) => node.kind !== Kind.FIELD)) return true;
+  const path = error.path;
+  return (
+    path !== undefined &&
+    typeof path.at(-1) === 'string' &&
+    hasArguments(nodes) &&
+    !invocations.reached(path)
+  );
 };
 
 const markGraphqlArgumentInputErrors = (

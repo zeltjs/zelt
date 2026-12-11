@@ -205,7 +205,7 @@ GraphQL HTTP endpoints sort every field error into one of two kinds:
 
 | Kind | What produces it |
 |---|---|
-| Public | Errors created by `graphqlError()`, `args(schema)` validation failures, and argument values that GraphQL rejects during execution |
+| Public | Errors created by `graphqlError()`, `args(schema)` validation failures, and field or directive argument values that GraphQL rejects during execution |
 | Internal | Everything else: thrown exceptions, rejected promises, returned `Error` values (including list items), and results that do not match the schema, such as `null` for a `String!` field |
 
 Public errors reach the client as they are. Request parsing and validation

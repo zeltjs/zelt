@@ -83,6 +83,15 @@ class UserResolver {
     return graphFailure;
   }
 
+  rows(): readonly Iterable<string>[] {
+    const unreadable = {
+      get [Symbol.iterator](): never {
+        throw databaseFailure;
+      },
+    } as unknown as Iterable<string>;
+    return [['ok'], unreadable, ['tail']];
+  }
+
   invalidUser(): UserPublic {
     return { id: '1', name: null as unknown as string };
   }
@@ -481,6 +490,7 @@ describe('GraphQL HTTP protocol', () => {
                   returnedErrors: [UserPublic]
                   returnedError: UserPublic
                   invalidUser: UserPublic
+                  rows: [[String]]
                   notIterable(value: Int): [UserPublic]
                   checkedUser(quantity: Int!, token: String!): UserPublic
                 }
@@ -507,6 +517,7 @@ describe('GraphQL HTTP protocol', () => {
                   returnedErrors: { resolver: 'UserResolver', method: 'returnedErrors' },
                   returnedError: { resolver: 'UserResolver', method: 'returnedError' },
                   invalidUser: { resolver: 'UserResolver', method: 'invalidUser' },
+                  rows: { resolver: 'UserResolver', method: 'rows' },
                   notIterable: { resolver: 'UserResolver', method: 'user' },
                   checkedUser: { resolver: 'UserResolver', method: 'checkedUser' },
                 },
@@ -731,6 +742,17 @@ describe('GraphQL HTTP protocol', () => {
     });
   });
 
+  it('fails only the list item whose nested list cannot be read', async () => {
+    await withEndpoint(async (request) => {
+      const response = await request(`/graphql?query=${encodeURIComponent('{ rows }')}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: { rows: [['ok'], null, ['tail']] },
+        errors: [{ path: ['rows', 1], extensions: { code: 'INTERNAL_ERROR' } }],
+      });
+    });
+  });
+
   it('masks a result that violates the schema', async () => {
     await withEndpoint(async (request) => {
       const query = '{ user { id } invalidUser { id name } }';
@@ -764,6 +786,39 @@ describe('GraphQL HTTP protocol', () => {
           expect(body).toMatchObject({
             data: { user: { id: '1' }, defaulted: null },
             errors: [{ path: ['defaulted'], message: expect.stringContaining('Argument') }],
+          });
+          expect(JSON.stringify(body)).not.toContain('INTERNAL_ERROR');
+        },
+        { internalErrors },
+      );
+    },
+  );
+
+  it.each([
+    { internalErrors: 'mask', field: 'byInt(value: 1)', path: ['byInt'] },
+    { internalErrors: 'rethrow', field: 'byInt(value: 1)', path: ['byInt'] },
+    { internalErrors: 'mask', field: 'nullableUsers', path: ['nullableUsers', 0] },
+    { internalErrors: 'rethrow', field: 'nullableUsers', path: ['nullableUsers', 0] },
+  ] as const)(
+    'keeps a directive argument error under $field public with internalErrors $internalErrors',
+    async ({ internalErrors, field, path }) => {
+      await withEndpoint(
+        async (request) => {
+          const response = await request('/graphql', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/graphql-response+json',
+            },
+            body: JSON.stringify({
+              query: `query ($b: Boolean = true) { ${field} { id @include(if: $b) } }`,
+              variables: { b: null },
+            }),
+          });
+          expect(response.status).toBe(200);
+          const body = await response.json();
+          expect(body).toMatchObject({
+            errors: [{ path, message: expect.stringContaining('Argument') }],
           });
           expect(JSON.stringify(body)).not.toContain('INTERNAL_ERROR');
         },
