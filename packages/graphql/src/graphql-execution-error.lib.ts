@@ -44,15 +44,9 @@ const toError = (value: unknown): Error =>
     ? value
     : new Error('GraphQL callback threw a non-Error value', { cause: value });
 
-const toCallbackFailure = (error: unknown): unknown => {
-  if (
-    error instanceof GraphqlCallbackFailure ||
-    error instanceof PublicGraphqlError ||
-    findGraphqlArgsRejection(error)
-  ) {
-    return error;
-  }
-  return new GraphqlCallbackFailure(toError(error));
+const toCallbackFailure = (error: unknown): Error => {
+  if (error instanceof GraphqlCallbackFailure || error instanceof PublicGraphqlError) return error;
+  return findGraphqlArgsRejection(error) ?? new GraphqlCallbackFailure(toError(error));
 };
 
 function guardGraphqlCallback<Args extends unknown[], Result>(
@@ -127,20 +121,23 @@ const mapListItems = (value: unknown, mapItem: (value: unknown) => unknown): unk
   };
 };
 
-const guardListOutput = (value: unknown, type: GraphQLOutputType): unknown => {
+const prepareFieldValue = (value: unknown, type: GraphQLOutputType): unknown => {
+  if (value instanceof Error) return toCallbackFailure(value);
   const list = getNullableType(type);
   if (!isListType(list)) return value;
-  const guardItem = guardGraphqlCallback((item: unknown) =>
-    mapResolvedValue(item, (resolved) => guardListOutput(resolved, list.ofType)),
+  const prepareItem = guardGraphqlCallback((item: unknown) =>
+    mapResolvedValue(item, (resolved) => prepareFieldValue(resolved, list.ofType)),
   );
-  return mapResolvedValue(value, (resolved) => mapListItems(resolved, guardItem));
+  return mapListItems(value, prepareItem);
 };
 
 export const guardGraphqlFieldResolver = (
   resolve: GraphQLFieldResolver<unknown, unknown>,
 ): GraphQLFieldResolver<unknown, unknown> =>
   guardGraphqlCallback((source, args, context, info) =>
-    guardListOutput(resolve(source, args, context, info), info.returnType),
+    mapResolvedValue(resolve(source, args, context, info), (value) =>
+      prepareFieldValue(value, info.returnType),
+    ),
   );
 
 export const guardGraphqlSchemaFields = (schema: GraphQLSchema): void => {

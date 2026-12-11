@@ -58,6 +58,31 @@ class UserResolver {
     };
   }
 
+  async *generatedUsers(): AsyncIterable<UserPublic> {
+    yield this.user();
+    yield Promise.reject(graphFailure);
+  }
+
+  async *unavailableUsers(): AsyncIterable<UserPublic> {
+    yield Promise.reject(graphFailure);
+  }
+
+  nullableUsers(): readonly (Promise<UserPublic> | null)[] {
+    return [Promise.resolve(this.user()), null];
+  }
+
+  emptyUsers(): readonly UserPublic[] {
+    return [];
+  }
+
+  returnedErrors(): readonly (UserPublic | Error)[] {
+    return [this.user(), graphFailure];
+  }
+
+  returnedError(): Error {
+    return graphFailure;
+  }
+
   graphError(): UserPublic {
     throw graphFailure;
   }
@@ -445,8 +470,15 @@ describe('GraphQL HTTP protocol', () => {
                   graphError: UserPublic
                   publicError: UserPublic
                   users: [UserPublic]
+                  requiredItems: [UserPublic!]
                   iterableUsers: [UserPublic]
                   asyncIterableUsers: [UserPublic]
+                  generatedUsers: [UserPublic]
+                  unavailableUsers: [UserPublic]
+                  nullableUsers: [UserPublic]
+                  emptyUsers: [UserPublic]
+                  returnedErrors: [UserPublic]
+                  returnedError: UserPublic
                   checkedUser(quantity: Int!, token: String!): UserPublic
                 }
                 type Mutation { createUser: UserPublic }
@@ -462,8 +494,15 @@ describe('GraphQL HTTP protocol', () => {
                   graphError: { resolver: 'UserResolver', method: 'graphError' },
                   publicError: { resolver: 'UserResolver', method: 'publicError' },
                   users: { resolver: 'UserResolver', method: 'users' },
+                  requiredItems: { resolver: 'UserResolver', method: 'users' },
                   iterableUsers: { resolver: 'UserResolver', method: 'iterableUsers' },
                   asyncIterableUsers: { resolver: 'UserResolver', method: 'asyncIterableUsers' },
+                  generatedUsers: { resolver: 'UserResolver', method: 'generatedUsers' },
+                  unavailableUsers: { resolver: 'UserResolver', method: 'unavailableUsers' },
+                  nullableUsers: { resolver: 'UserResolver', method: 'nullableUsers' },
+                  emptyUsers: { resolver: 'UserResolver', method: 'emptyUsers' },
+                  returnedErrors: { resolver: 'UserResolver', method: 'returnedErrors' },
+                  returnedError: { resolver: 'UserResolver', method: 'returnedError' },
                   checkedUser: { resolver: 'UserResolver', method: 'checkedUser' },
                 },
                 Mutation: { createUser: { resolver: 'UserResolver', method: 'createUser' } },
@@ -527,6 +566,10 @@ describe('GraphQL HTTP protocol', () => {
     { field: 'users', failure: graphFailure },
     { field: 'iterableUsers', failure: graphFailure },
     { field: 'asyncIterableUsers', failure: graphFailure },
+    { field: 'generatedUsers', failure: graphFailure },
+    { field: 'unavailableUsers', failure: graphFailure },
+    { field: 'returnedErrors', failure: graphFailure },
+    { field: 'returnedError', failure: graphFailure },
   ])(
     'passes the original exception from $field to the HTTP error handler',
     async ({ field, failure }) => {
@@ -554,18 +597,27 @@ describe('GraphQL HTTP protocol', () => {
     },
   );
 
-  it.each(['users', 'iterableUsers', 'asyncIterableUsers'])(
-    'preserves successful items and masks failures at their index in %s',
-    async (field) => {
+  it.each([
+    { field: 'users', result: [{ id: '1' }, null], path: ['result', 1] },
+    { field: 'iterableUsers', result: [{ id: '1' }, null], path: ['result', 1] },
+    { field: 'asyncIterableUsers', result: [{ id: '1' }, null], path: ['result', 1] },
+    { field: 'returnedErrors', result: [{ id: '1' }, null], path: ['result', 1] },
+    { field: 'requiredItems', result: null, path: ['result', 1] },
+    { field: 'generatedUsers', result: null, path: ['result'] },
+    { field: 'unavailableUsers', result: null, path: ['result'] },
+    { field: 'returnedError', result: null, path: ['result'] },
+  ])(
+    'masks failures in $field while preserving GraphQL null propagation',
+    async ({ field, result, path }) => {
       await withEndpoint(async (request) => {
-        const query = `{ result: ${field} { id } }`;
+        const query = `{ user { id } result: ${field} { id } }`;
         const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
         expect(response.status).toBe(200);
         expect(await response.json()).toMatchObject({
-          data: { result: [{ id: '1' }, null] },
+          data: { user: { id: '1' }, result },
           errors: [
             {
-              path: ['result', 1],
+              path,
               message: 'internal server error',
               extensions: { code: 'INTERNAL_ERROR' },
             },
@@ -574,6 +626,17 @@ describe('GraphQL HTTP protocol', () => {
       });
     },
   );
+
+  it('preserves explicitly returned null items and empty lists', async () => {
+    await withEndpoint(async (request) => {
+      const query = '{ nullableUsers { id } emptyUsers { id } }';
+      const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        data: { nullableUsers: [{ id: '1' }, null], emptyUsers: [] },
+      });
+    });
+  });
 
   it.each([false, true])(
     'returns public field errors with rethrow %s',

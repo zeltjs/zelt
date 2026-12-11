@@ -229,9 +229,11 @@ Zelt sends a GraphQL response. If the same operation triggers a rethrow,
 the handler receives the first unexpected resolver exception in the
 returned error list and owns the entire HTTP response. This setting
 applies after execution, so writes already performed by a mutation still
-take effect. Rejected promises in returned lists and iterables follow
-the same policy. In a GraphQL response, the error path includes the
-failed item's index.
+take effect. Zelt applies the same error policy to returned `Error` values
+and to failures in returned lists and iterables. GraphQL uses the schema's
+nullability rules to determine which part of the response becomes `null`.
+An item error includes the item's index in its path. If reading the list
+itself fails, the error path points to the list field.
 
 By default, the selected mutation operation may request at most one root
 mutation field. Root fields selected through fragments count. Fields merged
