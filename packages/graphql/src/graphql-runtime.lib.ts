@@ -30,6 +30,7 @@ import type { GraphqlCallbackGuard, GraphqlInvocationTracker } from './graphql-e
 import {
   createGraphqlInvocationTracker,
   guardGraphqlFieldResolver,
+  guardGraphqlScalarOutput,
   guardGraphqlSchemaFields,
   selectGraphqlCallbackGuard,
 } from './graphql-execution-error.lib';
@@ -533,16 +534,18 @@ const attachEnumFieldResolvers = (
 const attachScalarSerializers = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
-  guard: GraphqlCallbackGuard,
+  captureCallbackErrors: boolean,
 ): void => {
   for (const [typeName, scalar] of Object.entries(runtime.scalars ?? {})) {
     const type = schema.getType(typeName);
     if (!(type instanceof GraphQLScalarType)) continue;
     const serialize = scalar.codec.serialize;
     if (typeof serialize !== 'function') continue;
-    type.coerceOutputValue = guard((value: unknown): unknown =>
-      Reflect.apply(serialize, scalar.codec, [value]),
-    );
+    const coerceOutput = (value: unknown): unknown =>
+      Reflect.apply(serialize, scalar.codec, [value]);
+    type.coerceOutputValue = captureCallbackErrors
+      ? guardGraphqlScalarOutput(coerceOutput)
+      : coerceOutput;
   }
 };
 
@@ -616,7 +619,7 @@ const attachRuntimeCallbacks = (
   const captureCallbackErrors = internal.captureCallbackErrors === true;
   const invocations = createGraphqlInvocationTracker(captureCallbackErrors);
   const guard = selectGraphqlCallbackGuard(captureCallbackErrors);
-  attachScalarSerializers(schema, runtime, guard);
+  attachScalarSerializers(schema, runtime, captureCallbackErrors);
   attachUnionResolvers(schema, runtime, guard);
   attachBindingResolvers(schema, runtime, invoke);
   attachModelPropertyResolvers(schema, runtime);

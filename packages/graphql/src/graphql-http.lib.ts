@@ -97,15 +97,32 @@ const classifyFieldError = (error: GraphQLError): ClassifiedFieldError => {
   };
 };
 
-const maskInternalError = (
-  { error, cause }: Extract<ClassifiedFieldError, { kind: 'internal' }>,
+const logErrorDetails = ({ name, message, stack }: Error) => ({ name, message, stack });
+
+const reportInternalError = (
   logger: LoggerService,
-): GraphQLError => {
-  logger.error('GraphQL field execution failed', {
-    path: error.path,
-    error: { name: cause.name, message: cause.message, stack: cause.stack },
-  });
-  return toPublicError(error, 'internal server error', { code: 'INTERNAL_ERROR' });
+  { error, cause }: Extract<ClassifiedFieldError, { kind: 'internal' }>,
+): void => {
+  const path = error.path;
+  try {
+    const reason: unknown = cause.cause;
+    logger.error('GraphQL field execution failed', {
+      path,
+      error: {
+        ...logErrorDetails(cause),
+        cause: reason instanceof Error ? logErrorDetails(reason) : reason,
+      },
+    });
+  } catch (loggingError) {
+    try {
+      globalThis.console.error('GraphQL error logging failed', loggingError, {
+        path,
+        error: cause,
+      });
+    } catch {
+      // Losing both diagnostic outputs must not discard partial data.
+    }
+  }
 };
 
 /** @throws {Error} the first internal error when internalErrors is 'rethrow'. */
@@ -123,11 +140,17 @@ const presentFieldErrors = (
     const internal = classified.find((entry) => entry.kind === 'internal');
     if (internal) throw internal.cause;
   }
-  return captured.run(() =>
-    classified.map((entry) =>
-      entry.kind === 'public' ? entry.error : maskInternalError(entry, logger),
-    ),
+  const publicErrors = classified.map((entry) =>
+    entry.kind === 'public'
+      ? entry.error
+      : toPublicError(entry.error, 'internal server error', { code: 'INTERNAL_ERROR' }),
   );
+  captured.run(() => {
+    for (const entry of classified) {
+      if (entry.kind === 'internal') reportInternalError(logger, entry);
+    }
+  });
+  return publicErrors;
 };
 
 /**

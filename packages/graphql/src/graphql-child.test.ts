@@ -1,5 +1,6 @@
 import type { ErrorHandlerClass, Next, ServiceResolver, ZeltPrebuilt } from '@zeltjs/core';
 import {
+  ConsoleTransport,
   createApp,
   ErrorHandler,
   http,
@@ -15,7 +16,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { readGraphqlArgs } from './args.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import { getGraphqlControllerMetadata, getResolverMetadata } from './graphql-metadata.lib';
-import { args, graphql, graphqlError, Mutation, Query, ResolveField, Resolver } from './index';
+import {
+  args,
+  gqlScalar,
+  graphql,
+  graphqlError,
+  Mutation,
+  Query,
+  ResolveField,
+  Resolver,
+} from './index';
 import { computeGraphqlPrebuiltHash } from './prebuilt-hash.lib';
 
 type UserPublic = {
@@ -73,6 +83,60 @@ class UserResolver {
 
   emptyUsers(): readonly UserPublic[] {
     return [];
+  }
+
+  emptyIterableUsers(): Iterable<UserPublic> {
+    return {
+      [Symbol.iterator]: () => {
+        let first = true;
+        let reads = 0;
+        const end = {
+          get done(): boolean {
+            return ++reads === 1;
+          },
+          value: this.user(),
+        };
+        return {
+          next: () => {
+            if (!first) return { done: true, value: undefined };
+            first = false;
+            return end;
+          },
+        };
+      },
+    };
+  }
+
+  thenableIteratorEnd(): Iterable<UserPublic> {
+    return {
+      [Symbol.iterator]: () => {
+        const end: IteratorReturnResult<undefined> = { done: true, value: undefined };
+        let first = true;
+        return {
+          next: () => {
+            if (!first) return end;
+            first = false;
+            return {
+              ...end,
+              // biome-ignore lint/suspicious/noThenProperty: Sync steps must not be awaited.
+              then: (resolve: (step: typeof end) => void) => resolve(end),
+            };
+          },
+        };
+      },
+    };
+  }
+
+  jsonValues(): readonly boolean[] {
+    return [true];
+  }
+
+  failingJsonValues(): readonly boolean[] {
+    return [false];
+  }
+
+  unavailable(): Promise<never> {
+    return Promise.reject('private upstream failure');
   }
 
   returnedErrors(): readonly (UserPublic | Error)[] {
@@ -471,6 +535,7 @@ describe('GraphQL HTTP protocol', () => {
           graphql: {
             runtime: {
               schemaSdl: `
+                scalar JSON
                 type Query {
                   user: UserPublic
                   byInt(value: Int!): UserPublic
@@ -487,6 +552,11 @@ describe('GraphQL HTTP protocol', () => {
                   unavailableUsers: [UserPublic]
                   nullableUsers: [UserPublic]
                   emptyUsers: [UserPublic]
+                  emptyIterableUsers: [UserPublic]
+                  thenableIteratorEnd: [UserPublic]
+                  jsonValues: [JSON]
+                  failingJsonValues: [JSON]
+                  unavailable: String
                   returnedErrors: [UserPublic]
                   returnedError: UserPublic
                   invalidUser: UserPublic
@@ -514,6 +584,11 @@ describe('GraphQL HTTP protocol', () => {
                   unavailableUsers: { resolver: 'UserResolver', method: 'unavailableUsers' },
                   nullableUsers: { resolver: 'UserResolver', method: 'nullableUsers' },
                   emptyUsers: { resolver: 'UserResolver', method: 'emptyUsers' },
+                  emptyIterableUsers: { resolver: 'UserResolver', method: 'emptyIterableUsers' },
+                  thenableIteratorEnd: { resolver: 'UserResolver', method: 'thenableIteratorEnd' },
+                  jsonValues: { resolver: 'UserResolver', method: 'jsonValues' },
+                  failingJsonValues: { resolver: 'UserResolver', method: 'failingJsonValues' },
+                  unavailable: { resolver: 'UserResolver', method: 'unavailable' },
                   returnedErrors: { resolver: 'UserResolver', method: 'returnedErrors' },
                   returnedError: { resolver: 'UserResolver', method: 'returnedError' },
                   invalidUser: { resolver: 'UserResolver', method: 'invalidUser' },
@@ -522,6 +597,18 @@ describe('GraphQL HTTP protocol', () => {
                   checkedUser: { resolver: 'UserResolver', method: 'checkedUser' },
                 },
                 Mutation: { createUser: { resolver: 'UserResolver', method: 'createUser' } },
+              },
+              scalars: {
+                JSON: gqlScalar<boolean>('JSON', {
+                  serialize: (value) =>
+                    value
+                      ? {
+                          label: 'ok',
+                          // biome-ignore lint/suspicious/noThenProperty: A scalar can serialize a thenable object as data.
+                          then: (resolve: (value: string) => void) => resolve('other'),
+                        }
+                      : Promise.reject(graphFailure),
+                }),
               },
             },
             resolversHash,
@@ -574,6 +661,52 @@ describe('GraphQL HTTP protocol', () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it.each([
+    { failure: 'a transport failure', fallbackThrows: false },
+    { failure: 'failures in both log outputs', fallbackThrows: true },
+  ])('returns masked partial data after $failure', async ({ fallbackThrows }) => {
+    const transportError = new Error('log destination unavailable');
+    using transport = vi.spyOn(ConsoleTransport.prototype, 'write').mockImplementation(() => {
+      throw transportError;
+    });
+    using fallback = vi.spyOn(console, 'error').mockImplementation(() => {
+      if (fallbackThrows) throw new Error('console output unavailable');
+    });
+    await withEndpoint(async (request) => {
+      const query = '{ user { id } databaseUser { id } }';
+      const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: { user: { id: '1' }, databaseUser: null },
+        errors: [{ path: ['databaseUser'], extensions: { code: 'INTERNAL_ERROR' } }],
+      });
+      expect(transport).toHaveBeenCalled();
+      expect(fallback).toHaveBeenCalledWith('GraphQL error logging failed', transportError, {
+        path: ['databaseUser'],
+        error: expect.objectContaining({ message: databaseFailure.message }),
+      });
+    });
+  });
+
+  it('logs a non-Error rejection reason on the server', async () => {
+    using transport = vi.spyOn(ConsoleTransport.prototype, 'write').mockImplementation(() => {});
+    await withEndpoint(async (request) => {
+      const response = await request(`/graphql?query=${encodeURIComponent('{ unavailable }')}`);
+      const body = await response.text();
+      expect(body).not.toContain('private upstream failure');
+      expect(JSON.parse(body)).toMatchObject({
+        errors: [{ extensions: { code: 'INTERNAL_ERROR' } }],
+      });
+      const entry = transport.mock.calls.find(([line]) =>
+        line.includes('GraphQL field execution failed'),
+      );
+      expect(entry && JSON.parse(entry[0])).toMatchObject({
+        path: ['unavailable'],
+        error: { cause: 'private upstream failure' },
+      });
+    });
   });
 
   it.each([
@@ -650,6 +783,28 @@ describe('GraphQL HTTP protocol', () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
         data: { nullableUsers: [{ id: '1' }, null], emptyUsers: [] },
+      });
+    });
+  });
+
+  it.each(['emptyIterableUsers', 'thenableIteratorEnd'])(
+    'preserves synchronous iterator termination for %s',
+    async (field) => {
+      await withEndpoint(async (request) => {
+        const query = `{ ${field} { id } }`;
+        const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+        expect(await response.json()).toEqual({ data: { [field]: [] } });
+      });
+    },
+  );
+
+  it('preserves synchronous scalar output and handles native Promise rejection', async () => {
+    await withEndpoint(async (request) => {
+      const query = '{ jsonValues failingJsonValues }';
+      const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
+      expect(await response.json()).toMatchObject({
+        data: { jsonValues: [{ label: 'ok' }], failingJsonValues: [null] },
+        errors: [{ path: ['failingJsonValues', 0], extensions: { code: 'INTERNAL_ERROR' } }],
       });
     });
   });

@@ -57,30 +57,39 @@ const toCallbackFailure = (error: unknown): Error => {
   return findGraphqlArgsRejection(error) ?? new GraphqlCallbackFailure(toError(error));
 };
 
-function guardGraphqlCallback<Args extends unknown[], Result>(
-  callback: (...args: Args) => Result,
-): (...args: Args) => Result;
-function guardGraphqlCallback(callback: (...args: unknown[]) => unknown) {
-  return (...args: unknown[]): unknown => {
+/** @throws {(error: unknown) => Error} */
+const rethrowCallbackFailure = (error: unknown): never => {
+  throw toCallbackFailure(error);
+};
+
+const guardGraphqlCallback =
+  <Args extends unknown[], Result>(
+    callback: (...args: Args) => Result,
+  ): ((...args: Args) => Result) =>
+  (...args) => {
     try {
-      const result = callback(...args);
-      if (!isThenable(result)) return result;
-      return Promise.resolve(result).then(undefined, (error: unknown) => {
-        throw toCallbackFailure(error);
-      });
+      return callback(...args);
     } catch (error) {
-      throw toCallbackFailure(error);
+      return rethrowCallbackFailure(error);
     }
   };
-}
 
 const passThroughGraphqlCallback: GraphqlCallbackGuard = (callback) => callback;
 
 export const selectGraphqlCallbackGuard = (captureCallbackErrors: boolean): GraphqlCallbackGuard =>
   captureCallbackErrors ? guardGraphqlCallback : passThroughGraphqlCallback;
 
+export const guardGraphqlScalarOutput = (
+  serialize: (value: unknown) => unknown,
+): ((value: unknown) => unknown) =>
+  guardGraphqlCallback((value) => {
+    const result = serialize(value);
+    // graphql-js awaits native promises at value completion but accepts thenable objects as scalar data.
+    return result instanceof Promise ? result.catch(rethrowCallbackFailure) : result;
+  });
+
 const mapResolvedValue = (value: unknown, map: (value: unknown) => unknown): unknown =>
-  isThenable(value) ? Promise.resolve(value).then(map) : map(value);
+  isThenable(value) ? Promise.resolve(value).then(map).catch(rethrowCallbackFailure) : map(value);
 
 // A synchronous throw from next() fails the whole list; a rejected item fails only
 // that item, which is what a failure confined to one item means.
@@ -96,20 +105,30 @@ const mapItemOrReject = (item: unknown, mapItem: (value: unknown) => unknown): u
 
 const mapIteration = (step: unknown, mapItem: (value: unknown) => unknown): unknown => {
   if (step === null || (typeof step !== 'object' && typeof step !== 'function')) return step;
-  if (Reflect.get(step, 'done')) return step;
+  if (Reflect.get(step, 'done')) return { done: true };
   return { done: false, value: mapItemOrReject(Reflect.get(step, 'value'), mapItem) };
 };
 
-const mapIterator = (iterator: unknown, mapItem: (value: unknown) => unknown): unknown => {
+const mapIterator = (
+  iterator: unknown,
+  mapItem: (value: unknown) => unknown,
+  protocol: 'sync' | 'async',
+): unknown => {
   if (iterator === null || (typeof iterator !== 'object' && typeof iterator !== 'function')) {
     return iterator;
   }
   const next: unknown = Reflect.get(iterator, 'next');
   if (typeof next !== 'function') return iterator;
+  const readNext = (...args: unknown[]): unknown => Reflect.apply(next, iterator, args);
   return {
-    next: guardGraphqlCallback((...args: unknown[]) =>
-      mapResolvedValue(Reflect.apply(next, iterator, args), (step) => mapIteration(step, mapItem)),
-    ),
+    next:
+      protocol === 'sync'
+        ? guardGraphqlCallback((...args: unknown[]) => mapIteration(readNext(...args), mapItem))
+        : guardGraphqlCallback((...args: unknown[]) =>
+            Promise.resolve(readNext(...args))
+              .then((step) => mapIteration(step, mapItem))
+              .catch(rethrowCallbackFailure),
+          ),
     return: (...args: unknown[]): unknown => {
       const close: unknown = Reflect.get(iterator, 'return');
       return typeof close === 'function'
@@ -127,7 +146,7 @@ const mapListItems = (value: unknown, mapItem: (value: unknown) => unknown): unk
   if (typeof asyncIterator === 'function') {
     return {
       [Symbol.asyncIterator]: guardGraphqlCallback((): unknown =>
-        mapIterator(Reflect.apply(asyncIterator, value, []), mapItem),
+        mapIterator(Reflect.apply(asyncIterator, value, []), mapItem, 'async'),
       ),
     };
   }
@@ -136,7 +155,7 @@ const mapListItems = (value: unknown, mapItem: (value: unknown) => unknown): unk
   if (typeof value !== 'object' || typeof iterator !== 'function') return value;
   return {
     [Symbol.iterator]: guardGraphqlCallback((): unknown =>
-      mapIterator(Reflect.apply(iterator, value, []), mapItem),
+      mapIterator(Reflect.apply(iterator, value, []), mapItem, 'sync'),
     ),
   };
 };
