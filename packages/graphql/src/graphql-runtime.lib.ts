@@ -1,8 +1,15 @@
 import type { CapturedContext } from '@zeltjs/core';
 import { captureContext, runInContext } from '@zeltjs/core';
-import type { ExecutionArgs, ExecutionResult, GraphQLSchema, ValidationRule } from 'graphql';
+import type {
+  ExecutionArgs,
+  ExecutionResult,
+  GraphQLFieldResolver,
+  GraphQLSchema,
+  ValidationRule,
+} from 'graphql';
 import {
   buildSchema,
+  defaultFieldResolver,
   execute,
   GraphQLError,
   GraphQLObjectType,
@@ -12,9 +19,21 @@ import {
   specifiedRules,
   validate,
 } from 'graphql';
-import { GraphqlArgsValidationError, runWithGraphqlArgs } from './args.lib';
+import {
+  GRAPHQL_ARGS_VALIDATION_FAILED,
+  GraphqlArgsValidationError,
+  runWithGraphqlArgs,
+} from './args.lib';
 import type { AnyGqlScalar } from './gql-scalar.lib';
 import { parseGqlScalar } from './gql-scalar.lib';
+import type { GraphqlCallbackGuard, GraphqlInvocationTracker } from './graphql-execution-error.lib';
+import {
+  createGraphqlInvocationTracker,
+  guardGraphqlFieldResolver,
+  guardGraphqlScalarOutput,
+  guardGraphqlSchemaFields,
+  selectGraphqlCallbackGuard,
+} from './graphql-execution-error.lib';
 import type { GraphqlResolverClass } from './graphql-metadata.lib';
 import type {
   GraphqlModelBinding,
@@ -75,6 +94,10 @@ export type CreateGraphqlExecutorOptions = {
   readonly validationRules?: readonly ValidationRule[];
   /** Allow more than one root mutation field in a request. Defaults to false. */
   readonly allowMultipleMutations?: boolean;
+};
+
+export type GraphqlExecutionInternalOptions = {
+  readonly captureCallbackErrors?: boolean;
 };
 
 export type ExecuteGraphqlRequestOptions = CreateGraphqlExecutorOptions & {
@@ -469,7 +492,7 @@ const attachPropertyResolvers = (
     const field = graphqlFields[name];
     if (!field || field.resolve || name === 'id') continue;
     const mapping = readOwnEntry(enumFields, name);
-    field.resolve = async (
+    const resolve = async (
       parent: unknown,
       args: Readonly<Record<string, unknown>>,
       context: OperationContext,
@@ -477,6 +500,7 @@ const attachPropertyResolvers = (
       const value = await context.models.resolveField(type.name, name, parent, args);
       return mapping ? normalizeEnumValue(value, mapping) : value;
     };
+    field.resolve = resolve;
   }
 };
 
@@ -507,13 +531,21 @@ const attachEnumFieldResolvers = (
   }
 };
 
-const attachScalarSerializers = (schema: GraphQLSchema, runtime: GeneratedGraphqlRuntime): void => {
+const attachScalarSerializers = (
+  schema: GraphQLSchema,
+  runtime: GeneratedGraphqlRuntime,
+  captureCallbackErrors: boolean,
+): void => {
   for (const [typeName, scalar] of Object.entries(runtime.scalars ?? {})) {
     const type = schema.getType(typeName);
     if (!(type instanceof GraphQLScalarType)) continue;
     const serialize = scalar.codec.serialize;
     if (typeof serialize !== 'function') continue;
-    type.coerceOutputValue = (value: unknown) => Reflect.apply(serialize, scalar.codec, [value]);
+    const coerceOutput = (value: unknown): unknown =>
+      Reflect.apply(serialize, scalar.codec, [value]);
+    type.coerceOutputValue = captureCallbackErrors
+      ? guardGraphqlScalarOutput(coerceOutput)
+      : coerceOutput;
   }
 };
 
@@ -522,11 +554,16 @@ const hasAllFields = (value: object, fields: readonly string[]): boolean => {
   return fields.every((field) => keys.has(field));
 };
 
-const attachUnionResolvers = (schema: GraphQLSchema, runtime: GeneratedGraphqlRuntime): void => {
+const attachUnionResolvers = (
+  schema: GraphQLSchema,
+  runtime: GeneratedGraphqlRuntime,
+  guard: GraphqlCallbackGuard,
+): void => {
   for (const [typeName, members] of Object.entries(runtime.unions ?? {})) {
     const type = schema.getType(typeName);
     if (!(type instanceof GraphQLUnionType)) continue;
-    type.resolveType = (value) => {
+    /** @throws {Error} if the value matches no union member or more than one. */
+    const resolveType = (value: unknown) => {
       const record = toObject(value);
       if (!record) {
         throw new Error(`GraphQL union ${typeName} value must be an object`);
@@ -541,6 +578,7 @@ const attachUnionResolvers = (schema: GraphQLSchema, runtime: GeneratedGraphqlRu
       }
       return matches[0]?.[0];
     };
+    type.resolveType = guard(resolveType);
   }
 };
 
@@ -554,7 +592,7 @@ const toValidationGraphqlError = (
     positions: error.positions ?? null,
     path: error.path ?? null,
     originalError: original,
-    extensions: { code: 'GRAPHQL_ARGS_VALIDATION_FAILED', issues: original.issues },
+    extensions: { code: GRAPHQL_ARGS_VALIDATION_FAILED, issues: original.issues },
   });
 
 const enrichValidationError = (error: GraphQLError): GraphQLError => {
@@ -569,18 +607,56 @@ const enrichValidationErrors = (result: ExecutionResult): ExecutionResult => {
   return { ...result, errors: result.errors.map(enrichValidationError) };
 };
 
+const attachRuntimeCallbacks = (
+  schema: GraphQLSchema,
+  runtime: GeneratedGraphqlRuntime,
+  invoke: InvokeResolver,
+  internal: GraphqlExecutionInternalOptions,
+): {
+  fieldResolver: GraphQLFieldResolver<unknown, unknown>;
+  invocations: GraphqlInvocationTracker;
+} => {
+  const captureCallbackErrors = internal.captureCallbackErrors === true;
+  const invocations = createGraphqlInvocationTracker(captureCallbackErrors);
+  const guard = selectGraphqlCallbackGuard(captureCallbackErrors);
+  attachScalarSerializers(schema, runtime, captureCallbackErrors);
+  attachUnionResolvers(schema, runtime, guard);
+  attachBindingResolvers(schema, runtime, invoke);
+  attachModelPropertyResolvers(schema, runtime);
+  attachEnumFieldResolvers(schema, runtime);
+  if (!captureCallbackErrors) return { fieldResolver: defaultFieldResolver, invocations };
+  guardGraphqlSchemaFields(schema, invocations.lookup);
+  return {
+    fieldResolver: guardGraphqlFieldResolver(defaultFieldResolver, invocations.lookup),
+    invocations,
+  };
+};
+
+const createOperationContext = (
+  runtime: GeneratedGraphqlRuntime,
+  invoke: InvokeResolver,
+  captured: CapturedContext,
+): OperationContext => ({
+  captured,
+  models: createGraphqlModelExecution({
+    models: runtime.models ?? {},
+    modelFields: runtime.modelFields ?? {},
+    bindings: runtime.bindings,
+    invoke: (binding, positional, fieldArgs) => invoke(binding, positional, fieldArgs, captured),
+  }),
+});
+
 /** Builds a schema once while keeping model caches local to each operation.
  * @throws {Error} from graphql-model-schema.lib.ts:validateGraphqlModelSchema
  */
-export const createGraphqlExecution = (options: CreateGraphqlExecutorOptions): GraphqlExecution => {
+export const createGraphqlExecution = (
+  options: CreateGraphqlExecutorOptions,
+  internal: GraphqlExecutionInternalOptions = {},
+): GraphqlExecution => {
   const schema = buildSchema(options.runtime.schemaSdl);
   validateGraphqlModelSchema(options.runtime, schema);
   const invoke = createResolverInvoker(options);
-  attachScalarSerializers(schema, options.runtime);
-  attachUnionResolvers(schema, options.runtime);
-  attachBindingResolvers(schema, options.runtime, invoke);
-  attachModelPropertyResolvers(schema, options.runtime);
-  attachEnumFieldResolvers(schema, options.runtime);
+  const callbacks = attachRuntimeCallbacks(schema, options.runtime, invoke, internal);
   const validationRules = options.validationRules ?? [];
   const allowMultipleMutations = options.allowMultipleMutations === true;
 
@@ -590,14 +666,11 @@ export const createGraphqlExecution = (options: CreateGraphqlExecutorOptions): G
   ): Promise<ExecutionResult> => {
     const error = allowMultipleMutations ? undefined : checkMutationLimit(args);
     if (error) return { errors: [error] };
-    const models = createGraphqlModelExecution({
-      models: options.runtime.models ?? {},
-      modelFields: options.runtime.modelFields ?? {},
-      bindings: options.runtime.bindings,
-      invoke: (binding, positional, fieldArgs) => invoke(binding, positional, fieldArgs, captured),
-    });
-    const context: OperationContext = { captured, models };
-    return enrichValidationErrors(await execute({ ...args, schema, contextValue: context }));
+    const context = createOperationContext(options.runtime, invoke, captured);
+    const finish = callbacks.invocations.track(context);
+    const fieldResolver = callbacks.fieldResolver;
+    const result = await execute({ fieldResolver, ...args, schema, contextValue: context });
+    return enrichValidationErrors(finish(result));
   };
 
   /**

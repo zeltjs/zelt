@@ -2,7 +2,7 @@ import { Injectable, inject } from '@zeltjs/core';
 
 import { CartService } from '../cart/cart.service';
 import { OrderStore } from './order.store';
-import type { OrderPublic } from './order.types';
+import type { CheckoutCartResult, OrderPublic } from './order.types';
 
 @Injectable()
 export class OrderService {
@@ -11,10 +11,10 @@ export class OrderService {
     private readonly store = inject(OrderStore),
   ) {}
 
-  checkout(customerId: string): OrderPublic {
+  checkout(customerId: string): CheckoutCartResult {
     const cart = this.cartService.currentCart(customerId);
     if (cart.items.length === 0) {
-      throw new Error('Cart is empty');
+      return { code: 'CART_EMPTY' };
     }
 
     const order: OrderPublic = {

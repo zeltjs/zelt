@@ -201,6 +201,46 @@ Clients should send `Content-Type: application/json` for POST and use
 errors from execution results by HTTP status. Model batching is internal
 and does not enable arrays of GraphQL HTTP requests.
 
+GraphQL HTTP endpoints sort every field error into one of two kinds:
+
+| Kind | What produces it |
+|---|---|
+| Public | Errors created by `graphqlError()`, `args(schema)` validation failures, and field or directive argument values that GraphQL rejects during execution |
+| Internal | Everything else: thrown exceptions, rejected promises, returned `Error` values (including list items), and results that do not match the schema, such as `null` for a `String!` field |
+
+Public errors reach the client as they are. Request parsing and validation
+errors are reported before execution and are not field errors.
+
+Return business outcomes as values defined in your GraphQL schema. For a
+field failure that clients need to identify in `errors`, throw an error
+created by `graphqlError()` with a stable code and a message safe to expose.
+
+```ts
+import { graphqlError } from '@zeltjs/graphql';
+
+throw graphqlError({
+  code: 'SERVICE_CONNECT_ERROR',
+  message: 'Service is temporarily unavailable.',
+});
+```
+
+The code appears in `errors[].extensions.code`.
+
+The `internalErrors` option on `graphql()` selects how internal errors are
+handled:
+
+- `'mask'` (default): follow GraphQL's rules. Failed fields become `null`
+  according to the schema's nullability, the response keeps partial data and
+  each error's path, and Zelt logs the original error and replaces its public
+  details with `INTERNAL_ERROR`. For example, when the second item of `users`
+  fails, `[User]` returns `[userA, null]` and `[User!]` returns `null` for
+  `users`; both report the path `["users", 1]`.
+- `'rethrow'`: if the operation produced any internal error, Zelt discards
+  the GraphQL response and passes the first internal error to your HTTP
+  `@ErrorHandler`, which owns the entire HTTP response. Operations with only
+  public errors still return a GraphQL response. This happens after
+  execution, so writes already performed by a mutation still take effect.
+
 By default, the selected mutation operation may request at most one root
 mutation field. Root fields selected through fragments count. Fields merged
 under the same response name count once, different aliases count separately,
@@ -226,8 +266,8 @@ These maintenance checks were performed on 2026-11-06. The runtime does not
 require AsyncLocalStorage for batching: it captures Zelt's context and uses
 an explicit portable scheduler. HTTP authentication, rate limits, and
 application-specific resource limits remain application responsibilities.
-Resolver error messages are returned by GraphQL; avoid including private
-backend details in errors exposed by application resolvers.
+If you call `createGraphqlExecutor()` or `executeGraphqlRequest()` directly,
+the executor returns the original resolver error details to your application.
 
 ## Code-first
 
