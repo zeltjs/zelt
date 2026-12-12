@@ -2,8 +2,14 @@ type TS = typeof import('typescript');
 type Type = import('typescript').Type;
 type Checker = import('typescript').TypeChecker;
 
-/** Reads resolver signatures through the type checker only; type annotations are never parsed. */
-export type ModelTypeReader = { readonly checker: Checker; readonly ts: TS };
+export type ModelTypeReader = {
+  readonly checker: Checker;
+  readonly ts: TS;
+  readonly scalarValues?: ReadonlyMap<
+    import('typescript').Symbol,
+    import('./graphql-model.types').GraphqlModelValue
+  >;
+};
 
 const LIB_FILE = /[\\/]typescript[\\/]lib[\\/]lib\..*\.d\.ts$/;
 

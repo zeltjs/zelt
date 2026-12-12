@@ -53,5 +53,6 @@ export const readModelValue = (type: Type, reader: ModelTypeReader): GraphqlMode
 
 export const isPublicValue = (value: GraphqlModelValue): boolean =>
   value.kind === 'scalar' ||
+  value.kind === 'customScalar' ||
   ((value.kind === 'nullable' || value.kind === 'optional') && isPublicValue(value.inner)) ||
   (value.kind === 'array' && isPublicValue(value.item));

@@ -3,9 +3,10 @@ import * as inspection from '@zeltjs/decorator-metadata/inspect';
 import { object } from 'valibot';
 import { describe, expect, it, vi } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
-import type { ID as GraphqlId } from './index';
+import type { GqlOutput, ID as GraphqlId } from './index';
 import {
   args,
+  gqlScalar,
   Mutation as MutationDecorator,
   Query as QueryDecorator,
   Relation,
@@ -881,3 +882,46 @@ describe('model code generation', () => {
     await expect(generate([resolver])).rejects.toThrow();
   });
 });
+
+export const EpochMillisScalar = gqlScalar<number>('EpochMillis', { serialize: (value) => value });
+type EpochMillis = GqlOutput<typeof EpochMillisScalar>;
+type Reservation = {
+  readonly id: string;
+  readonly $startAt: Date;
+  readonly startAt: EpochMillis;
+  readonly endAt: EpochMillis | null;
+  readonly reminders: readonly (GqlOutput<typeof EpochMillisScalar> | null)[];
+};
+
+@Resolver()
+class ReservationResolver {
+  @QueryDecorator()
+  reservation(): Pick<Reservation, 'id'> {
+    return { id: 'r1' };
+  }
+
+  @ResolveMultiField()
+  values(
+    ref: Pick<Reservation, 'id'>,
+  ): Pick<Reservation, 'id' | '$startAt' | 'endAt' | 'reminders'> {
+    return { ...ref, $startAt: new Date(1700000000000), endAt: null, reminders: [] };
+  }
+
+  @ResolveField()
+  startAt(reservation: Pick<Reservation, '$startAt'>): EpochMillis {
+    return reservation.$startAt.getTime();
+  }
+}
+
+it('preserves EpochMillis on computed and provided model fields', async () => {
+  const runtime = await generate([ReservationResolver]);
+  expect(runtime.schemaSdl).toContain('startAt: EpochMillis!');
+  expect(runtime.schemaSdl).toMatch(/endAt: EpochMillis\n/);
+  expect(runtime.schemaSdl).toContain('reminders: [EpochMillis]!');
+  expect(runtime.schemaSdl).toContain('scalar EpochMillis');
+  expect(runtime.scalarRefs?.['EpochMillis']).toEqual({
+    modulePath: __filename,
+    exportName: 'EpochMillisScalar',
+  });
+  expect(runtime.scalars?.['EpochMillis']?.codec.serialize).toBe(EpochMillisScalar.codec.serialize);
+}, 30_000);

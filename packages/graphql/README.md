@@ -155,6 +155,20 @@ To keep `ID!`, import `ID` from `@zeltjs/graphql` and declare `id: ID`.
 Regenerate prebuilt output and check client operations and schema compatibility
 when migrating an existing endpoint.
 
+To expose a custom scalar on a model, export the scalar and use its
+`GqlOutput` type in the field declaration. This also works for fields added
+through module augmentation.
+
+```ts
+export const EpochMillisScalar = gqlScalar<number>('EpochMillis', {
+  serialize: (value) => value,
+});
+type EpochMillis = GqlOutput<typeof EpochMillisScalar>;
+```
+
+Declaring `readonly startAt: EpochMillis` on the model generates
+`startAt: EpochMillis!`. A resolver can return `date.getTime()` directly.
+
 Declare public fields and private resolution properties in a named model.
 `@ResolveField()` and `@Relation()` resolve declared fields; `@ResolveMultiField()`
 may supply several properties together. It is optional when fields need only the ID. Queries

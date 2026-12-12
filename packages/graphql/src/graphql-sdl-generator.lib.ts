@@ -260,31 +260,40 @@ const resolveScalarIdentifier = (
   return undefined;
 };
 
-const resolveGqlOutputScalarRef = (
-  typeNode: TSTypeNode | undefined,
-  sourceFile: import('typescript').SourceFile,
+const resolveOutputAlias = (
+  node: TSTypeNode | undefined,
   checker: TSTypeChecker,
   ts: TS,
-): GraphqlScalarRef | undefined => {
-  const typeName = getTypeReferenceName(typeNode, ts);
-  if (typeName === 'GqlOutput') return resolveDirectGqlOutputScalarRef(typeNode, sourceFile, ts);
-
-  const alias = getTypeAliasDeclaration(typeNode, checker, ts);
-  return alias
-    ? resolveGqlOutputScalarRef(alias.type, alias.getSourceFile(), checker, ts)
-    : undefined;
+  seen = new Set<TSTypeNode>(),
+): TSTypeNode | undefined => {
+  if (!node || seen.has(node)) return undefined;
+  seen.add(node);
+  if (ts.isParenthesizedTypeNode(node)) return resolveOutputAlias(node.type, checker, ts, seen);
+  if (getTypeReferenceName(node, ts) === 'GqlOutput') return node;
+  const alias = getTypeAliasDeclaration(node, checker, ts);
+  return alias ? resolveOutputAlias(alias.type, checker, ts, seen) : node;
 };
 
-const resolveDirectGqlOutputScalarRef = (
+const resolveGqlOutputScalarRef = (
   typeNode: TSTypeNode | undefined,
-  sourceFile: import('typescript').SourceFile,
   ts: TS,
 ): GraphqlScalarRef | undefined => {
   if (!typeNode || !ts.isTypeReferenceNode(typeNode)) return undefined;
+  if (getTypeReferenceName(typeNode, ts) !== 'GqlOutput') return undefined;
   const scalarTypeArg = typeNode.typeArguments?.[0];
-  if (!scalarTypeArg || !ts.isTypeQueryNode(scalarTypeArg)) return undefined;
+  return scalarTypeArg && ts.isTypeQueryNode(scalarTypeArg)
+    ? resolveScalarQuery(scalarTypeArg, ts)
+    : undefined;
+};
+
+const resolveScalarQuery = (
+  scalarTypeArg: import('typescript').TypeQueryNode,
+  ts: TS,
+): GraphqlScalarRef | undefined => {
   const scalarName = getEntityNameText(scalarTypeArg.exprName, ts);
-  return scalarName ? resolveScalarIdentifier(sourceFile, scalarName, ts) : undefined;
+  return scalarName
+    ? resolveScalarIdentifier(scalarTypeArg.getSourceFile(), scalarName, ts)
+    : undefined;
 };
 
 /** @throws {Error} */
@@ -398,6 +407,51 @@ const isNullishTypeNode = (typeNode: TSTypeNode, ts: TS): boolean =>
   typeNode.kind === ts.SyntaxKind.UndefinedKeyword ||
   (ts.isLiteralTypeNode(typeNode) && typeNode.literal.kind === ts.SyntaxKind.NullKeyword);
 
+type ModelValue = import('./graphql-model.types').GraphqlModelValue;
+
+const resolveModelUnion = async (
+  node: import('typescript').UnionTypeNode,
+  ts: TS,
+  resolveInner: (node: TSTypeNode) => Promise<ModelValue | undefined>,
+): Promise<ModelValue | undefined> => {
+  const members = node.types.filter((member) => !isNullishTypeNode(member, ts));
+  if (members.length !== 1 || !members[0]) return undefined;
+  const inner = await resolveInner(members[0]);
+  if (!inner) return undefined;
+  const nullable: ModelValue = node.types.some(ts.isLiteralTypeNode)
+    ? { kind: 'nullable', inner }
+    : inner;
+  return node.types.some((member) => member.kind === ts.SyntaxKind.UndefinedKeyword)
+    ? { kind: 'optional', inner: nullable }
+    : nullable;
+};
+
+/** @throws {Error} */
+const resolveModelScalar = async (
+  annotation: TSTypeNode,
+  program: ResolverProgram,
+  state: AnalysisState,
+  options: GenerateSdlOptions,
+  seen = new Set<TSTypeNode>(),
+): Promise<ModelValue | undefined> => {
+  const { checker, ts } = program;
+  const node = resolveOutputAlias(annotation, checker, ts, seen);
+  if (!node) return undefined;
+  /** @throws {Error} */
+  const resolveInner = (inner: TSTypeNode) =>
+    resolveModelScalar(inner, program, state, options, seen);
+  if (ts.isUnionTypeNode(node)) return resolveModelUnion(node, ts, resolveInner);
+  const element = getArrayElementTypeNode(node, ts);
+  if (element) {
+    const item = await resolveInner(element);
+    return item && { kind: 'array', item };
+  }
+  const ref = resolveGqlOutputScalarRef(node, ts);
+  if (!ref) return undefined;
+  const info = await resolveGraphqlScalarTypeInfo(ref, options);
+  return { kind: 'customScalar', name: convertTypeInfoToGraphqlRef(info, state.typeCtx).type };
+};
+
 const getTypeNodeName = (
   typeNode: TSTypeNode | undefined,
   type: TSType,
@@ -503,7 +557,6 @@ const getNamedTypeFromTsType = (
 };
 
 type EnrichTypeContext = {
-  readonly sourceFile: import('typescript').SourceFile;
   readonly checker: TSTypeChecker;
   readonly ts: TS;
   readonly options: GenerateSdlOptions;
@@ -516,7 +569,8 @@ const enrichGraphqlTypeInfo = async (
   typeNode: TSTypeNode | undefined,
   ctx: EnrichTypeContext,
 ): Promise<GraphqlOutputTypeInfo> => {
-  const scalarRef = resolveGqlOutputScalarRef(typeNode, ctx.sourceFile, ctx.checker, ctx.ts);
+  const output = resolveOutputAlias(typeNode, ctx.checker, ctx.ts);
+  const scalarRef = resolveGqlOutputScalarRef(output, ctx.ts);
   if (scalarRef) return resolveGraphqlScalarTypeInfo(scalarRef, ctx.options);
   if (base.kind === 'promise') return enrichPromiseTypeInfo(base, tsType, typeNode, ctx);
   if (base.kind === 'array') return enrichArrayTypeInfo(base, tsType, typeNode, ctx);
@@ -712,7 +766,6 @@ const getMethodTypeNames = async (
     : undefined;
   const argsSchemaRef = extractGraphqlArgsRef(methodNode, classNode.getSourceFile(), ts);
   const returnType = await enrichGraphqlTypeInfo(baseReturnType, tsReturnType, methodNode.type, {
-    sourceFile: classNode.getSourceFile(),
     checker,
     ts,
     options,
@@ -1062,7 +1115,7 @@ const analyzeResolver = async (
 
 type ModelRenderContext = {
   readonly inputs: readonly import('./graphql-model-analysis.lib').ModelResolverInput[];
-  readonly analysis: ReturnType<typeof analyzeGraphqlModels>;
+  readonly analysis: Awaited<ReturnType<typeof analyzeGraphqlModels>>;
   readonly resolvers: readonly GraphqlResolverClass[];
   readonly program: ResolverProgram;
   readonly options: GenerateSdlOptions;
@@ -1217,6 +1270,27 @@ const inspectModelResolver = async (
   return { resolver: resolver.name, metadata: result.value, ...found };
 };
 
+/** @throws {Error} */
+const analyzeModelInputs = async (
+  inputs: ModelRenderContext['inputs'],
+  program: ResolverProgram,
+  options: GenerateSdlOptions,
+) => {
+  const state: AnalysisState = {
+    typeCtx: createGraphqlTypeContext(),
+    roots: { query: new Map(), mutation: new Map() },
+    bindings: {},
+  };
+  const analysis = await analyzeGraphqlModels(inputs, (node) =>
+    resolveModelScalar(node, program, state, options),
+  );
+  for (const name of Object.keys(analysis.models)) {
+    assertModelNameAvailable(name, state);
+    state.typeCtx.typeNames.set(name, 'model');
+  }
+  return { state, analysis };
+};
+
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
 const analyzeResolvers = async (
   resolvers: readonly GraphqlResolverClass[],
@@ -1226,12 +1300,7 @@ const analyzeResolvers = async (
   const inputs = await Promise.all(
     resolvers.map((resolver) => inspectModelResolver(resolver, program, options)),
   );
-  const analysis = analyzeGraphqlModels(inputs);
-  const state: AnalysisState = {
-    typeCtx: createGraphqlTypeContext(new Set(Object.keys(analysis.models))),
-    roots: { query: new Map(), mutation: new Map() },
-    bindings: {},
-  };
+  const { state, analysis } = await analyzeModelInputs(inputs, program, options);
   for (const resolver of resolvers) {
     await analyzeResolver(
       resolver,
