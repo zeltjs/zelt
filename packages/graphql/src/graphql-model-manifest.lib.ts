@@ -33,6 +33,7 @@ const parseValue = (value: unknown, depth = 0): GraphqlModelValue | undefined =>
       kind: 'scalar',
       name,
     }))
+    .with({ kind: 'custom', scalar: P.string }, ({ scalar }) => ({ kind: 'custom', scalar }))
     .with({ kind: 'array' }, (array) => {
       const item = parseValue(array['item'], depth + 1);
       return item ? { kind: 'array', item } : undefined;
@@ -142,7 +143,7 @@ const parseField = (value: unknown): GraphqlModelField | undefined => {
 const isPublicValue = (value: GraphqlModelValue): boolean =>
   match(value)
     .with({ kind: 'opaque' }, () => false)
-    .with({ kind: 'scalar' }, () => true)
+    .with({ kind: P.union('scalar', 'custom') }, () => true)
     .with({ kind: 'array' }, ({ item }) => isPublicValue(item))
     .with({ kind: P.union('nullable', 'optional') }, ({ inner }) => isPublicValue(inner))
     .exhaustive();

@@ -17,6 +17,7 @@ export const renderGraphqlModelValue = (value: GraphqlModelValue): string =>
       { kind: 'scalar' },
       ({ name }) => `${{ ID: 'ID', string: 'String', number: 'Float', boolean: 'Boolean' }[name]}!`,
     )
+    .with({ kind: 'custom' }, ({ scalar }) => `${scalar}!`)
     .with({ kind: 'array' }, ({ item }) => `[${renderGraphqlModelValue(item)}]!`)
     .with({ kind: 'nullable' }, ({ inner }) => nullableType(renderGraphqlModelValue(inner), true))
     .with({ kind: 'optional' }, ({ inner }) => nullableType(renderGraphqlModelValue(inner), true))

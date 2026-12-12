@@ -15,14 +15,18 @@ import type { ModelMethod } from './graphql-model-method.lib';
 import type { ModelOperation } from './graphql-model-operation.lib';
 import type { Result } from './graphql-model-read.lib';
 import { andThen, ok, rejected } from './graphql-model-read.lib';
+import type { GraphqlScalarRef } from './type-to-graphql.lib';
 
 type Type = import('typescript').Type;
 
-type Resolved = { readonly field: GraphqlModelField; readonly binding: GraphqlModelBinding };
+type Resolved = {
+  readonly field: GraphqlModelField<GraphqlScalarRef>;
+  readonly binding: GraphqlModelBinding;
+};
 
 /** Every model with its definition, and every GraphQL field with the method resolving it. */
 export type ModelContract = {
-  readonly models: ReadonlyMap<string, GraphqlModelDefinition>;
+  readonly models: ReadonlyMap<string, GraphqlModelDefinition<GraphqlScalarRef>>;
   readonly fields: ReadonlyMap<string, ReadonlyMap<string, Resolved>>;
 };
 
@@ -30,7 +34,7 @@ type Model = { readonly declaration: ModelDeclaration; readonly origin: ModelMet
 type Models = ReadonlyMap<Type, Model>;
 type Provider = Extract<ModelOperation, { kind: 'provider' }>;
 type FieldOperation = Exclude<ModelOperation, Provider>;
-type Definitions = ReadonlyMap<Type, GraphqlModelDefinition>;
+type Definitions = ReadonlyMap<Type, GraphqlModelDefinition<GraphqlScalarRef>>;
 type Fields = Map<string, Map<string, Resolved>>;
 
 const at = (method: ModelMethod, reason: string): Result<never> =>
@@ -89,8 +93,8 @@ const hydratedProperties = (
   method: ModelMethod,
   keys: readonly string[],
   reader: ModelTypeReader,
-): Result<readonly GraphqlModelProperty[]> => {
-  const properties: GraphqlModelProperty[] = [];
+): Result<readonly GraphqlModelProperty<GraphqlScalarRef>[]> => {
+  const properties: GraphqlModelProperty<GraphqlScalarRef>[] = [];
   for (const key of keys) {
     const property = readModelProperty(model.declaration, key, reader);
     if (property.kind === 'rejected') return at(method, property.reason);
@@ -106,7 +110,7 @@ const defineModel = (
   model: Model,
   provider: Provider | undefined,
   reader: ModelTypeReader,
-): Result<GraphqlModelDefinition> => {
+): Result<GraphqlModelDefinition<GraphqlScalarRef>> => {
   if (!provider)
     return andThen(hydratedProperties(model, model.origin, ['id'], reader), (properties) =>
       ok({ kind: 'identity', properties }),
@@ -128,7 +132,7 @@ const defineModels = (
   providers: ReadonlyMap<Type, Provider>,
   reader: ModelTypeReader,
 ): Result<Definitions> => {
-  const definitions = new Map<Type, GraphqlModelDefinition>();
+  const definitions = new Map<Type, GraphqlModelDefinition<GraphqlScalarRef>>();
   for (const [type, model] of models) {
     const definition = defineModel(model, providers.get(type), reader);
     if (definition.kind === 'rejected') return definition;
@@ -141,7 +145,7 @@ const defineModels = (
 const fieldOf = (
   operation: FieldOperation,
   models: Models,
-): { readonly owner: string; readonly field: GraphqlModelField } => {
+): { readonly owner: string; readonly field: GraphqlModelField<GraphqlScalarRef> } => {
   if (operation.kind === 'query') {
     const { model, shape } = operation.reference;
     return { owner: 'Query', field: { kind: 'query', target: nameOf(models, model), shape } };
@@ -299,8 +303,8 @@ const checkComplete = (models: Models, definitions: Definitions, fields: Fields)
 const namedDefinitions = (
   models: Models,
   definitions: Definitions,
-): ReadonlyMap<string, GraphqlModelDefinition> => {
-  const named = new Map<string, GraphqlModelDefinition>();
+): ReadonlyMap<string, GraphqlModelDefinition<GraphqlScalarRef>> => {
+  const named = new Map<string, GraphqlModelDefinition<GraphqlScalarRef>>();
   for (const [type, definition] of definitions) named.set(nameOf(models, type), definition);
   return named;
 };

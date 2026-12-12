@@ -18,6 +18,7 @@ import type { Reference } from './graphql-model-reference.lib';
 import { fitsShape, readReference, readShape } from './graphql-model-reference.lib';
 import { readSupply } from './graphql-model-supply.lib';
 import { isPublicValue, readModelValue } from './graphql-model-value.lib';
+import type { GraphqlScalarRef } from './type-to-graphql.lib';
 
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
@@ -35,7 +36,7 @@ export type ModelOperation =
       kind: 'computed';
       readonly method: ModelMethod;
       readonly parent: Parent;
-      readonly value: GraphqlModelValue;
+      readonly value: GraphqlModelValue<GraphqlScalarRef>;
     }
   | {
       kind: 'relation';
@@ -125,7 +126,7 @@ const computedValue = (
   field: Field,
   result: Type,
   reader: ModelTypeReader,
-): Result<GraphqlModelValue> => {
+): Result<GraphqlModelValue<GraphqlScalarRef>> => {
   const declared = reader.checker.getTypeOfSymbol(field.symbol);
   const name = `${field.model.name}.${field.symbol.name}`;
   if (!isPublicValue(readModelValue(declared, reader)))

@@ -4,6 +4,7 @@ import { typeText } from './graphql-model-checker.lib';
 import type { Result } from './graphql-model-read.lib';
 import { ok, rejected } from './graphql-model-read.lib';
 import { isPublicValue, readModelValue } from './graphql-model-value.lib';
+import type { GraphqlScalarRef } from './type-to-graphql.lib';
 
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
@@ -41,23 +42,36 @@ export const readModelDeclaration = (
   return ok({ name, type, properties });
 };
 
+const declaredTypeNode = (symbol: Symbol, reader: ModelTypeReader) => {
+  const declaration = symbol.valueDeclaration;
+  const { ts } = reader;
+  return declaration &&
+    (ts.isPropertySignature(declaration) || ts.isPropertyDeclaration(declaration))
+    ? declaration.type
+    : undefined;
+};
+
 /** A property is public unless its name starts with `$`; public ones must have a GraphQL value. */
 export const readModelProperty = (
   model: ModelDeclaration,
   name: string,
   reader: ModelTypeReader,
-): Result<GraphqlModelProperty> => {
+): Result<GraphqlModelProperty<GraphqlScalarRef>> => {
   const symbol = model.properties.get(name);
   if (!symbol) return rejected(`${model.name} has no property ${name}`);
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
-  const value = readModelValue(reader.checker.getTypeOfSymbol(symbol), reader);
+  const value = readModelValue(
+    reader.checker.getTypeOfSymbol(symbol),
+    reader,
+    declaredTypeNode(symbol, reader),
+  );
   if (name.startsWith('$')) return ok({ name, optional, value });
   if (!isPublicName(name)) return rejected(`invalid public property ${name}`);
   if (!isPublicValue(value)) return rejected(`unsupported public property ${model.name}.${name}`);
   return ok({ name, optional, value });
 };
 
-export const isScalarId = (property: GraphqlModelProperty): boolean =>
+export const isScalarId = (property: GraphqlModelProperty<GraphqlScalarRef>): boolean =>
   property.name === 'id' &&
   !property.optional &&
   property.value.kind === 'scalar' &&

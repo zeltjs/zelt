@@ -5,40 +5,45 @@ export type GraphqlModelBinding = {
   readonly method: string;
 };
 
-export type GraphqlModelValue =
+/**
+ * `TScalar` identifies a custom scalar. Analysis only knows where the scalar is exported, so it
+ * holds a module reference; the manifest holds the GraphQL scalar name read from that export.
+ */
+export type GraphqlModelValue<TScalar = string> =
   | { kind: 'scalar'; readonly name: GraphqlModelScalar }
-  | { kind: 'array'; readonly item: GraphqlModelValue }
-  | { kind: 'nullable'; readonly inner: GraphqlModelValue }
-  | { kind: 'optional'; readonly inner: GraphqlModelValue }
+  | { kind: 'custom'; readonly scalar: TScalar }
+  | { kind: 'array'; readonly item: GraphqlModelValue<TScalar> }
+  | { kind: 'nullable'; readonly inner: GraphqlModelValue<TScalar> }
+  | { kind: 'optional'; readonly inner: GraphqlModelValue<TScalar> }
   | { kind: 'opaque' };
 
-export type GraphqlModelProperty = {
+export type GraphqlModelProperty<TScalar = string> = {
   readonly name: string;
   readonly optional: boolean;
-  readonly value: GraphqlModelValue;
+  readonly value: GraphqlModelValue<TScalar>;
 };
 
 /**
  * `properties` are the values a reference is hydrated with. An identity model has no provider,
  * so only its `id` is known and every other field is resolved from that id.
  */
-export type GraphqlModelDefinition =
+export type GraphqlModelDefinition<TScalar = string> =
   | {
       kind: 'identity';
-      readonly properties: readonly GraphqlModelProperty[];
+      readonly properties: readonly GraphqlModelProperty<TScalar>[];
     }
   | {
       kind: 'provided';
       readonly provider: GraphqlModelBinding;
       readonly mode: 'single' | 'batch';
-      readonly properties: readonly GraphqlModelProperty[];
+      readonly properties: readonly GraphqlModelProperty<TScalar>[];
     };
 
 export type GraphqlModelResultShape =
   | { kind: 'one'; readonly nullable: boolean }
   | { kind: 'many'; readonly nullable: boolean; readonly itemNullable: boolean };
 
-export type GraphqlModelField =
+export type GraphqlModelField<TScalar = string> =
   | {
       kind: 'query';
       readonly target: string;
@@ -55,7 +60,7 @@ export type GraphqlModelField =
       kind: 'computed';
       readonly dependencies: readonly string[];
       readonly mode: 'single' | 'batch';
-      readonly value: GraphqlModelValue;
+      readonly value: GraphqlModelValue<TScalar>;
     };
 
 export type GraphqlModels = Readonly<Record<string, GraphqlModelDefinition>>;

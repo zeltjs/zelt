@@ -3,9 +3,10 @@ import * as inspection from '@zeltjs/decorator-metadata/inspect';
 import { object } from 'valibot';
 import { describe, expect, it, vi } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
-import type { ID as GraphqlId } from './index';
+import type { GqlOutput, ID as GraphqlId } from './index';
 import {
   args,
+  gqlScalar,
   Mutation as MutationDecorator,
   Query as QueryDecorator,
   Relation,
@@ -120,6 +121,36 @@ class SampleResolver {
   @ResolveMultiField()
   load(_ref: Pick<Sample, 'id'>): Promise<Sample> {
     return Promise.reject(new Error('not found'));
+  }
+}
+
+// Custom scalars evaluate to their output type, so the model reads them from the annotation.
+export const EpochMillisScalar = gqlScalar<number>('EpochMillis', { serialize: (value) => value });
+type EpochMillis = GqlOutput<typeof EpochMillisScalar>;
+type MaybeEpochMillis = EpochMillis | null;
+type Booking = {
+  readonly id: string;
+  readonly createdAt: EpochMillis;
+  readonly endAt: MaybeEpochMillis;
+  readonly reminders: readonly EpochMillis[];
+  readonly startAt?: EpochMillis;
+  readonly $startAt: Date;
+};
+@Resolver()
+class BookingResolver {
+  @QueryDecorator()
+  booking(): Pick<Booking, 'id'> {
+    return { id: '1' };
+  }
+  @ResolveMultiField()
+  load(
+    _ref: Pick<Booking, 'id'>,
+  ): Pick<Booking, 'id' | 'createdAt' | 'endAt' | 'reminders' | '$startAt'> {
+    throw new Error('not found');
+  }
+  @ResolveField()
+  startAt(booking: Pick<Booking, '$startAt'>): EpochMillis {
+    return booking.$startAt.getTime();
   }
 }
 
@@ -752,6 +783,38 @@ describe('model code generation', () => {
     expect(runtime.schemaSdl).toContain('tags: [String]!');
     expect(hasQuery(runtime, 'toString')).toBe(true);
     expect(hasQuery(runtime, 'constructor')).toBe(true);
+  });
+
+  it('publishes model properties and computed fields declared as custom scalars', async () => {
+    const runtime = await generate([BookingResolver]);
+    const custom = { kind: 'custom', scalar: 'EpochMillis' };
+    expect(runtime.schemaSdl).toContain('scalar EpochMillis');
+    expect(runtime.schemaSdl).toContain(`type Booking {
+  id: String!
+  createdAt: EpochMillis!
+  endAt: EpochMillis
+  reminders: [EpochMillis!]!
+  startAt: EpochMillis
+}`);
+    expect(propertyIn(runtime, 'Booking', 'createdAt')?.value).toEqual(custom);
+    expect(propertyIn(runtime, 'Booking', 'endAt')?.value).toEqual({
+      kind: 'nullable',
+      inner: custom,
+    });
+    expect(propertyIn(runtime, 'Booking', 'reminders')?.value).toEqual({
+      kind: 'array',
+      item: custom,
+    });
+    expect(fieldIn(runtime, 'Booking', 'startAt')).toMatchObject({
+      kind: 'computed',
+      value: { kind: 'optional', inner: custom },
+    });
+    expect(runtime.scalarRefs).toEqual({
+      EpochMillis: { modulePath: __filename, exportName: 'EpochMillisScalar' },
+    });
+    expect(runtime.scalars?.['EpochMillis']?.codec.serialize).toBe(
+      EpochMillisScalar.codec.serialize,
+    );
   });
 
   it('publishes the per-parent type of batch computed fields', async () => {

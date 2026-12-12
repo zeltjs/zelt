@@ -39,6 +39,7 @@ describe('GraphQL model manifest boundary', () => {
               inner: { kind: 'array', item: { kind: 'scalar', name: 'number' } },
             },
           },
+          { name: 'startAt', optional: false, value: { kind: 'custom', scalar: 'EpochMillis' } },
         ],
       },
     };
@@ -98,6 +99,8 @@ describe('GraphQL model manifest boundary', () => {
     { ...model, properties: [{ ...id, value: { kind: 'array' } }] },
     { ...model, properties: [{ ...id, value: { kind: 'nullable' } }] },
     { ...model, properties: [{ ...id, value: { kind: 'invalid' } }] },
+    { ...model, properties: [{ ...id, value: { kind: 'custom', scalar: 'EpochMillis' } }] },
+    { ...model, properties: [id, { ...id, name: 'startAt', value: { kind: 'custom' } }] },
   ])(
     'rejects invalid providers, duplicate properties and invalid identity descriptors',
     (invalid) => {

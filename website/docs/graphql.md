@@ -95,6 +95,8 @@ export type User = {
 
 `ID<T extends string = string>` exposes a branded string (for example `ID<UserId>`) as GraphQL `ID` while keeping its brand (`ID` is the same as `ID<string>`). Other branded strings and numbers are exposed as `String` and `Float`.
 
+To expose a property as a custom scalar, declare it with `GqlOutput<typeof Scalar>` (or a type alias of it), where `Scalar` is an exported `gqlScalar(...)`. The property becomes that scalar (for example `EpochMillis!`) instead of the scalar's underlying `Float` or `String`, and its value is serialized by the scalar's `serialize`. This also works in nullable and array forms.
+
 In the resolver, `@Query` returns the target ID, and `@ResolveField` receives the parent ID to produce the field value:
 
 ```ts
