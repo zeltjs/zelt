@@ -155,6 +155,33 @@ To keep `ID!`, import `ID` from `@zeltjs/graphql` and declare `id: ID`.
 Regenerate prebuilt output and check client operations and schema compatibility
 when migrating an existing endpoint.
 
+To expose a custom scalar on a model, export the scalar and use its
+`GqlOutput` type in the field declaration. This also works for fields added
+through module augmentation.
+
+```ts
+export const EpochMillisScalar = gqlScalar<number>('EpochMillis', {
+  serialize: (value) => value,
+});
+type EpochMillis = GqlOutput<typeof EpochMillisScalar>;
+```
+
+Declaring `readonly startAt: EpochMillis` on the model generates
+`startAt: EpochMillis!`. A resolver can return `date.getTime()` directly.
+
+For both root outputs and model fields, use a scalar declared with
+`export const` or imported by name. You can use a type alias, including
+`type Output<T> = GqlOutput<T>` with `Output<typeof EpochMillisScalar>`.
+Arrays, `null`, and `undefined` can wrap a scalar. For example,
+`readonly (EpochMillis | null)[]` generates `[EpochMillis]!`.
+
+When code-first generation encounters `GqlOutput`, it must resolve one
+exported scalar value. A type alone, such as `GqlOutput<GqlScalar<number>>`,
+does not identify a codec. This fails the build, as do mixed types such as
+`EpochMillis | number` and `EpochMillis & Brand`. Put the underlying value
+type on `gqlScalar` and use `GqlOutput<typeof MyScalar>` on the field.
+Plain and branded numbers without a scalar declaration still map to `Float`.
+
 Declare public fields and private resolution properties in a named model.
 `@ResolveField()` and `@Relation()` resolve declared fields; `@ResolveMultiField()`
 may supply several properties together. It is optional when fields need only the ID. Queries

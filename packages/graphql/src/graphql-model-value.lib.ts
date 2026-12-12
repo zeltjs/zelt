@@ -1,6 +1,7 @@
 import type { GraphqlModelValue } from './graphql-model.types';
 import type { ModelTypeReader } from './graphql-model-checker.lib';
 import { arrayElement, withoutNullish } from './graphql-model-checker.lib';
+import type { ScalarShape } from './graphql-output-scalar.lib';
 
 type Type = import('typescript').Type;
 
@@ -40,18 +41,29 @@ const nonNullValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue =>
   return type.isUnion() ? { kind: 'opaque' } : scalarValue(type, reader);
 };
 
-/**
- * The value a model property declares: `ID`, `string`, `number`, `boolean`, their arrays and
- * nullable forms. Anything else is opaque, which only private (`$`) properties may hold.
- */
+const wrapNullish = (
+  value: GraphqlModelValue,
+  { nullable, undefinable }: { readonly nullable: boolean; readonly undefinable: boolean },
+): GraphqlModelValue => {
+  const inner: GraphqlModelValue = nullable ? { kind: 'nullable', inner: value } : value;
+  return undefinable ? { kind: 'optional', inner } : inner;
+};
+
+export const customScalarValue = (name: string, shape: ScalarShape): GraphqlModelValue =>
+  wrapNullish(
+    shape.item
+      ? { kind: 'array', item: customScalarValue(name, shape.item) }
+      : { kind: 'customScalar', name },
+    shape,
+  );
+
 export const readModelValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {
   const split = withoutNullish(type, reader);
-  const value = nonNullValue(split.type, reader);
-  const nullable: GraphqlModelValue = split.nullable ? { kind: 'nullable', inner: value } : value;
-  return split.undefinable ? { kind: 'optional', inner: nullable } : nullable;
+  return wrapNullish(nonNullValue(split.type, reader), split);
 };
 
 export const isPublicValue = (value: GraphqlModelValue): boolean =>
   value.kind === 'scalar' ||
+  value.kind === 'customScalar' ||
   ((value.kind === 'nullable' || value.kind === 'optional') && isPublicValue(value.inner)) ||
   (value.kind === 'array' && isPublicValue(value.item));

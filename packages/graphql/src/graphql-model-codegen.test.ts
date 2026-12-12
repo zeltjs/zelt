@@ -2,10 +2,12 @@ import { resolve } from 'node:path';
 import * as inspection from '@zeltjs/decorator-metadata/inspect';
 import { object } from 'valibot';
 import { describe, expect, it, vi } from 'vitest';
+import { createGraphqlExecutor } from './graphql-runtime.lib';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
-import type { ID as GraphqlId } from './index';
+import type { GqlOutput, ID as GraphqlId } from './index';
 import {
   args,
+  gqlScalar,
   Mutation as MutationDecorator,
   Query as QueryDecorator,
   Relation,
@@ -881,3 +883,92 @@ describe('model code generation', () => {
     await expect(generate([resolver])).rejects.toThrow();
   });
 });
+
+export const EpochMillisScalar = gqlScalar<number>('EpochMillis', { serialize: (value) => value });
+type EpochMillis = GqlOutput<typeof EpochMillisScalar>;
+type Reservation = {
+  readonly id: string;
+  readonly $startAt: Date;
+  readonly startAt: EpochMillis;
+  readonly endAt: EpochMillis | null;
+  readonly reminders: readonly (GqlOutput<typeof EpochMillisScalar> | null)[];
+};
+
+@Resolver()
+class ReservationResolver {
+  @QueryDecorator()
+  reservation(): Pick<Reservation, 'id'> {
+    return { id: 'r1' };
+  }
+
+  @ResolveMultiField()
+  values(
+    ref: Pick<Reservation, 'id'>,
+  ): Pick<Reservation, 'id' | '$startAt' | 'endAt' | 'reminders'> {
+    return { ...ref, $startAt: new Date(1700000000000), endAt: null, reminders: [] };
+  }
+
+  @ResolveField()
+  startAt(reservation: Pick<Reservation, '$startAt'>): EpochMillis {
+    return reservation.$startAt.getTime();
+  }
+}
+
+it('preserves EpochMillis on computed and provided model fields', async () => {
+  const runtime = await generate([ReservationResolver]);
+  expect(runtime.schemaSdl).toContain('startAt: EpochMillis!');
+  expect(runtime.schemaSdl).toMatch(/endAt: EpochMillis\n/);
+  expect(runtime.schemaSdl).toContain('reminders: [EpochMillis]!');
+  expect(runtime.schemaSdl).toContain('scalar EpochMillis');
+  expect(runtime.scalarRefs?.['EpochMillis']).toEqual({
+    modulePath: __filename,
+    exportName: 'EpochMillisScalar',
+  });
+  expect(runtime.scalars?.['EpochMillis']?.codec.serialize).toBe(EpochMillisScalar.codec.serialize);
+}, 30_000);
+
+export const NullableMillisScalar = gqlScalar<number | null>('NullableMillis', {
+  serialize: (value) => value,
+});
+type NullableMillis = GqlOutput<typeof NullableMillisScalar>;
+type Schedule = {
+  readonly id: string;
+  readonly startAt?: EpochMillis;
+  readonly endAt: NullableMillis;
+  readonly reminders: readonly NullableMillis[];
+};
+
+@Resolver()
+class ScheduleResolver {
+  @QueryDecorator()
+  schedule(): Pick<Schedule, 'id'> {
+    return { id: 's1' };
+  }
+
+  @ResolveMultiField()
+  values(ref: Pick<Schedule, 'id'>): Schedule {
+    return { ...ref, endAt: null, reminders: [null, 1700000000000] };
+  }
+}
+
+it('preserves optional fields and nullable scalar outputs from providers', async () => {
+  const runtime = await generate([ScheduleResolver]);
+  expect.soft(runtime.schemaSdl).toMatch(/endAt: NullableMillis\n/);
+  expect.soft(runtime.schemaSdl).toContain('reminders: [NullableMillis]!');
+  const resolver = new ScheduleResolver();
+  for (const fields of [{}, { startAt: undefined }]) {
+    const execute = createGraphqlExecutor({
+      runtime,
+      resolvers: [ScheduleResolver],
+      resolveResolver: () => ({
+        schedule: () => resolver.schedule(),
+        values: (ref: Pick<Schedule, 'id'>) => ({ ...resolver.values(ref), ...fields }),
+      }),
+    });
+    const response = await execute({ query: '{ schedule { startAt endAt reminders } }' });
+    expect.soft(response.errors).toBeUndefined();
+    expect.soft(response.data).toEqual({
+      schedule: { startAt: null, endAt: null, reminders: [null, 1700000000000] },
+    });
+  }
+}, 30_000);
