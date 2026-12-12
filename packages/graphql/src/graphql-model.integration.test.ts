@@ -5,7 +5,16 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { GeneratedGraphqlRuntime } from './graphql-runtime.lib';
 import { createGraphqlExecutor, parseGraphqlPrebuiltEntry } from './graphql-runtime.lib';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
-import { graphql, Query, Relation, ResolveField, ResolveMultiField, Resolver } from './index';
+import type { GqlOutput } from './index';
+import {
+  gqlScalar,
+  graphql,
+  Query,
+  Relation,
+  ResolveField,
+  ResolveMultiField,
+  Resolver,
+} from './index';
 import { computeGraphqlPrebuiltHash } from './prebuilt-hash.lib';
 
 type Account = {
@@ -414,4 +423,64 @@ it('rejects undeclared model SDL fields before provider extras can be exposed', 
       resolveResolver: (resolver) => new resolver(),
     }),
   ).toThrow('Unexpected GraphQL model field: Account.legacySecret');
+});
+
+// Serialized as a string so the response shows the scalar's codec ran instead of Float.
+export const EpochMillisScalar = gqlScalar<number>('EpochMillis', {
+  serialize: (value) => `epoch:${value}`,
+});
+type EpochMillis = GqlOutput<typeof EpochMillisScalar>;
+type Slot = { id: string; createdAt: EpochMillis; startAt: EpochMillis; $start: Date };
+
+@Resolver()
+class Slots {
+  @Query()
+  slot(): Pick<Slot, 'id'> {
+    return { id: 's' };
+  }
+
+  @ResolveMultiField()
+  load(ref: Pick<Slot, 'id'>): Pick<Slot, 'id' | 'createdAt' | '$start'> {
+    return { id: ref.id, createdAt: 1, $start: new Date(4_102_444_800_000) };
+  }
+
+  @ResolveField()
+  startAt(slot: Pick<Slot, '$start'>): EpochMillis {
+    return slot.$start.getTime();
+  }
+}
+
+describe('custom scalar model fields', () => {
+  it('serializes provided and computed model fields with the scalar codec', async () => {
+    const slotResolvers = [Slots];
+    const runtime = await generateGraphqlRuntimeForResolvers(slotResolvers, {
+      tsconfig: resolve(__dirname, '../tsconfig.json'),
+    });
+    const prebuilt: ZeltPrebuilt = {
+      version: 1,
+      features: {
+        graphql: {
+          graphql: {
+            runtime,
+            resolversHash: await computeGraphqlPrebuiltHash('/graphql', slotResolvers),
+          },
+        },
+      },
+    };
+    const running = await createApp([
+      http({ children: [graphql({ path: '/graphql', resolvers: slotResolvers })] }),
+    ]).createRuntime({ prebuilt });
+    try {
+      const response = await running.http.request('/graphql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: '{ slot { createdAt startAt } }' }),
+      });
+      expect(await response.json()).toEqual({
+        data: { slot: { createdAt: 'epoch:1', startAt: 'epoch:4102444800000' } },
+      });
+    } finally {
+      await running.shutdown();
+    }
+  }, 30_000);
 });

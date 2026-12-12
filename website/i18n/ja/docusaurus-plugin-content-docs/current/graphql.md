@@ -101,6 +101,8 @@ export type User = {
 
 `ID<T extends string = string>` は、brand 付きの文字列（`ID<UserId>` など）を、brand を保ったまま GraphQL の `ID` として明示します（`ID` は `ID<string>` と同じです）。ID 以外の brand 付き `string`／`number` は `String`／`Float` として公開できます。
 
+プロパティを custom scalar として公開するには、export した `gqlScalar(...)` を `Scalar` として、`GqlOutput<typeof Scalar>`(またはその型エイリアス)で宣言します。そのプロパティは元になる `Float`／`String` ではなくその scalar(`EpochMillis!` など)になり、値は scalar の `serialize` で直列化されます。nullable や配列の形でも使えます。
+
 リゾルバでは、`@Query` が対象の ID を返し、`@ResolveField` が親の ID を受け取ってフィールドの値を返します。
 
 ```ts

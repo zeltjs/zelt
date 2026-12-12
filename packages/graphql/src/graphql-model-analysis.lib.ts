@@ -6,12 +6,13 @@ import type { ModelOperation } from './graphql-model-operation.lib';
 import { notAModelOperation, readModelOperation } from './graphql-model-operation.lib';
 import { resolveOwnership } from './graphql-model-ownership.lib';
 import type { Read } from './graphql-model-read.lib';
+import type { GraphqlScalarRef } from './type-to-graphql.lib';
 
 export type { ModelResolverInput } from './graphql-model-method.lib';
 
 export type ModelAnalysis = {
-  readonly models: Record<string, GraphqlModelDefinition>;
-  readonly fields: Record<string, Record<string, GraphqlModelField>>;
+  readonly models: Record<string, GraphqlModelDefinition<GraphqlScalarRef>>;
+  readonly fields: Record<string, Record<string, GraphqlModelField<GraphqlScalarRef>>>;
   readonly bindings: Record<string, Record<string, { resolver: string; method: string }>>;
   /** Method names per resolver that are served as model operations; others are direct values. */
   readonly modelMethods: ReadonlyMap<string, ReadonlySet<string>>;

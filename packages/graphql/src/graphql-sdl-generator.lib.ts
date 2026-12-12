@@ -1,4 +1,4 @@
-import { dirname, isAbsolute, resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type {
   ClassMetadata,
@@ -10,10 +10,17 @@ import { getOrCreateProgram, getTypeMetadata } from '@zeltjs/decorator-metadata/
 import { assertName, specifiedScalarTypes } from 'graphql';
 import type { GqlSchemaResolver, GraphqlArgsSchemaRef } from './analyze-gql-args.lib';
 import { extractGraphqlArgsRef, resolveGraphqlArgs } from './analyze-gql-args.lib';
+import {
+  getTypeAliasDeclaration,
+  getTypeReferenceName,
+  resolveGqlOutputScalarRef,
+} from './gql-output-ref.lib';
 import { parseGqlScalar } from './gql-scalar.lib';
 import type { GraphqlOperationMetadata, GraphqlResolverClass } from './graphql-metadata.lib';
 import { readDirectOperationKind } from './graphql-metadata.lib';
+import type { ModelAnalysis } from './graphql-model-analysis.lib';
 import { analyzeGraphqlModels } from './graphql-model-analysis.lib';
+import { modelScalarRefs, nameModelScalars } from './graphql-model-scalar.lib';
 import {
   renderGraphqlModelProperty,
   renderGraphqlModelResult,
@@ -35,7 +42,6 @@ import {
 type TS = typeof import('typescript');
 type TSClassDeclaration = import('typescript').ClassDeclaration;
 type TSMethodDeclaration = import('typescript').MethodDeclaration;
-type TSTypeAliasDeclaration = import('typescript').TypeAliasDeclaration;
 type TSTypeElement = import('typescript').TypeElement;
 type TSTypeNode = import('typescript').TypeNode;
 type TSType = import('typescript').Type;
@@ -167,126 +173,6 @@ const defaultScalarResolver: GqlSchemaResolver = async (modulePath) => {
   return { ...imported };
 };
 
-const resolveRelativeModuleSpecifier = (
-  sourceFile: import('typescript').SourceFile,
-  specifier: string,
-): string => {
-  if (!specifier.startsWith('.')) return specifier;
-  const resolved = resolve(dirname(sourceFile.fileName), specifier);
-  return resolved.endsWith('.ts') || resolved.endsWith('.js') ? resolved : `${resolved}.ts`;
-};
-
-const findExportNameInElements = (
-  elements: readonly import('typescript').ImportSpecifier[],
-  localName: string,
-): string | undefined => {
-  for (const elem of elements) {
-    if (elem.name.text !== localName) continue;
-    return elem.propertyName?.text ?? elem.name.text;
-  }
-  return undefined;
-};
-
-const resolveImportedName = (
-  importDecl: import('typescript').ImportDeclaration,
-  localName: string,
-  ts: TS,
-): string | undefined => {
-  const namedBindings = importDecl.importClause?.namedBindings;
-  if (!namedBindings || !ts.isNamedImports(namedBindings)) return undefined;
-  return findExportNameInElements(namedBindings.elements, localName);
-};
-
-const findIdentifierImport = (
-  sourceFile: import('typescript').SourceFile,
-  localName: string,
-  ts: TS,
-): GraphqlScalarRef | undefined => {
-  for (const stmt of sourceFile.statements) {
-    if (!ts.isImportDeclaration(stmt)) continue;
-    if (!ts.isStringLiteral(stmt.moduleSpecifier)) continue;
-    const exportName = resolveImportedName(stmt, localName, ts);
-    if (!exportName) continue;
-    return {
-      modulePath: resolveRelativeModuleSpecifier(sourceFile, stmt.moduleSpecifier.text),
-      exportName,
-    };
-  }
-  return undefined;
-};
-
-const hasExportedLocalVariable = (
-  sourceFile: import('typescript').SourceFile,
-  identifierName: string,
-  ts: TS,
-): boolean => {
-  for (const stmt of sourceFile.statements) {
-    if (!ts.isVariableStatement(stmt)) continue;
-    const isExported = stmt.modifiers?.some(
-      (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-    );
-    if (!isExported) continue;
-    if (
-      stmt.declarationList.declarations.some(
-        (decl) => ts.isIdentifier(decl.name) && decl.name.text === identifierName,
-      )
-    ) {
-      return true;
-    }
-  }
-  return false;
-};
-
-const getEntityNameText = (name: import('typescript').EntityName, ts: TS): string | undefined => {
-  if (ts.isIdentifier(name)) return name.text;
-  return undefined;
-};
-
-const getTypeReferenceName = (typeNode: TSTypeNode | undefined, ts: TS): string | undefined => {
-  if (!typeNode || !ts.isTypeReferenceNode(typeNode)) return undefined;
-  return ts.isIdentifier(typeNode.typeName) ? typeNode.typeName.text : undefined;
-};
-
-const resolveScalarIdentifier = (
-  sourceFile: import('typescript').SourceFile,
-  localName: string,
-  ts: TS,
-): GraphqlScalarRef | undefined => {
-  const imported = findIdentifierImport(sourceFile, localName, ts);
-  if (imported) return imported;
-  if (hasExportedLocalVariable(sourceFile, localName, ts)) {
-    return { modulePath: sourceFile.fileName, exportName: localName };
-  }
-  return undefined;
-};
-
-const resolveGqlOutputScalarRef = (
-  typeNode: TSTypeNode | undefined,
-  sourceFile: import('typescript').SourceFile,
-  checker: TSTypeChecker,
-  ts: TS,
-): GraphqlScalarRef | undefined => {
-  const typeName = getTypeReferenceName(typeNode, ts);
-  if (typeName === 'GqlOutput') return resolveDirectGqlOutputScalarRef(typeNode, sourceFile, ts);
-
-  const alias = getTypeAliasDeclaration(typeNode, checker, ts);
-  return alias
-    ? resolveGqlOutputScalarRef(alias.type, alias.getSourceFile(), checker, ts)
-    : undefined;
-};
-
-const resolveDirectGqlOutputScalarRef = (
-  typeNode: TSTypeNode | undefined,
-  sourceFile: import('typescript').SourceFile,
-  ts: TS,
-): GraphqlScalarRef | undefined => {
-  if (!typeNode || !ts.isTypeReferenceNode(typeNode)) return undefined;
-  const scalarTypeArg = typeNode.typeArguments?.[0];
-  if (!scalarTypeArg || !ts.isTypeQueryNode(scalarTypeArg)) return undefined;
-  const scalarName = getEntityNameText(scalarTypeArg.exprName, ts);
-  return scalarName ? resolveScalarIdentifier(sourceFile, scalarName, ts) : undefined;
-};
-
 /** @throws {Error} */
 const resolveGraphqlScalarTypeInfo = async (
   ref: GraphqlScalarRef,
@@ -300,32 +186,6 @@ const resolveGraphqlScalarTypeInfo = async (
   }
   return { kind: 'graphqlScalar', name: scalar.name, ref, scalar };
 };
-
-const getTypeAliasDeclaration = (
-  typeNode: TSTypeNode | undefined,
-  checker: TSTypeChecker,
-  ts: TS,
-): TSTypeAliasDeclaration | undefined => {
-  if (!typeNode || !ts.isTypeReferenceNode(typeNode)) return undefined;
-  const symbol = resolveTypeReferenceSymbol(typeNode, checker, ts);
-  return toTypeAliasDeclaration(symbol?.declarations?.[0], ts);
-};
-
-const resolveTypeReferenceSymbol = (
-  typeNode: import('typescript').TypeReferenceNode,
-  checker: TSTypeChecker,
-  ts: TS,
-): import('typescript').Symbol | undefined => {
-  const symbol = checker.getSymbolAtLocation(typeNode.typeName);
-  if (!symbol) return undefined;
-  return (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
-};
-
-const toTypeAliasDeclaration = (
-  declaration: import('typescript').Declaration | undefined,
-  ts: TS,
-): TSTypeAliasDeclaration | undefined =>
-  declaration && ts.isTypeAliasDeclaration(declaration) ? declaration : undefined;
 
 const getPropertyTypeNodeMap = (
   typeNode: TSTypeNode | undefined,
@@ -1060,9 +920,41 @@ const analyzeResolver = async (
   }
 };
 
+type NamedModelAnalysis = Omit<ModelAnalysis, 'models' | 'fields'> &
+  ReturnType<typeof nameModelScalars>;
+
+const scalarRefKey = (ref: GraphqlScalarRef): string => `${ref.modulePath}#${ref.exportName}`;
+
+/**
+ * Registers the custom scalars models expose and names them in the analysis.
+ *
+ * @throws {Error}
+ */
+const nameAnalyzedScalars = async (
+  analysis: ModelAnalysis,
+  state: AnalysisState,
+  options: GenerateSdlOptions,
+): Promise<NamedModelAnalysis> => {
+  const names = new Map<string, string>();
+  for (const ref of modelScalarRefs(analysis)) {
+    const key = scalarRefKey(ref);
+    if (names.has(key)) continue;
+    const scalar = await resolveGraphqlScalarTypeInfo(ref, options);
+    names.set(key, convertTypeInfoToGraphqlRef(scalar, state.typeCtx).type);
+  }
+  return {
+    ...analysis,
+    ...nameModelScalars(analysis, (ref) => {
+      const name = names.get(scalarRefKey(ref));
+      if (name === undefined) throw new Error(`Unresolved GraphQL scalar: ${scalarRefKey(ref)}`);
+      return name;
+    }),
+  };
+};
+
 type ModelRenderContext = {
   readonly inputs: readonly import('./graphql-model-analysis.lib').ModelResolverInput[];
-  readonly analysis: ReturnType<typeof analyzeGraphqlModels>;
+  readonly analysis: NamedModelAnalysis;
   readonly resolvers: readonly GraphqlResolverClass[];
   readonly program: ResolverProgram;
   readonly options: GenerateSdlOptions;
@@ -1217,6 +1109,22 @@ const inspectModelResolver = async (
   return { resolver: resolver.name, metadata: result.value, ...found };
 };
 
+const buildRuntime = (
+  schemaSdl: string,
+  state: AnalysisState,
+  analysis: NamedModelAnalysis,
+): GeneratedGraphqlRuntime => ({
+  schemaSdl,
+  bindings: state.bindings,
+  ...(Object.keys(analysis.models).length
+    ? { models: analysis.models, modelFields: analysis.fields }
+    : {}),
+  enumFields: buildRuntimeEnumFields(state.typeCtx),
+  scalarRefs: buildRuntimeScalarRefs(state.typeCtx),
+  scalars: buildRuntimeScalars(state.typeCtx),
+  unions: buildRuntimeUnions(state.typeCtx),
+});
+
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
 const analyzeResolvers = async (
   resolvers: readonly GraphqlResolverClass[],
@@ -1241,9 +1149,10 @@ const analyzeResolvers = async (
       analysis.modelMethods.get(resolver.name) ?? new Set(),
     );
   }
+  const named = await nameAnalyzedScalars(analysis, state, options);
   const modelDefinitions = await renderModels({
     inputs,
-    analysis,
+    analysis: named,
     resolvers,
     program,
     options,
@@ -1253,20 +1162,7 @@ const analyzeResolvers = async (
     ...renderGraphqlDefinitions(state.typeCtx),
     ...modelDefinitions,
   ]);
-  return {
-    schemaSdl,
-    runtime: {
-      schemaSdl,
-      bindings: state.bindings,
-      ...(Object.keys(analysis.models).length
-        ? { models: analysis.models, modelFields: analysis.fields }
-        : {}),
-      enumFields: buildRuntimeEnumFields(state.typeCtx),
-      scalarRefs: buildRuntimeScalarRefs(state.typeCtx),
-      scalars: buildRuntimeScalars(state.typeCtx),
-      unions: buildRuntimeUnions(state.typeCtx),
-    },
-  };
+  return { schemaSdl, runtime: buildRuntime(schemaSdl, state, named) };
 };
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
