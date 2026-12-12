@@ -14,6 +14,7 @@ import { parseGqlScalar } from './gql-scalar.lib';
 import type { GraphqlOperationMetadata, GraphqlResolverClass } from './graphql-metadata.lib';
 import { readDirectOperationKind } from './graphql-metadata.lib';
 import { analyzeGraphqlModels } from './graphql-model-analysis.lib';
+import type { ModelScalarAnnotation } from './graphql-model-checker.lib';
 import {
   renderGraphqlModelProperty,
   renderGraphqlModelResult,
@@ -407,23 +408,9 @@ const isNullishTypeNode = (typeNode: TSTypeNode, ts: TS): boolean =>
   typeNode.kind === ts.SyntaxKind.UndefinedKeyword ||
   (ts.isLiteralTypeNode(typeNode) && typeNode.literal.kind === ts.SyntaxKind.NullKeyword);
 
-type ModelValue = import('./graphql-model.types').GraphqlModelValue;
-
-const resolveModelUnion = async (
-  node: import('typescript').UnionTypeNode,
-  ts: TS,
-  resolveInner: (node: TSTypeNode) => Promise<ModelValue | undefined>,
-): Promise<ModelValue | undefined> => {
+const singleNonNullishMember = (node: import('typescript').UnionTypeNode, ts: TS) => {
   const members = node.types.filter((member) => !isNullishTypeNode(member, ts));
-  if (members.length !== 1 || !members[0]) return undefined;
-  const inner = await resolveInner(members[0]);
-  if (!inner) return undefined;
-  const nullable: ModelValue = node.types.some(ts.isLiteralTypeNode)
-    ? { kind: 'nullable', inner }
-    : inner;
-  return node.types.some((member) => member.kind === ts.SyntaxKind.UndefinedKeyword)
-    ? { kind: 'optional', inner: nullable }
-    : nullable;
+  return members.length === 1 ? members[0] : undefined;
 };
 
 /** @throws {Error} */
@@ -433,14 +420,14 @@ const resolveModelScalar = async (
   state: AnalysisState,
   options: GenerateSdlOptions,
   seen = new Set<TSTypeNode>(),
-): Promise<ModelValue | undefined> => {
+): Promise<ModelScalarAnnotation | undefined> => {
   const { checker, ts } = program;
   const node = resolveOutputAlias(annotation, checker, ts, seen);
   if (!node) return undefined;
   /** @throws {Error} */
-  const resolveInner = (inner: TSTypeNode) =>
-    resolveModelScalar(inner, program, state, options, seen);
-  if (ts.isUnionTypeNode(node)) return resolveModelUnion(node, ts, resolveInner);
+  const resolveInner = (inner: TSTypeNode | undefined) =>
+    inner && resolveModelScalar(inner, program, state, options, seen);
+  if (ts.isUnionTypeNode(node)) return resolveInner(singleNonNullishMember(node, ts));
   const element = getArrayElementTypeNode(node, ts);
   if (element) {
     const item = await resolveInner(element);

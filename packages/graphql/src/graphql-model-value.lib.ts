@@ -1,5 +1,5 @@
 import type { GraphqlModelValue } from './graphql-model.types';
-import type { ModelTypeReader } from './graphql-model-checker.lib';
+import type { ModelScalarAnnotation, ModelTypeReader } from './graphql-model-checker.lib';
 import { arrayElement, withoutNullish } from './graphql-model-checker.lib';
 
 type Type = import('typescript').Type;
@@ -32,21 +32,28 @@ const isBooleanUnion = (type: Type, reader: ModelTypeReader): boolean =>
   type.isUnion() &&
   type.types.every((member) => Boolean(member.flags & reader.ts.TypeFlags.BooleanLike));
 
-const nonNullValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {
+const nonNullValue = (
+  type: Type,
+  reader: ModelTypeReader,
+  itemAnnotation?: ModelScalarAnnotation,
+): GraphqlModelValue => {
   if (isGraphqlId(type, reader)) return { kind: 'scalar', name: 'ID' };
   const element = arrayElement(type, reader);
-  if (element) return { kind: 'array', item: readModelValue(element, reader) };
+  if (element) return { kind: 'array', item: readModelValue(element, reader, itemAnnotation) };
   if (isBooleanUnion(type, reader)) return { kind: 'scalar', name: 'boolean' };
   return type.isUnion() ? { kind: 'opaque' } : scalarValue(type, reader);
 };
 
-/**
- * The value a model property declares: `ID`, `string`, `number`, `boolean`, their arrays and
- * nullable forms. Anything else is opaque, which only private (`$`) properties may hold.
- */
-export const readModelValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {
+export const readModelValue = (
+  type: Type,
+  reader: ModelTypeReader,
+  annotation?: ModelScalarAnnotation,
+): GraphqlModelValue => {
   const split = withoutNullish(type, reader);
-  const value = nonNullValue(split.type, reader);
+  const value =
+    annotation?.kind === 'customScalar'
+      ? annotation
+      : nonNullValue(split.type, reader, annotation?.item);
   const nullable: GraphqlModelValue = split.nullable ? { kind: 'nullable', inner: value } : value;
   return split.undefinable ? { kind: 'optional', inner: nullable } : nullable;
 };

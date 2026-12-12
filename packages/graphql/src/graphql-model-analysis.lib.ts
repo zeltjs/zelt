@@ -1,9 +1,5 @@
-import type {
-  GraphqlModelDefinition,
-  GraphqlModelField,
-  GraphqlModelValue,
-} from './graphql-model.types';
-import type { ModelTypeReader } from './graphql-model-checker.lib';
+import type { GraphqlModelDefinition, GraphqlModelField } from './graphql-model.types';
+import type { ModelScalarAnnotation, ModelTypeReader } from './graphql-model-checker.lib';
 import type { ModelMethod, ModelResolverInput } from './graphql-model-method.lib';
 import { readModelMethods } from './graphql-model-method.lib';
 import type { ModelOperation } from './graphql-model-operation.lib';
@@ -67,7 +63,7 @@ const record = <T, U>(entries: ReadonlyMap<string, T>, map: (value: T) => U): Re
 
 type ResolveScalar = (
   node: import('typescript').TypeNode,
-) => Promise<GraphqlModelValue | undefined>;
+) => Promise<ModelScalarAnnotation | undefined>;
 
 const scalarProperties = (methods: readonly ModelMethod[], reader: ModelTypeReader) => {
   const models = new Set<import('typescript').Type>();
@@ -100,7 +96,7 @@ export const analyzeGraphqlModels = async (
   const [first] = inputs;
   if (!first) return { models: {}, fields: {}, bindings: {}, modelMethods: new Map() };
   const resolvers = inputs.map((input) => readModelMethods(input, first));
-  const scalarValues = new Map<import('typescript').Symbol, GraphqlModelValue>();
+  const scalarValues = new Map<import('typescript').Symbol, ModelScalarAnnotation>();
   // The checker erases GqlOutput to its underlying type, even on augmented interfaces.
   const properties = scalarProperties(resolvers.flat(), first);
   for (const symbol of properties) {

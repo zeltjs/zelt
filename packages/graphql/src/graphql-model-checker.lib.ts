@@ -2,13 +2,14 @@ type TS = typeof import('typescript');
 type Type = import('typescript').Type;
 type Checker = import('typescript').TypeChecker;
 
+export type ModelScalarAnnotation =
+  | { kind: 'customScalar'; readonly name: string }
+  | { kind: 'array'; readonly item: ModelScalarAnnotation };
+
 export type ModelTypeReader = {
   readonly checker: Checker;
   readonly ts: TS;
-  readonly scalarValues?: ReadonlyMap<
-    import('typescript').Symbol,
-    import('./graphql-model.types').GraphqlModelValue
-  >;
+  readonly scalarValues?: ReadonlyMap<import('typescript').Symbol, ModelScalarAnnotation>;
 };
 
 const LIB_FILE = /[\\/]typescript[\\/]lib[\\/]lib\..*\.d\.ts$/;

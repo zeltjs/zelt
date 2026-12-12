@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import * as inspection from '@zeltjs/decorator-metadata/inspect';
 import { object } from 'valibot';
 import { describe, expect, it, vi } from 'vitest';
+import { createGraphqlExecutor } from './graphql-runtime.lib';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
 import type { GqlOutput, ID as GraphqlId } from './index';
 import {
@@ -924,4 +925,50 @@ it('preserves EpochMillis on computed and provided model fields', async () => {
     exportName: 'EpochMillisScalar',
   });
   expect(runtime.scalars?.['EpochMillis']?.codec.serialize).toBe(EpochMillisScalar.codec.serialize);
+}, 30_000);
+
+export const NullableMillisScalar = gqlScalar<number | null>('NullableMillis', {
+  serialize: (value) => value,
+});
+type NullableMillis = GqlOutput<typeof NullableMillisScalar>;
+type Schedule = {
+  readonly id: string;
+  readonly startAt?: EpochMillis;
+  readonly endAt: NullableMillis;
+  readonly reminders: readonly NullableMillis[];
+};
+
+@Resolver()
+class ScheduleResolver {
+  @QueryDecorator()
+  schedule(): Pick<Schedule, 'id'> {
+    return { id: 's1' };
+  }
+
+  @ResolveMultiField()
+  values(ref: Pick<Schedule, 'id'>): Schedule {
+    return { ...ref, endAt: null, reminders: [null, 1700000000000] };
+  }
+}
+
+it('preserves optional fields and nullable scalar outputs from providers', async () => {
+  const runtime = await generate([ScheduleResolver]);
+  expect.soft(runtime.schemaSdl).toMatch(/endAt: NullableMillis\n/);
+  expect.soft(runtime.schemaSdl).toContain('reminders: [NullableMillis]!');
+  const resolver = new ScheduleResolver();
+  for (const fields of [{}, { startAt: undefined }]) {
+    const execute = createGraphqlExecutor({
+      runtime,
+      resolvers: [ScheduleResolver],
+      resolveResolver: () => ({
+        schedule: () => resolver.schedule(),
+        values: (ref: Pick<Schedule, 'id'>) => ({ ...resolver.values(ref), ...fields }),
+      }),
+    });
+    const response = await execute({ query: '{ schedule { startAt endAt reminders } }' });
+    expect.soft(response.errors).toBeUndefined();
+    expect.soft(response.data).toEqual({
+      schedule: { startAt: null, endAt: null, reminders: [null, 1700000000000] },
+    });
+  }
 }, 30_000);
