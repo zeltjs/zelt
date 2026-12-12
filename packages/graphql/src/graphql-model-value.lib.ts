@@ -1,6 +1,7 @@
 import type { GraphqlModelValue } from './graphql-model.types';
-import type { ModelScalarAnnotation, ModelTypeReader } from './graphql-model-checker.lib';
+import type { ModelTypeReader } from './graphql-model-checker.lib';
 import { arrayElement, withoutNullish } from './graphql-model-checker.lib';
+import type { ScalarShape } from './graphql-output-scalar.lib';
 
 type Type = import('typescript').Type;
 
@@ -32,30 +33,33 @@ const isBooleanUnion = (type: Type, reader: ModelTypeReader): boolean =>
   type.isUnion() &&
   type.types.every((member) => Boolean(member.flags & reader.ts.TypeFlags.BooleanLike));
 
-const nonNullValue = (
-  type: Type,
-  reader: ModelTypeReader,
-  itemAnnotation?: ModelScalarAnnotation,
-): GraphqlModelValue => {
+const nonNullValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {
   if (isGraphqlId(type, reader)) return { kind: 'scalar', name: 'ID' };
   const element = arrayElement(type, reader);
-  if (element) return { kind: 'array', item: readModelValue(element, reader, itemAnnotation) };
+  if (element) return { kind: 'array', item: readModelValue(element, reader) };
   if (isBooleanUnion(type, reader)) return { kind: 'scalar', name: 'boolean' };
   return type.isUnion() ? { kind: 'opaque' } : scalarValue(type, reader);
 };
 
-export const readModelValue = (
-  type: Type,
-  reader: ModelTypeReader,
-  annotation?: ModelScalarAnnotation,
+const wrapNullish = (
+  value: GraphqlModelValue,
+  { nullable, undefinable }: { readonly nullable: boolean; readonly undefinable: boolean },
 ): GraphqlModelValue => {
+  const inner: GraphqlModelValue = nullable ? { kind: 'nullable', inner: value } : value;
+  return undefinable ? { kind: 'optional', inner } : inner;
+};
+
+export const customScalarValue = (name: string, shape: ScalarShape): GraphqlModelValue =>
+  wrapNullish(
+    shape.item
+      ? { kind: 'array', item: customScalarValue(name, shape.item) }
+      : { kind: 'customScalar', name },
+    shape,
+  );
+
+export const readModelValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {
   const split = withoutNullish(type, reader);
-  const value =
-    annotation?.kind === 'customScalar'
-      ? annotation
-      : nonNullValue(split.type, reader, annotation?.item);
-  const nullable: GraphqlModelValue = split.nullable ? { kind: 'nullable', inner: value } : value;
-  return split.undefinable ? { kind: 'optional', inner: nullable } : nullable;
+  return wrapNullish(nonNullValue(split.type, reader), split);
 };
 
 export const isPublicValue = (value: GraphqlModelValue): boolean =>

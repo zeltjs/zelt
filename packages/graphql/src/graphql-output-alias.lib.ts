@@ -1,4 +1,5 @@
 import type {
+  InterfaceDeclaration,
   TypeAliasDeclaration,
   TypeChecker,
   TypeNode,
@@ -6,9 +7,12 @@ import type {
   TypeReferenceNode,
 } from 'typescript';
 
+import type { Read } from './graphql-model-read.lib';
+import { absent, ok, rejected } from './graphql-model-read.lib';
+
 type TS = typeof import('typescript');
 export type OutputScope = readonly {
-  readonly alias: TypeAliasDeclaration;
+  readonly declaration: TypeAliasDeclaration | InterfaceDeclaration;
   readonly reference: TypeReferenceNode;
 }[];
 type OutputNode = { readonly node: TypeNode; readonly scope: OutputScope };
@@ -28,10 +32,10 @@ const argumentFor = (
   parameter: TypeParameterDeclaration,
   scope: OutputScope,
 ): OutputNode | undefined => {
-  const index = scope.findIndex(({ alias }) => alias === parameter.parent);
+  const index = scope.findIndex(({ declaration }) => declaration === parameter.parent);
   const frame = scope[index];
   if (!frame) return undefined;
-  const position = frame.alias.typeParameters?.indexOf(parameter);
+  const position = frame.declaration.typeParameters?.indexOf(parameter);
   if (position === undefined) return undefined;
   const argument = frame.reference.typeArguments?.[position];
   if (argument) return { node: argument, scope: scope.slice(0, index) };
@@ -52,8 +56,8 @@ const expandReference = (
   if (ts.isTypeParameterDeclaration(declaration)) return argumentFor(declaration, scope);
   if (!ts.isTypeAliasDeclaration(declaration)) return undefined;
   if (declaration.name.text === 'GqlOutput') return undefined;
-  if (scope.some(({ alias }) => alias === declaration)) return undefined;
-  return { node: declaration.type, scope: [...scope, { alias: declaration, reference }] };
+  if (scope.some((frame) => frame.declaration === declaration)) return undefined;
+  return { node: declaration.type, scope: [...scope, { declaration, reference }] };
 };
 
 export const resolveOutputAlias = (
@@ -69,13 +73,30 @@ export const resolveOutputAlias = (
   return next ? resolveOutputAlias(next.node, checker, ts, next.scope) : { node, scope };
 };
 
+export const modelOutputScope = (
+  nodeType: TypeNode | undefined,
+  checker: TypeChecker,
+  ts: TS,
+): OutputScope => {
+  const output = resolveOutputAlias(nodeType, checker, ts);
+  if (!output) return [];
+  const { node, scope } = output;
+  if (!ts.isTypeReferenceNode(node)) return scope;
+  const declaration = referenceDeclaration(node, checker, ts);
+  return declaration && ts.isInterfaceDeclaration(declaration)
+    ? [...scope, { declaration, reference: node }]
+    : scope;
+};
+
 export const scalarTypeQuery = (
   { node, scope }: OutputNode,
   checker: TypeChecker,
   ts: TS,
-): import('typescript').TypeQueryNode | undefined => {
-  if (!ts.isTypeReferenceNode(node)) return undefined;
-  if (resolveTypeReferenceSymbol(node, checker, ts)?.name !== 'GqlOutput') return undefined;
+): Read<import('typescript').TypeQueryNode> => {
+  if (!ts.isTypeReferenceNode(node)) return absent;
+  if (resolveTypeReferenceSymbol(node, checker, ts)?.name !== 'GqlOutput') return absent;
   const argument = resolveOutputAlias(node.typeArguments?.[0], checker, ts, scope);
-  return argument && ts.isTypeQueryNode(argument.node) ? argument.node : undefined;
+  return argument && ts.isTypeQueryNode(argument.node)
+    ? ok(argument.node)
+    : rejected('GqlOutput requires a scalar value. Use GqlOutput<typeof MyScalar>.');
 };
