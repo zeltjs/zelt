@@ -20,6 +20,12 @@ import {
   renderGraphqlModelResult,
   renderGraphqlModelValue,
 } from './graphql-model-shape.lib';
+import type { OutputScope } from './graphql-output-alias.lib';
+import {
+  referenceDeclaration,
+  resolveOutputAlias,
+  scalarTypeQuery,
+} from './graphql-output-alias.lib';
 import { readOwnEntry } from './graphql-record.lib';
 import type { GeneratedGraphqlRuntime } from './graphql-runtime.lib';
 import type { GraphqlSchemaAdapter } from './json-schema-to-graphql-args.lib';
@@ -261,32 +267,6 @@ const resolveScalarIdentifier = (
   return undefined;
 };
 
-const resolveOutputAlias = (
-  node: TSTypeNode | undefined,
-  checker: TSTypeChecker,
-  ts: TS,
-  seen = new Set<TSTypeNode>(),
-): TSTypeNode | undefined => {
-  if (!node || seen.has(node)) return undefined;
-  seen.add(node);
-  if (ts.isParenthesizedTypeNode(node)) return resolveOutputAlias(node.type, checker, ts, seen);
-  if (getTypeReferenceName(node, ts) === 'GqlOutput') return node;
-  const alias = getTypeAliasDeclaration(node, checker, ts);
-  return alias ? resolveOutputAlias(alias.type, checker, ts, seen) : node;
-};
-
-const resolveGqlOutputScalarRef = (
-  typeNode: TSTypeNode | undefined,
-  ts: TS,
-): GraphqlScalarRef | undefined => {
-  if (!typeNode || !ts.isTypeReferenceNode(typeNode)) return undefined;
-  if (getTypeReferenceName(typeNode, ts) !== 'GqlOutput') return undefined;
-  const scalarTypeArg = typeNode.typeArguments?.[0];
-  return scalarTypeArg && ts.isTypeQueryNode(scalarTypeArg)
-    ? resolveScalarQuery(scalarTypeArg, ts)
-    : undefined;
-};
-
 const resolveScalarQuery = (
   scalarTypeArg: import('typescript').TypeQueryNode,
   ts: TS,
@@ -317,18 +297,7 @@ const getTypeAliasDeclaration = (
   ts: TS,
 ): TSTypeAliasDeclaration | undefined => {
   if (!typeNode || !ts.isTypeReferenceNode(typeNode)) return undefined;
-  const symbol = resolveTypeReferenceSymbol(typeNode, checker, ts);
-  return toTypeAliasDeclaration(symbol?.declarations?.[0], ts);
-};
-
-const resolveTypeReferenceSymbol = (
-  typeNode: import('typescript').TypeReferenceNode,
-  checker: TSTypeChecker,
-  ts: TS,
-): import('typescript').Symbol | undefined => {
-  const symbol = checker.getSymbolAtLocation(typeNode.typeName);
-  if (!symbol) return undefined;
-  return (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
+  return toTypeAliasDeclaration(referenceDeclaration(typeNode, checker, ts), ts);
 };
 
 const toTypeAliasDeclaration = (
@@ -413,30 +382,44 @@ const singleNonNullishMember = (node: import('typescript').UnionTypeNode, ts: TS
   return members.length === 1 ? members[0] : undefined;
 };
 
+type ScalarOutput = { readonly ref: GraphqlScalarRef; readonly arrayDepth: number };
+type OutputReader = Pick<ResolverProgram, 'checker' | 'ts'>;
+
+const readScalarOutput = (
+  annotation: TSTypeNode | undefined,
+  reader: OutputReader,
+  scope?: OutputScope,
+): ScalarOutput | undefined => {
+  const { checker, ts } = reader;
+  const output = resolveOutputAlias(annotation, checker, ts, scope);
+  if (!output) return undefined;
+  const { node } = output;
+  if (ts.isUnionTypeNode(node))
+    return readScalarOutput(singleNonNullishMember(node, ts), reader, output.scope);
+  const element = getArrayElementTypeNode(node, ts);
+  if (element) {
+    const item = readScalarOutput(element, reader, output.scope);
+    return item && { ...item, arrayDepth: item.arrayDepth + 1 };
+  }
+  const query = scalarTypeQuery(output, checker, ts);
+  const ref = query && resolveScalarQuery(query, ts);
+  return ref && { ref, arrayDepth: 0 };
+};
+
 /** @throws {Error} */
 const resolveModelScalar = async (
   annotation: TSTypeNode,
   program: ResolverProgram,
   state: AnalysisState,
   options: GenerateSdlOptions,
-  seen = new Set<TSTypeNode>(),
 ): Promise<ModelScalarAnnotation | undefined> => {
-  const { checker, ts } = program;
-  const node = resolveOutputAlias(annotation, checker, ts, seen);
-  if (!node) return undefined;
-  /** @throws {Error} */
-  const resolveInner = (inner: TSTypeNode | undefined) =>
-    inner && resolveModelScalar(inner, program, state, options, seen);
-  if (ts.isUnionTypeNode(node)) return resolveInner(singleNonNullishMember(node, ts));
-  const element = getArrayElementTypeNode(node, ts);
-  if (element) {
-    const item = await resolveInner(element);
-    return item && { kind: 'array', item };
-  }
-  const ref = resolveGqlOutputScalarRef(node, ts);
-  if (!ref) return undefined;
-  const info = await resolveGraphqlScalarTypeInfo(ref, options);
-  return { kind: 'customScalar', name: convertTypeInfoToGraphqlRef(info, state.typeCtx).type };
+  const output = readScalarOutput(annotation, program);
+  if (!output) return undefined;
+  const info = await resolveGraphqlScalarTypeInfo(output.ref, options);
+  const name = convertTypeInfoToGraphqlRef(info, state.typeCtx).type;
+  let value: ModelScalarAnnotation = { kind: 'customScalar', name };
+  for (let i = 0; i < output.arrayDepth; i++) value = { kind: 'array', item: value };
+  return value;
 };
 
 const getTypeNodeName = (
@@ -549,6 +532,22 @@ type EnrichTypeContext = {
   readonly options: GenerateSdlOptions;
 };
 
+const applyScalarOutput = (
+  base: TypeInfo,
+  scalar: GraphqlOutputTypeInfo,
+  arrayDepth: number,
+): GraphqlOutputTypeInfo => {
+  if (base.kind === 'union') {
+    const types = base.types.filter(isNullishTypeInfo);
+    const inner = base.types.find((type) => !isNullishTypeInfo(type));
+    if (inner && types.length > 0)
+      return { kind: 'union', types: [...types, applyScalarOutput(inner, scalar, arrayDepth)] };
+  }
+  if (base.kind === 'array' && arrayDepth > 0)
+    return { kind: 'array', items: applyScalarOutput(base.items, scalar, arrayDepth - 1) };
+  return scalar;
+};
+
 /** @throws {Error} */
 const enrichGraphqlTypeInfo = async (
   base: TypeInfo,
@@ -556,9 +555,11 @@ const enrichGraphqlTypeInfo = async (
   typeNode: TSTypeNode | undefined,
   ctx: EnrichTypeContext,
 ): Promise<GraphqlOutputTypeInfo> => {
-  const output = resolveOutputAlias(typeNode, ctx.checker, ctx.ts);
-  const scalarRef = resolveGqlOutputScalarRef(output, ctx.ts);
-  if (scalarRef) return resolveGraphqlScalarTypeInfo(scalarRef, ctx.options);
+  const output = readScalarOutput(typeNode, ctx);
+  if (output) {
+    const scalar = await resolveGraphqlScalarTypeInfo(output.ref, ctx.options);
+    return applyScalarOutput(base, scalar, output.arrayDepth);
+  }
   if (base.kind === 'promise') return enrichPromiseTypeInfo(base, tsType, typeNode, ctx);
   if (base.kind === 'array') return enrichArrayTypeInfo(base, tsType, typeNode, ctx);
   if (base.kind === 'object') return enrichObjectTypeInfo(base, tsType, typeNode, ctx);
