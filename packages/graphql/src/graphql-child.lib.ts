@@ -15,6 +15,7 @@ import {
   Post,
   request,
 } from '@zeltjs/core';
+import type { AnyGqlScalar } from './gql-scalar.lib';
 import type { GraphqlInternalErrorMode } from './graphql-http.lib';
 import { handleGraphqlHttpRequest } from './graphql-http.lib';
 import type { GqlSchemaRef, GraphqlResolverClass } from './graphql-metadata.lib';
@@ -50,6 +51,8 @@ const assertValidGraphqlName = (name: string): void => {
 export type GraphqlOptions = Pick<CreateGraphqlExecutorOptions, 'allowMultipleMutations'> & {
   readonly path: string;
   readonly resolvers: readonly GraphqlResolverClass[];
+  /** Custom scalars the resolvers' types use (`GqlOutput<typeof Scalar>`), created by gqlScalar(). */
+  readonly scalars?: readonly AnyGqlScalar[];
   readonly name?: string;
   readonly internalErrors?: GraphqlInternalErrorMode;
   // Presence selects the line for this endpoint: schema-first when set,
@@ -92,6 +95,7 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
       key: this.key,
       path: options.path,
       resolvers: options.resolvers,
+      scalars: options.scalars ?? [],
       ...(options.schema !== undefined && { schema: options.schema }),
     });
   }
@@ -132,6 +136,7 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
         runtime: generatedRuntime,
         resolvers: this.options.resolvers,
         resolveResolver: createResolverLookup(resolverInstances),
+        scalars: this.options.scalars ?? [],
         ...(this.options.allowMultipleMutations !== undefined && {
           allowMultipleMutations: this.options.allowMultipleMutations,
         }),
@@ -167,7 +172,11 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
     }
     // The lookup key identifies the endpoint; resolversHash guards against
     // the resolver set having changed since the entry was generated.
-    const expectedHash = await computeGraphqlPrebuiltHash(this.path, this.options.resolvers);
+    const expectedHash = await computeGraphqlPrebuiltHash(
+      this.path,
+      this.options.resolvers,
+      this.options.scalars ?? [],
+    );
     if (entry.resolversHash !== expectedHash) {
       throw new Error(
         `GraphQL prebuilt entry for key "${this.key}" is stale. Run \`zelt build\` again.`,

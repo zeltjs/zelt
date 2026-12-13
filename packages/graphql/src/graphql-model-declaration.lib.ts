@@ -51,10 +51,15 @@ export const readModelProperty = (
   if (!symbol) return rejected(`${model.name} has no property ${name}`);
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
   const value = readModelValue(reader.checker.getTypeOfSymbol(symbol), reader);
-  if (name.startsWith('$')) return ok({ name, optional, value });
+  if (name.startsWith('$')) {
+    return ok({ name, optional, value: value.kind === 'ok' ? value.value : { kind: 'opaque' } });
+  }
   if (!isPublicName(name)) return rejected(`invalid public property ${name}`);
-  if (!isPublicValue(value)) return rejected(`unsupported public property ${model.name}.${name}`);
-  return ok({ name, optional, value });
+  if (value.kind === 'rejected') return rejected(`${model.name}.${name}: ${value.reason}`);
+  if (!isPublicValue(value.value)) {
+    return rejected(`unsupported public property ${model.name}.${name}`);
+  }
+  return ok({ name, optional, value: value.value });
 };
 
 export const isScalarId = (property: GraphqlModelProperty): boolean =>

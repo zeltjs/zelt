@@ -1,3 +1,4 @@
+import { isCustomScalarName } from './gql-scalar.lib';
 import type {
   GraphqlModelBinding,
   GraphqlModelDefinition,
@@ -33,6 +34,9 @@ const parseValue = (value: unknown, depth = 0): GraphqlModelValue | undefined =>
       kind: 'scalar',
       name,
     }))
+    .with({ kind: 'customScalar', name: P.string }, ({ name }) =>
+      isCustomScalarName(name) ? { kind: 'customScalar', name } : undefined,
+    )
     .with({ kind: 'array' }, (array) => {
       const item = parseValue(array['item'], depth + 1);
       return item ? { kind: 'array', item } : undefined;
@@ -142,7 +146,7 @@ const parseField = (value: unknown): GraphqlModelField | undefined => {
 const isPublicValue = (value: GraphqlModelValue): boolean =>
   match(value)
     .with({ kind: 'opaque' }, () => false)
-    .with({ kind: 'scalar' }, () => true)
+    .with({ kind: P.union('scalar', 'customScalar') }, () => true)
     .with({ kind: 'array' }, ({ item }) => isPublicValue(item))
     .with({ kind: P.union('nullable', 'optional') }, ({ inner }) => isPublicValue(inner))
     .exhaustive();

@@ -22,8 +22,8 @@ class ViewerResolver {
   }
 }
 
-export const PluginMoneyScalar = gqlScalar<{ readonly cents: number }>('Money', {
-  serialize: (value) => value.cents,
+export const PluginMoneyScalar = gqlScalar('Money', {
+  serialize: (value: { readonly cents: number }) => value.cents,
 });
 
 type PluginPricePublic = {
@@ -99,6 +99,7 @@ describe('generateGraphqlSdl', () => {
     const scalarChild = graphql({
       path: '/graphql',
       resolvers: [PluginScalarResolver],
+      scalars: [PluginMoneyScalar],
       name: 'scalar',
     });
 
@@ -244,9 +245,13 @@ describe('generateGraphqlSdl', () => {
     });
   });
 
-  it('generates runtime module imports for scalar codecs', async () => {
+  it('keeps scalar codecs out of the generated module and hashes the registered names', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-runtime-scalar-'));
-    const child = graphql({ path: '/graphql', resolvers: [PluginScalarResolver] });
+    const child = graphql({
+      path: '/graphql',
+      resolvers: [PluginScalarResolver],
+      scalars: [PluginMoneyScalar],
+    });
 
     const result = await generateGraphqlSdl(
       { getControllers: () => child.blueprint().getControllers() },
@@ -257,12 +262,16 @@ describe('generateGraphqlSdl', () => {
     if (!contribution) throw new Error('missing contribution');
     const runtimeFile = resolve(cwd, `${contribution.importPath.replace('./', '.zelt/')}.ts`);
     const generated = await readFile(runtimeFile, 'utf8');
-    expect(generated).toContain('PluginMoneyScalar');
-    expect(generated).toContain('scalars');
+    expect(generated).not.toContain('import');
+    expect(generated).toContain('scalar Money');
 
     const imported = await importFresh(runtimeFile);
     expect(imported['graphqlPrebuilt']).toMatchObject({
-      runtime: { scalars: { Money: PluginMoneyScalar } },
+      resolversHash: await computeGraphqlPrebuiltHash(
+        '/graphql',
+        [PluginScalarResolver],
+        [PluginMoneyScalar],
+      ),
     });
   });
 });
@@ -451,6 +460,7 @@ type ViewerPublic {
     const codeFirstChild = graphql({
       path: '/graphql-code-first',
       resolvers: [PluginScalarResolver],
+      scalars: [PluginMoneyScalar],
       name: 'codeFirst',
     });
     const plugin = graphqlPlugin({ tsconfig: resolve(__dirname, '../tsconfig.json') });

@@ -22,7 +22,7 @@ class StatusResolver {
 
 type Money = { readonly cents: number };
 
-export const MoneyScalar = gqlScalar<Money>('Money', { serialize: (value) => value.cents });
+export const MoneyScalar = gqlScalar('Money', { serialize: (value: Money) => value.cents });
 
 @Resolver()
 class DirectDataResolver {
@@ -48,6 +48,7 @@ describe('direct-value @Query', () => {
     await expect(
       generateGraphqlRuntimeForResolvers(resolvers, {
         tsconfig: resolve(__dirname, '../tsconfig.json'),
+        scalars: [MoneyScalar],
       }),
     ).rejects.toThrow(/type name conflict: Money/);
   });

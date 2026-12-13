@@ -7,6 +7,7 @@ export type GraphqlModelBinding = {
 
 export type GraphqlModelValue =
   | { kind: 'scalar'; readonly name: GraphqlModelScalar }
+  | { kind: 'customScalar'; readonly name: string }
   | { kind: 'array'; readonly item: GraphqlModelValue }
   | { kind: 'nullable'; readonly inner: GraphqlModelValue }
   | { kind: 'optional'; readonly inner: GraphqlModelValue }
