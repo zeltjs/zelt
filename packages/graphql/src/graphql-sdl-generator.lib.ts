@@ -136,12 +136,10 @@ const isNullishTsType = (type: TSType, ts: TS): boolean => {
 const getTypeArguments = (type: TSType): readonly TSType[] =>
   narrowToTypeReference(type).typeArguments ?? [];
 
-// Checks the target symbol instead of the rendered type text so aliased
-// promises (type AliasedPromise = Promise<T>) unwrap too.
-const unwrapPromiseType = (type: TSType, _checker: TSTypeChecker): TSType => {
-  if (type.getSymbol()?.getName() !== 'Promise') return type;
-  return getTypeArguments(type)[0] ?? type;
-};
+// Unwraps with the checker, as the output reader does, so `PromiseLike<T>` and aliased promises
+// name `T` rather than the promise type.
+const unwrapPromiseType = (type: TSType, checker: TSTypeChecker): TSType =>
+  checker.getAwaitedType(type) ?? type;
 
 const getNamedTypeFromUnion = (
   members: readonly TSType[],

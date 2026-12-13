@@ -197,6 +197,9 @@ type annotation. Regenerate SDL and check these name changes:
   alias (`type Admin = UserDto`) takes the name of the type it refers to.
 - An inherited resolver method names its output after the returned type
   instead of a `<Field>Payload` placeholder.
+- A nullable union written inline (`A | B | null`) is named from its members
+  (`AB`), not from the written text (`ABNull`). A union declared with a
+  non-generic alias (`type Pet = Cat | Dog | null`) keeps the alias name.
 
 ## Model IDs and field providers
 

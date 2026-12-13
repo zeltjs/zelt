@@ -418,6 +418,19 @@ describe('root outputs without scalars', () => {
     });
   });
 
+  it('names an object returned through PromiseLike after the object', async () => {
+    type Profile = { readonly name: string };
+    @Resolver()
+    class Profiles {
+      @Query()
+      profile(): PromiseLike<Profile> {
+        return Promise.resolve({ name: 'p' });
+      }
+    }
+    const runtime = await generateGraphqlRuntimeForResolvers([Profiles], { tsconfig, scalars });
+    expect(fieldsOf(runtime.schemaSdl, 'Query')).toEqual({ profile: 'Profile!' });
+  });
+
   it('reads an overloaded method from its implementation', async () => {
     @Resolver()
     class Overloaded {
