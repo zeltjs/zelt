@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import { createApp } from '@zeltjs/core';
-import type { GraphqlResolverClass } from '@zeltjs/graphql';
+import type { AnyGqlScalar, GraphqlResolverClass } from '@zeltjs/graphql';
 import { createGraphqlExecutor } from '@zeltjs/graphql';
 import { generateGraphqlRuntimeForResolvers } from '@zeltjs/graphql/codegen';
 import ts from 'typescript';
@@ -15,6 +15,7 @@ let directory: string;
 let tsconfig: string;
 let resolvers: readonly [GraphqlResolverClass, GraphqlResolverClass];
 let createDuplicateResolver: () => GraphqlResolverClass;
+let scalars: readonly AnyGqlScalar[];
 
 // These contracts require the parallel core change: inherited method decorators,
 // ID<T> and primitive brand intersections. Additional fields use declaration merging.
@@ -39,12 +40,15 @@ beforeAll(async () => {
     resolversFile,
     `
 import { inject } from '@zeltjs/core';
-import { Query, ResolveField, Resolver } from '@zeltjs/graphql';
+import { gqlScalar, Query, ResolveField, Resolver, type GqlOutput } from '@zeltjs/graphql';
 import { asc } from 'drizzle-orm';
 import * as v from 'valibot';
 import { DrizzleService } from '${relative(directory, resolve(__dirname, 'test/fixtures/database.service'))}';
 import { users } from '${relative(directory, resolve(__dirname, 'test/fixtures/schema'))}';
 import { GeneratedUserResolver, GeneratedPostResolver, type User, type Post } from './generated';
+
+export const EpochMillisScalar = gqlScalar('EpochMillis', { serialize: (value: number) => String(value) });
+export type EpochMillis = GqlOutput<typeof EpochMillisScalar>;
 
 declare module './generated' {
   interface User {
@@ -53,6 +57,7 @@ declare module './generated' {
   }
   interface Post {
     readonly createdAt: string;
+    readonly createdAtMillis: EpochMillis;
   }
 }
 
@@ -72,6 +77,8 @@ export class UserResolver extends GeneratedUserResolver {
 export class PostResolver extends GeneratedPostResolver {
   @ResolveField()
   createdAt(post: Pick<Post, '$createdAt'>): string { return post.$createdAt.toISOString(); }
+  @ResolveField()
+  createdAtMillis(post: Pick<Post, '$createdAt'>): EpochMillis { return post.$createdAt.getTime(); }
 }
 export function createDuplicateResolver() {
 @Resolver()
@@ -117,9 +124,11 @@ return DuplicateResolver;
     UserResolver: GraphqlResolverClass;
     PostResolver: GraphqlResolverClass;
     createDuplicateResolver: () => GraphqlResolverClass;
+    EpochMillisScalar: AnyGqlScalar;
   };
   resolvers = [module.UserResolver, module.PostResolver];
   createDuplicateResolver = module.createDuplicateResolver;
+  scalars = [module.EpochMillisScalar];
 });
 afterAll(async () => {
   if (directory) await rm(directory, { recursive: true, force: true });
@@ -127,10 +136,12 @@ afterAll(async () => {
 
 describe('core integration (requires the parallel GraphQL core change)', () => {
   it('builds SDL and executes nested batches with inherited fields, brands, string IDs, and custom hidden conversions', async () => {
-    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig, scalars });
     expect(runtime.schemaSdl).toContain('id: ID!');
     expect(runtime.schemaSdl).toContain('displayName: String!');
     expect(runtime.schemaSdl).toContain('hasPassword: Boolean!');
+    expect(runtime.schemaSdl).toContain('createdAtMillis: EpochMillis!');
+    expect(runtime.schemaSdl).toContain('scalar EpochMillis');
     expect(runtime.schemaSdl).toContain('authorId: String!');
     expect(runtime.schemaSdl).toContain('reviewer: User');
     expect(runtime.schemaSdl).not.toMatch(/passwordHash|Sessions|\$createdAt/);
@@ -140,11 +151,12 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
         runtime,
         resolvers,
         resolveResolver: (resolver) => running.get(resolver),
+        scalars,
       });
       queries.length = 0;
       const response = await executor({
         query:
-          '{ users { id displayName hasPassword posts { id title createdAt author { id firstName } reviewer { id } } } }',
+          '{ users { id displayName hasPassword posts { id title createdAt createdAtMillis author { id firstName } reviewer { id } } } }',
       });
       expect(response.errors).toBeUndefined();
       expect(response.data).toEqual({
@@ -158,6 +170,7 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
                 id: 'p003',
                 title: 'First',
                 createdAt: '2023-11-14T22:13:20.000Z',
+                createdAtMillis: '1700000000000',
                 author: { id: 'u1', firstName: '太郎' },
                 reviewer: null,
               },
@@ -165,6 +178,7 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
                 id: 'p020',
                 title: 'Second',
                 createdAt: '2023-11-14T22:13:20.000Z',
+                createdAtMillis: '1700000000000',
                 author: { id: 'u1', firstName: '太郎' },
                 reviewer: { id: 'u2' },
               },
@@ -179,6 +193,7 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
                 id: 'p008',
                 title: 'Other',
                 createdAt: '2023-11-14T22:13:20.000Z',
+                createdAtMillis: '1700000000000',
                 author: { id: 'u2', firstName: '花子' },
                 reviewer: null,
               },
@@ -197,13 +212,14 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
   });
 
   it('turns a nonexistent Query ID into a GraphQL error', async () => {
-    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig, scalars });
     const running = await createApp([]).createRuntime();
     try {
       const execute = createGraphqlExecutor({
         runtime,
         resolvers,
         resolveResolver: (resolver) => running.get(resolver),
+        scalars,
       });
       const response = await execute({ query: '{ missing { firstName } }' });
       expect(response.errors?.[0]?.message).toContain('User missing not found');
@@ -225,7 +241,10 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
 
   it('rejects ResolveField supplying a public generated column a second time', async () => {
     await expect(
-      generateGraphqlRuntimeForResolvers([createDuplicateResolver(), resolvers[1]], { tsconfig }),
+      generateGraphqlRuntimeForResolvers([createDuplicateResolver(), resolvers[1]], {
+        tsconfig,
+        scalars,
+      }),
     ).rejects.toThrow(
       /firstName.*(duplicate|multiple|suppl)|(?:duplicate|multiple|suppl).*firstName/i,
     );

@@ -1,7 +1,9 @@
+import type { GqlScalarBrand } from './gql-scalar.lib';
+
 /**
  * A string that the generated schema exposes as GraphQL `ID`.
  *
  * Plain `string` stays `String`; only properties declared with this type become `ID`.
  * The optional marker preserves the underlying type, including its brands.
  */
-export type ID<T extends string = string> = T & { __zeltGraphqlScalar?: 'ID' };
+export type ID<T extends string = string> = T & GqlScalarBrand<'ID'>;

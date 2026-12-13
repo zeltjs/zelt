@@ -79,6 +79,7 @@ const matchesValue = (value: unknown, descriptor: GraphqlModelValue): boolean =>
   match(descriptor)
     .with({ kind: 'opaque' }, () => true)
     .with({ kind: 'scalar' }, ({ name }) => matchesScalar(value, name))
+    .with({ kind: 'customScalar' }, () => value !== null && value !== undefined)
     .with({ kind: 'nullable' }, ({ inner }) => value === null || matchesValue(value, inner))
     .with({ kind: 'optional' }, ({ inner }) => value === undefined || matchesValue(value, inner))
     .with(

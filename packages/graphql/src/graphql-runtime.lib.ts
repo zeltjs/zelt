@@ -15,6 +15,7 @@ import {
   GraphQLObjectType,
   GraphQLScalarType,
   GraphQLUnionType,
+  isSpecifiedScalarType,
   parse,
   specifiedRules,
   validate,
@@ -25,7 +26,7 @@ import {
   runWithGraphqlArgs,
 } from './args.lib';
 import type { AnyGqlScalar } from './gql-scalar.lib';
-import { parseGqlScalar } from './gql-scalar.lib';
+import { indexGqlScalars } from './gql-scalar.lib';
 import type { GraphqlCallbackGuard, GraphqlInvocationTracker } from './graphql-execution-error.lib';
 import {
   createGraphqlInvocationTracker,
@@ -66,11 +67,6 @@ export type GeneratedGraphqlRuntime = {
   readonly models?: GraphqlModels;
   readonly modelFields?: GraphqlModelFields;
   readonly enumFields?: Record<string, Record<string, Readonly<Record<string, string>>>>;
-  readonly scalarRefs?: Record<
-    string,
-    { readonly modulePath: string; readonly exportName: string }
-  >;
-  readonly scalars?: Record<string, AnyGqlScalar>;
   readonly unions?: Record<string, Record<string, readonly string[]>>;
 };
 
@@ -91,6 +87,8 @@ export type CreateGraphqlExecutorOptions = {
   readonly runtime: GeneratedGraphqlRuntime;
   readonly resolvers: readonly GraphqlResolverClass[];
   readonly resolveResolver: (resolver: GraphqlResolverClass) => object | Promise<object>;
+  /** Codecs for every custom scalar the schema declares, as registered with `graphql({ scalars })`. */
+  readonly scalars?: readonly AnyGqlScalar[];
   readonly validationRules?: readonly ValidationRule[];
   /** Allow more than one root mutation field in a request. Defaults to false. */
   readonly allowMultipleMutations?: boolean;
@@ -200,37 +198,6 @@ const parseRuntimeEnumFields = (
   return output;
 };
 
-const parseRuntimeScalarRefs = (
-  value: unknown,
-): NonNullable<GeneratedGraphqlRuntime['scalarRefs']> | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const output: NonNullable<GeneratedGraphqlRuntime['scalarRefs']> = {};
-  for (const [typeName, refValue] of Object.entries(record)) {
-    const ref = toObject(refValue);
-    if (!ref) return undefined;
-    const modulePath = readProperty(ref, 'modulePath');
-    const exportName = readProperty(ref, 'exportName');
-    if (typeof modulePath !== 'string' || typeof exportName !== 'string') return undefined;
-    output[typeName] = { modulePath, exportName };
-  }
-  return output;
-};
-
-const parseRuntimeScalars = (
-  value: unknown,
-): NonNullable<GeneratedGraphqlRuntime['scalars']> | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const output: NonNullable<GeneratedGraphqlRuntime['scalars']> = {};
-  for (const [typeName, scalarValue] of Object.entries(record)) {
-    const scalar = parseGqlScalar(scalarValue);
-    if (!scalar) return undefined;
-    output[typeName] = scalar;
-  }
-  return output;
-};
-
 const parseStringArray = (value: unknown): readonly string[] | undefined => {
   if (!Array.isArray(value)) return undefined;
   return value.every((entry) => typeof entry === 'string') ? value : undefined;
@@ -275,26 +242,6 @@ const addOptionalRuntimeEnumFields = (
   return enumFields ? { ...runtime, enumFields } : undefined;
 };
 
-const addOptionalRuntimeScalarRefs = (
-  runtime: GeneratedGraphqlRuntime,
-  record: object,
-): GeneratedGraphqlRuntime | undefined => {
-  const scalarRefsValue = readProperty(record, 'scalarRefs');
-  if (scalarRefsValue === undefined) return runtime;
-  const scalarRefs = parseRuntimeScalarRefs(scalarRefsValue);
-  return scalarRefs ? { ...runtime, scalarRefs } : undefined;
-};
-
-const addOptionalRuntimeScalars = (
-  runtime: GeneratedGraphqlRuntime,
-  record: object,
-): GeneratedGraphqlRuntime | undefined => {
-  const scalarsValue = readProperty(record, 'scalars');
-  if (scalarsValue === undefined) return runtime;
-  const scalars = parseRuntimeScalars(scalarsValue);
-  return scalars ? { ...runtime, scalars } : undefined;
-};
-
 const addOptionalRuntimeUnions = (
   runtime: GeneratedGraphqlRuntime,
   record: object,
@@ -323,11 +270,7 @@ const parseGeneratedGraphqlRuntime = (value: unknown): GeneratedGraphqlRuntime |
   if (!base) return undefined;
   const withEnumFields = addOptionalRuntimeEnumFields(base, record);
   if (!withEnumFields) return undefined;
-  const withScalarRefs = addOptionalRuntimeScalarRefs(withEnumFields, record);
-  if (!withScalarRefs) return undefined;
-  const withScalars = addOptionalRuntimeScalars(withScalarRefs, record);
-  if (!withScalars) return undefined;
-  const withUnions = addOptionalRuntimeUnions(withScalars, record);
+  const withUnions = addOptionalRuntimeUnions(withEnumFields, record);
   if (!withUnions) return undefined;
   return addOptionalRuntimeModels(withUnions, record);
 };
@@ -531,16 +474,26 @@ const attachEnumFieldResolvers = (
   }
 };
 
+/**
+ * Without a codec graphql-js would pass values through unchanged, so a declared custom scalar with
+ * no registered codec is a configuration error, not a default.
+ * @throws {Error}
+ */
 const attachScalarSerializers = (
   schema: GraphQLSchema,
-  runtime: GeneratedGraphqlRuntime,
+  scalars: readonly AnyGqlScalar[],
   captureCallbackErrors: boolean,
 ): void => {
-  for (const [typeName, scalar] of Object.entries(runtime.scalars ?? {})) {
-    const type = schema.getType(typeName);
-    if (!(type instanceof GraphQLScalarType)) continue;
+  const codecs = indexGqlScalars(scalars);
+  for (const type of Object.values(schema.getTypeMap())) {
+    if (!(type instanceof GraphQLScalarType) || isSpecifiedScalarType(type)) continue;
+    const scalar = codecs.get(type.name);
+    if (!scalar) {
+      throw new Error(`GraphQL scalar ${type.name} has no codec; add it to graphql({ scalars })`);
+    }
     const serialize = scalar.codec.serialize;
-    if (typeof serialize !== 'function') continue;
+    if (typeof serialize !== 'function')
+      throw new Error(`GraphQL scalar ${type.name} has no serialize`);
     const coerceOutput = (value: unknown): unknown =>
       Reflect.apply(serialize, scalar.codec, [value]);
     type.coerceOutputValue = captureCallbackErrors
@@ -607,9 +560,10 @@ const enrichValidationErrors = (result: ExecutionResult): ExecutionResult => {
   return { ...result, errors: result.errors.map(enrichValidationError) };
 };
 
+/** @throws {Error} from graphql-runtime.lib.ts:attachScalarSerializers */
 const attachRuntimeCallbacks = (
   schema: GraphQLSchema,
-  runtime: GeneratedGraphqlRuntime,
+  { runtime, scalars = [] }: CreateGraphqlExecutorOptions,
   invoke: InvokeResolver,
   internal: GraphqlExecutionInternalOptions,
 ): {
@@ -619,7 +573,7 @@ const attachRuntimeCallbacks = (
   const captureCallbackErrors = internal.captureCallbackErrors === true;
   const invocations = createGraphqlInvocationTracker(captureCallbackErrors);
   const guard = selectGraphqlCallbackGuard(captureCallbackErrors);
-  attachScalarSerializers(schema, runtime, captureCallbackErrors);
+  attachScalarSerializers(schema, scalars, captureCallbackErrors);
   attachUnionResolvers(schema, runtime, guard);
   attachBindingResolvers(schema, runtime, invoke);
   attachModelPropertyResolvers(schema, runtime);
@@ -656,7 +610,7 @@ export const createGraphqlExecution = (
   const schema = buildSchema(options.runtime.schemaSdl);
   validateGraphqlModelSchema(options.runtime, schema);
   const invoke = createResolverInvoker(options);
-  const callbacks = attachRuntimeCallbacks(schema, options.runtime, invoke, internal);
+  const callbacks = attachRuntimeCallbacks(schema, options, invoke, internal);
   const validationRules = options.validationRules ?? [];
   const allowMultipleMutations = options.allowMultipleMutations === true;
 

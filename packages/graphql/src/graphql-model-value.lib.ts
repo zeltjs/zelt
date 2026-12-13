@@ -1,17 +1,12 @@
+import { match, P } from 'ts-pattern';
 import type { GraphqlModelValue } from './graphql-model.types';
 import type { ModelTypeReader } from './graphql-model-checker.lib';
 import { arrayElement, withoutNullish } from './graphql-model-checker.lib';
+import type { Result } from './graphql-model-read.lib';
+import { map, ok } from './graphql-model-read.lib';
+import { readScalarBrand } from './graphql-scalar-brand.lib';
 
 type Type = import('typescript').Type;
-
-// Recognize the optional ID marker before interpreting any underlying primitive brand.
-const isGraphqlId = (type: Type, reader: ModelTypeReader): boolean => {
-  const { checker } = reader;
-  const brand = checker.getPropertyOfType(type, '__zeltGraphqlScalar');
-  if (!brand || !checker.isTypeAssignableTo(type, checker.getStringType())) return false;
-  const value = checker.getNonNullableType(checker.getTypeOfSymbol(brand));
-  return value.isStringLiteral() && value.value === 'ID';
-};
 
 const scalarValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {
   const { flags } = type;
@@ -32,26 +27,54 @@ const isBooleanUnion = (type: Type, reader: ModelTypeReader): boolean =>
   type.isUnion() &&
   type.types.every((member) => Boolean(member.flags & reader.ts.TypeFlags.BooleanLike));
 
-const nonNullValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {
-  if (isGraphqlId(type, reader)) return { kind: 'scalar', name: 'ID' };
+const nonNullValue = (type: Type, reader: ModelTypeReader): Result<GraphqlModelValue> => {
+  const brand = readScalarBrand(type, reader);
+  if (brand.kind === 'rejected') return brand;
+  if (brand.kind === 'ok') {
+    return ok(
+      brand.value.kind === 'id'
+        ? { kind: 'scalar', name: 'ID' }
+        : { kind: 'customScalar', name: brand.value.name },
+    );
+  }
   const element = arrayElement(type, reader);
-  if (element) return { kind: 'array', item: readModelValue(element, reader) };
-  if (isBooleanUnion(type, reader)) return { kind: 'scalar', name: 'boolean' };
-  return type.isUnion() ? { kind: 'opaque' } : scalarValue(type, reader);
+  if (element) return map(readModelValue(element, reader), (item) => ({ kind: 'array', item }));
+  if (isBooleanUnion(type, reader)) return ok({ kind: 'scalar', name: 'boolean' });
+  return ok(type.isUnion() ? { kind: 'opaque' } : scalarValue(type, reader));
 };
 
 /**
- * The value a model property declares: `ID`, `string`, `number`, `boolean`, their arrays and
- * nullable forms. Anything else is opaque, which only private (`$`) properties may hold.
+ * The value a model property declares: `ID`, branded custom scalars, `string`, `number`,
+ * `boolean`, their arrays and nullable forms. Anything else is opaque, which only private (`$`)
+ * properties may hold. A scalar brand that cannot be read is rejected, never read as its base type.
  */
-export const readModelValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {
+export const readModelValue = (type: Type, reader: ModelTypeReader): Result<GraphqlModelValue> => {
   const split = withoutNullish(type, reader);
-  const value = nonNullValue(split.type, reader);
-  const nullable: GraphqlModelValue = split.nullable ? { kind: 'nullable', inner: value } : value;
-  return split.undefinable ? { kind: 'optional', inner: nullable } : nullable;
+  return map(nonNullValue(split.type, reader), (value) => {
+    const nullable: GraphqlModelValue = split.nullable ? { kind: 'nullable', inner: value } : value;
+    return split.undefinable ? { kind: 'optional', inner: nullable } : nullable;
+  });
 };
 
 export const isPublicValue = (value: GraphqlModelValue): boolean =>
   value.kind === 'scalar' ||
+  value.kind === 'customScalar' ||
   ((value.kind === 'nullable' || value.kind === 'optional') && isPublicValue(value.inner)) ||
   (value.kind === 'array' && isPublicValue(value.item));
+
+const brandedNames = (value: GraphqlModelValue, withId: boolean): readonly string[] =>
+  match(value)
+    .returnType<readonly string[]>()
+    .with({ kind: 'customScalar' }, ({ name }) => [name])
+    .with({ kind: 'scalar', name: 'ID' }, () => (withId ? ['ID'] : []))
+    .with({ kind: P.union('nullable', 'optional') }, ({ inner }) => brandedNames(inner, withId))
+    .with({ kind: 'array' }, ({ item }) => brandedNames(item, withId))
+    .otherwise(() => []);
+
+/** Custom scalar names a value uses, so the schema can declare them. */
+export const customScalarNames = (value: GraphqlModelValue): readonly string[] =>
+  brandedNames(value, false);
+
+/** Every scalar a value is branded with, `ID` included. */
+export const scalarNames = (value: GraphqlModelValue): readonly string[] =>
+  brandedNames(value, true);

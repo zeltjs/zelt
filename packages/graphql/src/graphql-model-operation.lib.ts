@@ -17,7 +17,7 @@ import { absent, andThen, ok, rejected } from './graphql-model-read.lib';
 import type { Reference } from './graphql-model-reference.lib';
 import { fitsShape, readReference, readShape } from './graphql-model-reference.lib';
 import { readSupply } from './graphql-model-supply.lib';
-import { isPublicValue, readModelValue } from './graphql-model-value.lib';
+import { isPublicValue, readModelValue, scalarNames } from './graphql-model-value.lib';
 
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
@@ -120,6 +120,17 @@ const declaredField = (
   });
 };
 
+// A scalar brand is optional, so `EpochMillis` is assignable to a `number` property. The schema
+// follows the declared property, so a brand the declaration lacks would be dropped silently.
+const droppedScalars = (
+  result: Result<GraphqlModelValue>,
+  declared: GraphqlModelValue,
+): readonly string[] => {
+  if (result.kind === 'rejected') return [];
+  const kept = new Set(scalarNames(declared));
+  return scalarNames(result.value).filter((scalar) => !kept.has(scalar));
+};
+
 /** A computed field returns a value assignable to the property it resolves. */
 const computedValue = (
   field: Field,
@@ -128,12 +139,18 @@ const computedValue = (
 ): Result<GraphqlModelValue> => {
   const declared = reader.checker.getTypeOfSymbol(field.symbol);
   const name = `${field.model.name}.${field.symbol.name}`;
-  if (!isPublicValue(readModelValue(declared, reader)))
+  const value = readModelValue(declared, reader);
+  if (value.kind === 'rejected') return rejected(`${name}: ${value.reason}`);
+  if (!isPublicValue(value.value))
     return rejected(`${name} is not a scalar field; resolve model references with @Relation`);
   if (!reader.checker.isTypeAssignableTo(result, declared))
     return rejected(
       `returns ${typeText(result, reader)}, which is not assignable to ${name}: ${typeText(declared, reader)}`,
     );
+  const lost = droppedScalars(readModelValue(result, reader), value.value);
+  if (lost.length > 0) {
+    return rejected(`returns scalar ${lost.join(', ')}, but ${name} does not declare it`);
+  }
   return andThen(readModelProperty(field.model, field.symbol.name, reader), (property) =>
     ok(
       property.optional && property.value.kind !== 'optional'

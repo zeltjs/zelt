@@ -226,6 +226,7 @@ describe('graphql HTTP child helper', () => {
       key: 'graphql',
       path: '/graphql',
       resolvers: [UserResolver],
+      scalars: [],
     });
   });
 
@@ -238,6 +239,7 @@ describe('graphql HTTP child helper', () => {
       key: 'storefront',
       path: '/graphql',
       resolvers: [UserResolver],
+      scalars: [],
     });
   });
 
@@ -251,6 +253,7 @@ describe('graphql HTTP child helper', () => {
       key: 'graphql',
       path: '/graphql',
       resolvers: [UserResolver],
+      scalars: [],
       schema,
     });
   });
@@ -527,7 +530,21 @@ describe('GraphQL HTTP protocol', () => {
     options: Pick<Parameters<typeof graphql>[0], 'allowMultipleMutations' | 'internalErrors'> = {},
     errorHandlers: readonly ErrorHandlerClass[] = [],
   ) => {
-    const resolversHash = await computeGraphqlPrebuiltHash('/graphql', [UserResolver]);
+    const jsonScalar = gqlScalar('JSON', {
+      serialize: (value: boolean) =>
+        value
+          ? {
+              label: 'ok',
+              // biome-ignore lint/suspicious/noThenProperty: A scalar can serialize a thenable object as data.
+              then: (resolve: (value: string) => void) => resolve('other'),
+            }
+          : Promise.reject(graphFailure),
+    });
+    const resolversHash = await computeGraphqlPrebuiltHash(
+      '/graphql',
+      [UserResolver],
+      [jsonScalar],
+    );
     const prebuilt: ZeltPrebuilt = {
       version: 1,
       features: {
@@ -598,18 +615,6 @@ describe('GraphQL HTTP protocol', () => {
                 },
                 Mutation: { createUser: { resolver: 'UserResolver', method: 'createUser' } },
               },
-              scalars: {
-                JSON: gqlScalar<boolean>('JSON', {
-                  serialize: (value) =>
-                    value
-                      ? {
-                          label: 'ok',
-                          // biome-ignore lint/suspicious/noThenProperty: A scalar can serialize a thenable object as data.
-                          then: (resolve: (value: string) => void) => resolve('other'),
-                        }
-                      : Promise.reject(graphFailure),
-                }),
-              },
             },
             resolversHash,
           },
@@ -618,7 +623,14 @@ describe('GraphQL HTTP protocol', () => {
     };
     const running = await createApp([
       http({
-        children: [graphql({ path: '/graphql', resolvers: [UserResolver], ...options })],
+        children: [
+          graphql({
+            path: '/graphql',
+            resolvers: [UserResolver],
+            scalars: [jsonScalar],
+            ...options,
+          }),
+        ],
         errorHandlers,
       }),
     ]).createRuntime({ prebuilt });

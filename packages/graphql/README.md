@@ -71,7 +71,7 @@ Application code may use these APIs directly:
 - `gqlScalar()`
 - `GqlOutput`
 
-`graphql({ path, resolvers, schema? })` declares the endpoint. Whether the
+`graphql({ path, resolvers, scalars?, schema? })` declares the endpoint. Whether the
 endpoint is code-first or schema-first is decided per endpoint, by whether
 `schema` is passed: omit it for code-first, or pass the `schema` export from
 a `zelt graphql codegen`-generated helper for schema-first. Either way,
@@ -144,6 +144,59 @@ for any query. A returned `id` is ordinary data and does not trigger model
 resolution; only `Pick<Model, 'id'>` (or an array or nullable form of it) does.
 Direct queries, `@Mutation()`, and model operations may share a resolver class.
 In schema-first mode it binds a root Query field in the supplied SDL.
+
+## Custom scalars
+
+Create a scalar with `gqlScalar()` and use `GqlOutput<typeof Scalar>` wherever
+the value appears: root return types, object properties, and model fields
+(including fields added through `declare module`).
+
+```ts
+export const EpochMillisScalar = gqlScalar('EpochMillis', {
+  serialize: (value: number) => value,
+});
+export type EpochMillis = GqlOutput<typeof EpochMillisScalar>;
+
+graphql({ path: '/graphql', resolvers, scalars: [EpochMillisScalar] });
+```
+
+`GqlOutput` adds an optional marker that names the scalar, so a plain `number`
+is still assignable to `EpochMillis`. The generator reads the marker through
+the TypeScript type checker, so the scalar survives type aliases, generics,
+indexed access, `Pick`, and `| null`. Register every scalar the endpoint uses in
+`graphql({ scalars })`; the runtime applies its `serialize` to each value.
+The name is the scalar's identity: two `gqlScalar()` values with the same name
+are the same GraphQL scalar, and the registered one's codec is used.
+
+These are build errors:
+
+- A scalar the endpoint does not register.
+- A type that mixes a scalar with other values (`EpochMillis | number`) or two
+  scalars (`EpochMillis | Seconds`).
+- A scalar name that is not a valid GraphQL name, or is a built-in name.
+
+The runtime also refuses to start when the schema declares a scalar that has
+no registered codec. A scalar whose `serialize` parameter is `unknown` accepts
+any non-null value; assign an `unknown` value only after narrowing it.
+
+Migrating from earlier versions:
+
+- `gqlScalar<number>('EpochMillis', codec)` no longer compiles, because the
+  name must be kept as a literal type. Type the `serialize` parameter instead.
+- Add `scalars` to every `graphql()` endpoint that uses a scalar.
+- Scalar names are used as written; they are no longer converted to PascalCase.
+- The `scalarResolver` option is removed. The generated prebuilt module no
+  longer imports scalar modules; regenerate it with `zelt build`.
+- `createGraphqlExecutor()` now fails when its schema declares a custom scalar
+  without a codec in `scalars`, instead of passing values through unchanged.
+
+Root output types are now read from the type checker instead of the return
+type annotation. Regenerate SDL and check these name changes:
+
+- Union members are listed in name order, and a member reached through a type
+  alias (`type Admin = UserDto`) takes the name of the type it refers to.
+- An inherited resolver method names its output after the returned type
+  instead of a `<Field>Payload` placeholder.
 
 ## Model IDs and field providers
 

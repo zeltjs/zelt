@@ -14,7 +14,13 @@ export {
   runWithGraphqlArgs,
   validateGraphqlArgs,
 } from './args.lib';
-export type { AnyGqlScalar, GqlOutput, GqlScalar, GqlScalarCodec } from './gql-scalar.lib';
+export type {
+  AnyGqlScalar,
+  GqlOutput,
+  GqlScalar,
+  GqlScalarBrand,
+  GqlScalarCodec,
+} from './gql-scalar.lib';
 export { gqlScalar, isGqlScalar } from './gql-scalar.lib';
 export {
   Mutation,
