@@ -50,7 +50,9 @@ export const readModelProperty = (
   const symbol = model.properties.get(name);
   if (!symbol) return rejected(`${model.name} has no property ${name}`);
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
-  const value = readModelValue(reader.checker.getTypeOfSymbol(symbol), reader);
+  const value =
+    reader.scalarValues?.get(symbol) ??
+    readModelValue(reader.checker.getTypeOfSymbol(symbol), reader);
   if (name.startsWith('$')) return ok({ name, optional, value });
   if (!isPublicName(name)) return rejected(`invalid public property ${name}`);
   if (!isPublicValue(value)) return rejected(`unsupported public property ${model.name}.${name}`);

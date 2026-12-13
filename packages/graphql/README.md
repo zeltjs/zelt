@@ -155,6 +155,43 @@ To keep `ID!`, import `ID` from `@zeltjs/graphql` and declare `id: ID`.
 Regenerate prebuilt output and check client operations and schema compatibility
 when migrating an existing endpoint.
 
+### Custom scalar outputs
+
+Export the scalar value and refer to it with `GqlOutput<typeof Scalar>`.
+You can give that declaration a name and import it in other files.
+
+```ts
+import { gqlScalar, type GqlOutput } from '@zeltjs/graphql';
+
+export const EpochMillisScalar = gqlScalar<number>('EpochMillis', {
+  serialize: (value) => value,
+});
+export type EpochMillis = GqlOutput<typeof EpochMillisScalar>;
+```
+
+Use `EpochMillis` directly on a root result or a model field, including a
+field added through module augmentation. A resolver can return
+`date.getTime()` directly.
+
+| TypeScript declaration | GraphQL output |
+| --- | --- |
+| `startAt: EpochMillis` | `startAt: EpochMillis!` |
+| `endAt: GqlOutput<typeof EpochMillisScalar> \| null` | `endAt: EpochMillis` |
+| `reminders: readonly (EpochMillis \| null)[]` | `reminders: [EpochMillis]!` |
+
+The declaration identifies the codec. Use a named import for a scalar
+defined in another module. Renaming an import preserves the declaration.
+
+**Migration.** Replace intermediate aliases such as `type Time = EpochMillis`
+and generic wrappers such as `type Output<T> = GqlOutput<T>` with a direct
+reference to `EpochMillis`. Put arrays, `null` and `undefined` on the field.
+Code generation rejects these indirect scalar references, unresolved scalar
+arguments such as `GqlOutput<GqlScalar<number>>`, and mixed types such as
+`EpochMillis | number` or `EpochMillis & Brand`. Plain and branded numbers
+still map to `Float`.
+
+### Field providers
+
 Declare public fields and private resolution properties in a named model.
 `@ResolveField()` and `@Relation()` resolve declared fields; `@ResolveMultiField()`
 may supply several properties together. It is optional when fields need only the ID. Queries

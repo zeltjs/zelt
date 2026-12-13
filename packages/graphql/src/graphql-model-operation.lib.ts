@@ -17,7 +17,6 @@ import { absent, andThen, ok, rejected } from './graphql-model-read.lib';
 import type { Reference } from './graphql-model-reference.lib';
 import { fitsShape, readReference, readShape } from './graphql-model-reference.lib';
 import { readSupply } from './graphql-model-supply.lib';
-import { isPublicValue, readModelValue } from './graphql-model-value.lib';
 
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
@@ -128,19 +127,15 @@ const computedValue = (
 ): Result<GraphqlModelValue> => {
   const declared = reader.checker.getTypeOfSymbol(field.symbol);
   const name = `${field.model.name}.${field.symbol.name}`;
-  if (!isPublicValue(readModelValue(declared, reader)))
+  const property = readModelProperty(field.model, field.symbol.name, reader);
+  if (property.kind === 'rejected')
     return rejected(`${name} is not a scalar field; resolve model references with @Relation`);
   if (!reader.checker.isTypeAssignableTo(result, declared))
     return rejected(
       `returns ${typeText(result, reader)}, which is not assignable to ${name}: ${typeText(declared, reader)}`,
     );
-  return andThen(readModelProperty(field.model, field.symbol.name, reader), (property) =>
-    ok(
-      property.optional && property.value.kind !== 'optional'
-        ? { kind: 'optional', inner: property.value }
-        : property.value,
-    ),
-  );
+  const { optional, value } = property.value;
+  return ok(optional && value.kind !== 'optional' ? { kind: 'optional', inner: value } : value);
 };
 
 /**
