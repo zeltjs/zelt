@@ -62,7 +62,7 @@ describe('GraphQL dogfooding app', () => {
     expect(schema).toContain('enum CustomerPublicTier');
     expect(schema).toContain('enum OrderPublicStatus');
     expect(schema).toContain('scalar ProductId');
-    expect(schema).toContain('union CatalogSearchResult = ProductPublic | CategoryPublic');
+    expect(schema).toContain('union CatalogSearchResult = CategoryPublic | ProductPublic');
 
     const app = createGraphqlDogfoodingApp();
     const runtime = await app.createRuntime({ prebuilt: zeltPrebuilt });

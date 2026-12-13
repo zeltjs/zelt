@@ -134,17 +134,18 @@ const readUnion = (
       })),
     ),
   );
-  return map(read, (named): GraphqlOutputTypeInfo => {
-    if (!named.every((member) => member.type.kind === 'object')) {
-      return { kind: 'union', types: named.map((member) => member.type) };
-    }
-    return {
-      kind: 'graphqlNamedUnion',
-      name: typeName(type, reader),
-      nullable: false,
-      members: [...named].sort(byName),
-    };
-  });
+  if (read.kind === 'rejected') return read;
+  const named = read.value;
+  if (!named.every((member) => member.type.kind === 'object')) {
+    return ok({ kind: 'union', types: named.map((member) => member.type) });
+  }
+  const name = typeName(type, reader);
+  const repeated = named.find((member, index) =>
+    named.slice(index + 1).some((other) => other.name === member.name),
+  );
+  // Two distinct types with one name (`A.Left | B.Left`) would merge into one GraphQL object.
+  if (repeated) return rejected(`union ${name} has two members named ${repeated.name}`);
+  return ok({ kind: 'graphqlNamedUnion', name, nullable: false, members: [...named].sort(byName) });
 };
 
 const isObjectLike = (type: Type, reader: ModelTypeReader): boolean => {

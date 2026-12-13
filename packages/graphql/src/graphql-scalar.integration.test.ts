@@ -176,6 +176,24 @@ describe('custom scalars read from the type', () => {
     });
   });
 
+  it('calls a codec with the registered codec as its receiver', async () => {
+    const codec = {
+      unit: 'ms',
+      serialize(this: { readonly unit: string }, value: number) {
+        return `${value}${this.unit}`;
+      },
+    };
+    const Receiver = gqlScalar('EpochMillis', codec);
+    const execute = createGraphqlExecutor({
+      runtime: generated,
+      resolvers: [Reservations],
+      resolveResolver: () => new Reservations(),
+      scalars: [Receiver, JsonScalar],
+    });
+    const result = await execute({ query: '{ spellings { direct } }' });
+    expect(result).toEqual({ data: { spellings: { direct: '2ms' } } });
+  });
+
   it('refuses to start when a declared scalar has no codec', () => {
     expect(() =>
       createGraphqlExecutor({
@@ -272,7 +290,68 @@ describe('scalar types that cannot be read', () => {
       'returns scalar EpochMillis, but Slot.startAt does not declare it',
     );
   });
+
+  it('rejects a computed field returning a scalar mixed with plain values', async () => {
+    type Slot = { readonly id: string; readonly startAt: number };
+    @Resolver()
+    class MixedSlots {
+      @Query()
+      slot(): Pick<Slot, 'id'> {
+        return { id: 's' };
+      }
+
+      @ResolveField()
+      startAt(_slot: Pick<Slot, 'id'>): EpochMillis | number {
+        return 1;
+      }
+    }
+    await expect(generate(MixedSlots)).rejects.toThrow(
+      'Slot.startAt resolver: mixes scalar EpochMillis with other values',
+    );
+  });
+
+  it('reads a computed field returning a recursive array type', async () => {
+    type Loop = readonly Loop[];
+    type Doc = { readonly id: string; readonly body: Json };
+    @Resolver()
+    class Docs {
+      @Query()
+      doc(): Pick<Doc, 'id'> {
+        return { id: 'd' };
+      }
+
+      @ResolveField()
+      body(_doc: Pick<Doc, 'id'>): Loop {
+        return [];
+      }
+    }
+    const runtime = await generate(Docs);
+    expect(fieldsOf(runtime.schemaSdl, 'Doc')).toEqual({ id: 'String!', body: 'JSON!' });
+  });
+
+  it('rejects a union whose members share a name', async () => {
+    @Resolver()
+    class Choices {
+      @Query()
+      choice(): Choice {
+        return { a: 'x' };
+      }
+    }
+    await expect(generate(Choices)).rejects.toThrow('union Choice has two members named Left');
+  });
 });
+
+declare namespace First {
+  interface Left {
+    readonly a: string;
+  }
+}
+declare namespace Second {
+  interface Left {
+    readonly b: number;
+  }
+}
+type Choice = First.Left | Second.Left;
 
 describe('root outputs without scalars', () => {
   type Cat = { readonly meow: string };
@@ -337,6 +416,20 @@ describe('root outputs without scalars', () => {
       label: 'String!',
       at: 'EpochMillis!',
     });
+  });
+
+  it('reads an overloaded method from its implementation', async () => {
+    @Resolver()
+    class Overloaded {
+      value(flag: true): string;
+      value(flag?: false): string | null;
+      @Query()
+      value(flag?: boolean): string | null {
+        return flag ? 'set' : null;
+      }
+    }
+    const runtime = await generateGraphqlRuntimeForResolvers([Overloaded], { tsconfig, scalars });
+    expect(fieldsOf(runtime.schemaSdl, 'Query')).toEqual({ value: 'String' });
   });
 
   it('reads the resolver class at its recorded position when a file declares the name twice', async () => {

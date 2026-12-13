@@ -147,10 +147,11 @@ const getNamedTypeFromUnion = (
   members: readonly TSType[],
   checker: TSTypeChecker,
   ts: TS,
+  seen: ReadonlySet<TSType>,
 ): string | undefined => {
   for (const member of members) {
     if (isNullishTsType(member, ts)) continue;
-    const name = getNamedTypeFromTsType(member, checker, ts);
+    const name = getNamedTypeFromTsType(member, checker, ts, seen);
     if (name) return name;
   }
   return undefined;
@@ -168,17 +169,27 @@ const getNamedTypeFromTsType = (
   type: TSType,
   checker: TSTypeChecker,
   ts: TS,
+  seen: ReadonlySet<TSType> = new Set(),
 ): string | undefined => {
+  // A recursive array type (`type Loop = Loop[]`) would otherwise be unwrapped forever.
+  if (seen.has(type)) return undefined;
   const unwrapped = unwrapPromiseType(type, checker);
 
   if (unwrapped.isUnion()) {
-    const fromMembers = getNamedTypeFromUnion(unwrapped.types, checker, ts);
+    const fromMembers = getNamedTypeFromUnion(
+      unwrapped.types,
+      checker,
+      ts,
+      new Set([...seen, type]),
+    );
     if (fromMembers) return fromMembers;
   }
 
   if (checker.isArrayType(unwrapped)) {
     const itemType = getTypeArguments(unwrapped)[0];
-    return itemType ? getNamedTypeFromTsType(itemType, checker, ts) : undefined;
+    return itemType
+      ? getNamedTypeFromTsType(itemType, checker, ts, new Set([...seen, type]))
+      : undefined;
   }
 
   return getOwnTypeName(unwrapped);
@@ -202,10 +213,16 @@ const findMethod = (
   ts: TS,
 ): { readonly node: TSMethodDeclaration; readonly signature: TSSignature } | undefined => {
   const method = findMethodSymbol(classNode, methodName, checker);
-  if (!method) return undefined;
-  const node = method.valueDeclaration;
-  const [signature] = checker.getTypeOfSymbol(method).getCallSignatures();
-  return node && ts.isMethodDeclaration(node) && signature ? { node, signature } : undefined;
+  // GraphQL calls the implementation, so an overloaded method is read from the declaration with
+  // a body; otherwise the instance type's signature keeps a generic base class's type arguments.
+  const node = method?.declarations
+    ?.flatMap((declaration) => (ts.isMethodDeclaration(declaration) ? [declaration] : []))
+    .find((declaration) => declaration.body !== undefined);
+  if (!method || !node) return undefined;
+  const signatures = checker.getTypeOfSymbol(method).getCallSignatures();
+  const signature =
+    signatures.length > 1 ? checker.getSignatureFromDeclaration(node) : signatures[0];
+  return signature ? { node, signature } : undefined;
 };
 
 /** @throws {Error} from analyze-gql-args.lib.ts:extractGraphqlArgsRef */

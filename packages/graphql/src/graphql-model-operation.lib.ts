@@ -13,7 +13,7 @@ import type { Parent } from './graphql-model-parent.lib';
 import { hasOnlyOptionalParameters, readParent } from './graphql-model-parent.lib';
 import { readPerParent } from './graphql-model-per-parent.lib';
 import type { Read, Result } from './graphql-model-read.lib';
-import { absent, andThen, ok, rejected } from './graphql-model-read.lib';
+import { absent, andThen, map, ok, rejected } from './graphql-model-read.lib';
 import type { Reference } from './graphql-model-reference.lib';
 import { fitsShape, readReference, readShape } from './graphql-model-reference.lib';
 import { readSupply } from './graphql-model-supply.lib';
@@ -125,10 +125,9 @@ const declaredField = (
 const droppedScalars = (
   result: Result<GraphqlModelValue>,
   declared: GraphqlModelValue,
-): readonly string[] => {
-  if (result.kind === 'rejected') return [];
+): Result<readonly string[]> => {
   const kept = new Set(scalarNames(declared));
-  return scalarNames(result.value).filter((scalar) => !kept.has(scalar));
+  return map(result, (value) => scalarNames(value).filter((scalar) => !kept.has(scalar)));
 };
 
 /** A computed field returns a value assignable to the property it resolves. */
@@ -148,8 +147,9 @@ const computedValue = (
       `returns ${typeText(result, reader)}, which is not assignable to ${name}: ${typeText(declared, reader)}`,
     );
   const lost = droppedScalars(readModelValue(result, reader), value.value);
-  if (lost.length > 0) {
-    return rejected(`returns scalar ${lost.join(', ')}, but ${name} does not declare it`);
+  if (lost.kind === 'rejected') return rejected(`${name} resolver: ${lost.reason}`);
+  if (lost.value.length > 0) {
+    return rejected(`returns scalar ${lost.value.join(', ')}, but ${name} does not declare it`);
   }
   return andThen(readModelProperty(field.model, field.symbol.name, reader), (property) =>
     ok(

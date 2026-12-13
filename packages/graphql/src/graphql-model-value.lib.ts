@@ -27,7 +27,11 @@ const isBooleanUnion = (type: Type, reader: ModelTypeReader): boolean =>
   type.isUnion() &&
   type.types.every((member) => Boolean(member.flags & reader.ts.TypeFlags.BooleanLike));
 
-const nonNullValue = (type: Type, reader: ModelTypeReader): Result<GraphqlModelValue> => {
+const nonNullValue = (
+  type: Type,
+  reader: ModelTypeReader,
+  seen: ReadonlySet<Type>,
+): Result<GraphqlModelValue> => {
   const brand = readScalarBrand(type, reader);
   if (brand.kind === 'rejected') return brand;
   if (brand.kind === 'ok') {
@@ -38,7 +42,12 @@ const nonNullValue = (type: Type, reader: ModelTypeReader): Result<GraphqlModelV
     );
   }
   const element = arrayElement(type, reader);
-  if (element) return map(readModelValue(element, reader), (item) => ({ kind: 'array', item }));
+  if (element) {
+    return map(readModelValue(element, reader, new Set([...seen, type])), (item) => ({
+      kind: 'array',
+      item,
+    }));
+  }
   if (isBooleanUnion(type, reader)) return ok({ kind: 'scalar', name: 'boolean' });
   return ok(type.isUnion() ? { kind: 'opaque' } : scalarValue(type, reader));
 };
@@ -48,9 +57,15 @@ const nonNullValue = (type: Type, reader: ModelTypeReader): Result<GraphqlModelV
  * `boolean`, their arrays and nullable forms. Anything else is opaque, which only private (`$`)
  * properties may hold. A scalar brand that cannot be read is rejected, never read as its base type.
  */
-export const readModelValue = (type: Type, reader: ModelTypeReader): Result<GraphqlModelValue> => {
+export const readModelValue = (
+  type: Type,
+  reader: ModelTypeReader,
+  seen: ReadonlySet<Type> = new Set(),
+): Result<GraphqlModelValue> => {
+  // A recursive array type (`type Loop = Loop[]`) has no GraphQL list depth to read.
+  if (seen.has(type)) return ok({ kind: 'opaque' });
   const split = withoutNullish(type, reader);
-  return map(nonNullValue(split.type, reader), (value) => {
+  return map(nonNullValue(split.type, reader, seen), (value) => {
     const nullable: GraphqlModelValue = split.nullable ? { kind: 'nullable', inner: value } : value;
     return split.undefinable ? { kind: 'optional', inner: nullable } : nullable;
   });

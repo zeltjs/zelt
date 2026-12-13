@@ -124,7 +124,8 @@ export const indexGqlScalars = (
       throw new Error(`invalid GraphQL scalar name ${scalar.name}`);
     }
     if (scalars.has(scalar.name)) throw new Error(`Duplicate GraphQL scalar: ${scalar.name}`);
-    scalars.set(scalar.name, scalar);
+    // Keep the registered value: a codec's methods may use `this`.
+    scalars.set(scalar.name, value);
   }
   return scalars;
 };
