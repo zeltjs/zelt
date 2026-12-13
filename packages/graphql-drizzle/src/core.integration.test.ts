@@ -39,12 +39,15 @@ beforeAll(async () => {
     resolversFile,
     `
 import { inject } from '@zeltjs/core';
-import { Query, ResolveField, Resolver } from '@zeltjs/graphql';
+import { gqlScalar, type GqlOutput, Query, ResolveField, Resolver } from '@zeltjs/graphql';
 import { asc } from 'drizzle-orm';
 import * as v from 'valibot';
 import { DrizzleService } from '${relative(directory, resolve(__dirname, 'test/fixtures/database.service'))}';
 import { users } from '${relative(directory, resolve(__dirname, 'test/fixtures/schema'))}';
 import { GeneratedUserResolver, GeneratedPostResolver, type User, type Post } from './generated';
+
+export const EpochMillisScalar = gqlScalar<number>('EpochMillis', { serialize: (value) => value });
+type EpochMillis = GqlOutput<typeof EpochMillisScalar>;
 
 declare module './generated' {
   interface User {
@@ -53,6 +56,7 @@ declare module './generated' {
   }
   interface Post {
     readonly createdAt: string;
+    readonly createdAtMillis: EpochMillis;
   }
 }
 
@@ -72,6 +76,8 @@ export class UserResolver extends GeneratedUserResolver {
 export class PostResolver extends GeneratedPostResolver {
   @ResolveField()
   createdAt(post: Pick<Post, '$createdAt'>): string { return post.$createdAt.toISOString(); }
+  @ResolveField()
+  createdAtMillis(post: Pick<Post, '$createdAt'>): EpochMillis { return post.$createdAt.getTime(); }
 }
 export function createDuplicateResolver() {
 @Resolver()
@@ -133,6 +139,7 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
     expect(runtime.schemaSdl).toContain('hasPassword: Boolean!');
     expect(runtime.schemaSdl).toContain('authorId: String!');
     expect(runtime.schemaSdl).toContain('reviewer: User');
+    expect(runtime.schemaSdl).toContain('createdAtMillis: EpochMillis!');
     expect(runtime.schemaSdl).not.toMatch(/passwordHash|Sessions|\$createdAt/);
     const running = await createApp([]).createRuntime();
     try {
@@ -144,7 +151,7 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
       queries.length = 0;
       const response = await executor({
         query:
-          '{ users { id displayName hasPassword posts { id title createdAt author { id firstName } reviewer { id } } } }',
+          '{ users { id displayName hasPassword posts { id title createdAt createdAtMillis author { id firstName } reviewer { id } } } }',
       });
       expect(response.errors).toBeUndefined();
       expect(response.data).toEqual({
@@ -158,6 +165,7 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
                 id: 'p003',
                 title: 'First',
                 createdAt: '2023-11-14T22:13:20.000Z',
+                createdAtMillis: 1700000000000,
                 author: { id: 'u1', firstName: '太郎' },
                 reviewer: null,
               },
@@ -165,6 +173,7 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
                 id: 'p020',
                 title: 'Second',
                 createdAt: '2023-11-14T22:13:20.000Z',
+                createdAtMillis: 1700000000000,
                 author: { id: 'u1', firstName: '太郎' },
                 reviewer: { id: 'u2' },
               },
@@ -179,6 +188,7 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
                 id: 'p008',
                 title: 'Other',
                 createdAt: '2023-11-14T22:13:20.000Z',
+                createdAtMillis: 1700000000000,
                 author: { id: 'u2', firstName: '花子' },
                 reviewer: null,
               },

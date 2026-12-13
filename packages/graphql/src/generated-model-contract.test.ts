@@ -4,8 +4,16 @@ import * as v from 'valibot';
 import { beforeAll, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import type { GeneratedGraphqlRuntime } from './graphql-runtime.lib';
 import { generateGraphqlRuntimeForResolvers } from './graphql-sdl-generator.lib';
-import type { ID } from './index';
-import { graphql, Query, Relation, ResolveField, ResolveMultiField, Resolver } from './index';
+import type { GqlOutput, ID } from './index';
+import {
+  gqlScalar,
+  graphql,
+  Query,
+  Relation,
+  ResolveField,
+  ResolveMultiField,
+  Resolver,
+} from './index';
 import { computeGraphqlPrebuiltHash } from './prebuilt-hash.lib';
 import type {
   GeneratedPost,
@@ -21,6 +29,11 @@ const postId = v.parse(v.pipe(v.string(), v.brand('PostId')), 'p1');
 const score = v.parse(v.pipe(v.number(), v.brand('Score')), 1);
 const label = 'Ada' as Label;
 
+export const TimestampScalar = gqlScalar<number>('Timestamp', {
+  serialize: (value) => String(value),
+});
+type Timestamp = GqlOutput<typeof TimestampScalar>;
+
 declare module './test/fixtures/generated-model.types' {
   interface GeneratedUser {
     readonly displayName: string;
@@ -30,6 +43,7 @@ declare module './test/fixtures/generated-model.types' {
   }
   interface GeneratedPost {
     readonly createdAt: string;
+    readonly createdAtMillis: Timestamp;
     readonly brandedScore: Score | null;
     readonly scoresById: readonly Score[];
   }
@@ -154,6 +168,11 @@ class PostResolver extends GeneratedPostResolver {
   }
 
   @ResolveField()
+  createdAtMillis(post: Pick<GeneratedPost, '$createdAt'>): Timestamp {
+    return post.$createdAt.getTime();
+  }
+
+  @ResolveField()
   brandedScore(post: Pick<GeneratedPost, 'score'>): Score | null {
     return post.score;
   }
@@ -267,6 +286,7 @@ it('renders merged model fields and primitive brands with the existing supplier 
   expect(runtime.schemaSdl).toContain('brandedNames: [String]');
   expect(runtime.schemaSdl).toContain('brandedScore: Float');
   expect(runtime.schemaSdl).toContain('createdAt: String!');
+  expect(runtime.schemaSdl).toContain('createdAtMillis: Timestamp!');
   expect(runtime.schemaSdl).toContain('initials: String!');
   expect(runtime.schemaSdl).not.toContain('$');
   expect(runtime.models?.['GeneratedPost']?.properties.map(({ name }) => name)).not.toContain(
@@ -291,7 +311,7 @@ describe.each(['sync', 'async'] as const)('generated resolver endpoint (%s)', (c
           body: JSON.stringify({
             query: `{
             users { id displayName initials hasPassword brandedNames posts {
-              id score scores brandedScore scoresById createdAt author { displayName initials }
+              id score scores brandedScore scoresById createdAt createdAtMillis author { displayName initials }
             } }
             posts { id createdAt scoresById }
           }`,
@@ -304,6 +324,7 @@ describe.each(['sync', 'async'] as const)('generated resolver endpoint (%s)', (c
           brandedScore: 1,
           scoresById: [1],
           createdAt: '2026-01-02T00:00:00.000Z',
+          createdAtMillis: '1767312000000',
           author: { displayName: 'Ada!', initials: 'A' },
         };
         const user = {

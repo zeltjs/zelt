@@ -29,6 +29,10 @@ const parseValue = (value: unknown, depth = 0): GraphqlModelValue | undefined =>
   return match(entry)
     .returnType<GraphqlModelValue | undefined>()
     .with({ kind: 'opaque' }, () => ({ kind: 'opaque' }))
+    .with(
+      { kind: 'customScalar', name: P.string.regex(/^(?!__)[_A-Za-z][_0-9A-Za-z]*$/) },
+      ({ name }) => ({ kind: 'customScalar', name }),
+    )
     .with({ kind: 'scalar', name: P.union('ID', 'string', 'number', 'boolean') }, ({ name }) => ({
       kind: 'scalar',
       name,
@@ -142,7 +146,7 @@ const parseField = (value: unknown): GraphqlModelField | undefined => {
 const isPublicValue = (value: GraphqlModelValue): boolean =>
   match(value)
     .with({ kind: 'opaque' }, () => false)
-    .with({ kind: 'scalar' }, () => true)
+    .with({ kind: P.union('scalar', 'customScalar') }, () => true)
     .with({ kind: 'array' }, ({ item }) => isPublicValue(item))
     .with({ kind: P.union('nullable', 'optional') }, ({ inner }) => isPublicValue(inner))
     .exhaustive();
