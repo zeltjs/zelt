@@ -4,6 +4,7 @@
     "composite": true,
     "outDir": "./.typebuild",
     "rootDir": "./src",
+    "paths": { "@zeltjs/graphql": ["./src/index.ts"] },
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,

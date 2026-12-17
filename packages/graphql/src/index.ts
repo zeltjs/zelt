@@ -6,16 +6,21 @@
  * README for application code.
  */
 export type { StandardSchemaV1 } from '@standard-schema/spec';
-export type { StandardSchemaIssue } from './args.lib';
+export type { StandardSchemaIssue } from './authoring/arguments/main';
 export {
   args,
   GraphqlArgsValidationError,
   readGraphqlArgs,
   runWithGraphqlArgs,
   validateGraphqlArgs,
-} from './args.lib';
-export type { AnyGqlScalar, GqlOutput, GqlScalar, GqlScalarCodec } from './gql-scalar.lib';
-export { gqlScalar, isGqlScalar } from './gql-scalar.lib';
+} from './authoring/arguments/main';
+export type {
+  GqlSchemaRef,
+  GraphqlOperationKind,
+  GraphqlOperationMetadata,
+  GraphqlResolverClass,
+  GraphqlResolverMetadata,
+} from './authoring/graphql.decorator';
 export {
   Mutation,
   Query,
@@ -23,31 +28,33 @@ export {
   ResolveField,
   ResolveMultiField,
   Resolver,
-} from './graphql.decorator';
-export type { GraphqlChildOptions, GraphqlOptions } from './graphql-child.lib';
-export { graphql } from './graphql-child.lib';
-export { graphqlError } from './graphql-execution-error.lib';
-export type { ID } from './graphql-id.types';
+} from './authoring/graphql.decorator';
+export type { ID } from './authoring/id.types';
+export { gqlScalar, isGqlScalar } from './authoring/scalar/main';
 export type {
-  GqlSchemaRef,
-  GraphqlOperationKind,
-  GraphqlOperationMetadata,
-  GraphqlResolverClass,
-  GraphqlResolverMetadata,
-} from './graphql-metadata.lib';
+  AnyGqlScalar,
+  GqlOutput,
+  GqlScalar,
+  GqlScalarCodec,
+} from './authoring/scalar/scalar.types';
 export type {
   CreateGraphqlExecutorOptions,
   ExecuteGraphqlRequestOptions,
-  GeneratedGraphqlBinding,
-  GeneratedGraphqlRuntime,
   GraphqlExecutor,
-  GraphqlPrebuiltEntry,
   GraphqlRequestPayload,
-  GraphqlRuntimeManifest,
-} from './graphql-runtime.lib';
+} from './runtime/execution/main';
 export {
   createGraphqlExecutor,
   executeGraphqlRequest,
   graphqlRequestPayloadSchema,
-} from './graphql-runtime.lib';
-export { computeGraphqlPrebuiltHash } from './prebuilt-hash.lib';
+} from './runtime/execution/main';
+export { graphqlError } from './runtime/execution.errors';
+export type { GraphqlChildOptions, GraphqlOptions } from './runtime/http/graphql.feature';
+export { graphql } from './runtime/http/graphql.feature';
+export { computeGraphqlPrebuiltHash } from './runtime/prebuilt/fingerprint/main';
+export type {
+  GeneratedGraphqlBinding,
+  GeneratedGraphqlRuntime,
+  GraphqlPrebuiltEntry,
+  GraphqlRuntimeManifest,
+} from './runtime/prebuilt/manifest.types';

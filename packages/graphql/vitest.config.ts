@@ -15,6 +15,7 @@ export default mergeConfig(
     },
     resolve: {
       alias: [
+        { find: /^@zeltjs\/graphql$/, replacement: resolve(__dirname, 'src/index.ts') },
         { find: '@zeltjs/cli', replacement: resolve(__dirname, '../cli/src/index.ts') },
         {
           find: '@zeltjs/decorator-metadata/inspect',

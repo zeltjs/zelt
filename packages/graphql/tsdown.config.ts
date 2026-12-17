@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown';
 
 export default defineConfig({
-  entry: ['src/index.ts', 'src/codegen.ts'],
+  entry: { index: 'src/index.ts', codegen: 'src/codegen/codegen.ts' },
   format: ['esm', 'cjs'],
   dts: true,
   clean: true,
