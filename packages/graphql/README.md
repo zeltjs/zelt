@@ -155,42 +155,53 @@ To keep `ID!`, import `ID` from `@zeltjs/graphql` and declare `id: ID`.
 Regenerate prebuilt output and check client operations and schema compatibility
 when migrating an existing endpoint.
 
-Declare public fields and private resolution properties in a named model.
-`@ResolveField()` and `@Relation()` resolve declared fields; `@ResolveMultiField()`
-may supply several properties together. It is optional when fields need only the ID. Queries
-and `@Relation()` methods return `Pick<Model, 'id'>`; the runtime
-hydrates data for those IDs through an operation-local DataLoader. All three
-method kinds use the same contract: a single parent returns its result,
-and an array of parents returns a Map from parent ID to each result. Both
-forms may return a value or a Promise for the whole result. Batch parent
-Picks must include `id`. `@ResolveField()` may be async and may perform I/O,
-just like a relation or provider. Single-parent I/O can cause N+1; choosing
-that form is permitted and does not produce a build warning.
+Declare public fields and private `$` properties on the model. Each property
+other than `id` has exactly one supplier. Use `@ResolveMultiField()` for one or
+more properties. The input Pick declares dependencies and the result Pick
+declares outputs. Methods can have any name and may depend on other methods.
 
-Properties beginning with `$` remain available to providers and dependent
-methods but are excluded from the GraphQL schema. A provider returns the
-model or a `Pick<Model, keys>` of its supplied properties (including `id`), directly for one ID
-or in a Map keyed by the requested IDs for a batch. Missing targets are
-explicit null values; malformed Maps are errors. Map values are results,
-not individual Promises. The provider return type assigns its public fields to
-that provider: returning `Model` assigns all public fields, while returning
-`Pick<Model, keys>` assigns only those keys. A field must have exactly one
-supplier, so exclude fields resolved by `@ResolveField()` or `@Relation()` from
-the provider Pick; supplying the same field twice is a build error.
-Write `Pick<Model, keys>` directly; a `Pick` reached through another type alias
-or a custom generic is reported as a build error.
-Single providers still cache by model and ID
-within an operation, but distinct IDs invoke them individually.
+```ts
+const millis = gqlScalar('EpochMillis', { serialize: (value: number) => value });
+type Slot = { id: ID; $date: Date; startAt: GqlOutput<typeof millis> };
 
-Regenerate prebuilt output after upgrading: provider and computed-field
-metadata now record their invocation mode, and computed metadata records
-the per-parent result type. Incomplete older model metadata is rejected.
+@Resolver()
+class Slots {
+  @Query()
+  slot(): Pick<Slot, 'id'> { return { id: '1' }; }
+
+  @ResolveMultiField()
+  load(row: Pick<Slot, 'id'>): Pick<Slot, '$date'> {
+    return { $date: new Date(Number(row.id)) };
+  }
+
+  @ResolveMultiField()
+  time(row: Pick<Slot, '$date'>): Pick<Slot, 'startAt'> {
+    return { startAt: row.$date.getTime() };
+  }
+}
+
+graphql({ path: '/graphql', resolvers: [Slots], scalars: [millis] });
+```
+
+Batch methods receive an array of Picks including `id` and return a Map keyed
+by parent ID. Each value is a Pick, or a reference to the target model for
+`@Relation()`. Every requested key must be present. Both modes allow an async
+method. Dependencies resolve on demand and results are shared per method and
+ID within one operation. Missing suppliers, duplicates and dependency cycles
+fail generation.
+
+For migration, replace model `@ResolveField()` methods with
+`@ResolveMultiField()` and return an object even for one field. Replace full
+model results with an explicit Pick. Direct value and schema-first resolvers
+still support `@ResolveField()`. Code-first queries cannot be overloaded.
+Replace `gqlScalar<T>(name, codec)` with `gqlScalar(name, codec)` and annotate
+the serializer parameter with `T`. Register each codec in `graphql({ scalars })`
+and regenerate prebuilt files. This replaces `scalarResolver` and `scalarRefs`. The same scalar markers apply to direct outputs.
+The generated module stores data only. Codecs come from the live endpoint.
 
 The [GraphQL guide](https://zeltjs.com/docs/graphql) defines the model contract,
 nullability, batching behavior, and source examples. Legacy resolvers without
-a provider retain their direct-value behavior. Model providers are code-first
-only; dynamic column projection and computed-field dependencies are outside
-this initial scope.
+a provider retain their direct-value behavior. Model providers are code-first only.
 
 ## HTTP transport and dependencies
 
@@ -535,8 +546,10 @@ to embed type fingerprints.
 - Output type support is intentionally narrow.
 - Complex GraphQL interfaces are limited.
 - Code-first supports custom scalar codecs and named unions experimentally.
-- Field names default to method names. Explicit names are supported through
-  decorators where available.
+- Model field providers use their output Pick for field names. Queries,
+  mutations, relations and direct fields default to the method name.
+- Named union members are sorted by name. Distinct members that resolve to
+  the same GraphQL name are rejected.
 - Field args use Standard Schema runtime validation and require a schema adapter
   for SDL generation.
 

@@ -7,6 +7,7 @@ export type GraphqlModelBinding = {
 };
 
 export type GraphqlModelValue =
+  | { kind: 'customScalar'; readonly name: string }
   | { kind: 'scalar'; readonly name: GraphqlModelScalar }
   | { kind: 'array'; readonly item: GraphqlModelValue }
   | { kind: 'nullable'; readonly inner: GraphqlModelValue }
@@ -19,11 +20,18 @@ export type GraphqlModelProperty = {
   readonly value: GraphqlModelValue;
 };
 
-/**
- * `properties` are the values a reference is hydrated with. An identity model has no provider,
- * so only its `id` is known and every other field is resolved from that id.
- */
+export type GraphqlProvider = {
+  readonly provider: GraphqlModelBinding;
+  readonly dependencies: readonly string[];
+  readonly outputs: readonly string[];
+  readonly mode: 'single' | 'batch';
+};
 export type GraphqlModelDefinition =
+  | {
+      kind: 'grouped';
+      readonly providers: readonly GraphqlProvider[];
+      readonly properties: readonly GraphqlModelProperty[];
+    }
   | {
       kind: 'identity';
       readonly properties: readonly GraphqlModelProperty[];
@@ -76,6 +84,7 @@ export const renderGraphqlModelValue = (value: GraphqlModelValue): string =>
       { kind: 'scalar' },
       ({ name }) => `${{ ID: 'ID', string: 'String', number: 'Float', boolean: 'Boolean' }[name]}!`,
     )
+    .with({ kind: 'customScalar' }, ({ name }) => `${name}!`)
     .with({ kind: 'array' }, ({ item }) => `[${renderGraphqlModelValue(item)}]!`)
     .with({ kind: 'nullable' }, ({ inner }) => nullableType(renderGraphqlModelValue(inner), true))
     .with({ kind: 'optional' }, ({ inner }) => nullableType(renderGraphqlModelValue(inner), true))
@@ -97,4 +106,11 @@ export const renderGraphqlModelResult = (
   const inner =
     shape.kind === 'one' ? `${target}!` : `[${nullableType(`${target}!`, shape.itemNullable)}]!`;
   return nullableType(inner, shape.nullable);
+};
+
+export const customScalarName = (value: GraphqlModelValue): string | undefined => {
+  if (value.kind === 'customScalar') return value.name;
+  if (value.kind === 'nullable' || value.kind === 'optional') return customScalarName(value.inner);
+  if (value.kind === 'array') return customScalarName(value.item);
+  return undefined;
 };

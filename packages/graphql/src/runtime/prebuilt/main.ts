@@ -74,23 +74,6 @@ const parseRuntimeEnumFields = (
   return output;
 };
 
-const parseRuntimeScalarRefs = (
-  value: unknown,
-): NonNullable<GeneratedGraphqlRuntime['scalarRefs']> | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const output: NonNullable<GeneratedGraphqlRuntime['scalarRefs']> = {};
-  for (const [typeName, refValue] of Object.entries(record)) {
-    const ref = toObject(refValue);
-    if (!ref) return undefined;
-    const modulePath = readProperty(ref, 'modulePath');
-    const exportName = readProperty(ref, 'exportName');
-    if (typeof modulePath !== 'string' || typeof exportName !== 'string') return undefined;
-    output[typeName] = { modulePath, exportName };
-  }
-  return output;
-};
-
 const parseRuntimeScalars = (
   value: unknown,
 ): NonNullable<GeneratedGraphqlRuntime['scalars']> | undefined => {
@@ -149,16 +132,6 @@ const addOptionalRuntimeEnumFields = (
   return enumFields ? { ...runtime, enumFields } : undefined;
 };
 
-const addOptionalRuntimeScalarRefs = (
-  runtime: GeneratedGraphqlRuntime,
-  record: object,
-): GeneratedGraphqlRuntime | undefined => {
-  const scalarRefsValue = readProperty(record, 'scalarRefs');
-  if (scalarRefsValue === undefined) return runtime;
-  const scalarRefs = parseRuntimeScalarRefs(scalarRefsValue);
-  return scalarRefs ? { ...runtime, scalarRefs } : undefined;
-};
-
 const addOptionalRuntimeScalars = (
   runtime: GeneratedGraphqlRuntime,
   record: object,
@@ -197,9 +170,7 @@ const parseGeneratedGraphqlRuntime = (value: unknown): GeneratedGraphqlRuntime |
   if (!base) return undefined;
   const withEnumFields = addOptionalRuntimeEnumFields(base, record);
   if (!withEnumFields) return undefined;
-  const withScalarRefs = addOptionalRuntimeScalarRefs(withEnumFields, record);
-  if (!withScalarRefs) return undefined;
-  const withScalars = addOptionalRuntimeScalars(withScalarRefs, record);
+  const withScalars = addOptionalRuntimeScalars(withEnumFields, record);
   if (!withScalars) return undefined;
   const withUnions = addOptionalRuntimeUnions(withScalars, record);
   if (!withUnions) return undefined;

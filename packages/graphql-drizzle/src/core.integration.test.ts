@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import { createApp } from '@zeltjs/core';
-import type { GraphqlResolverClass } from '@zeltjs/graphql';
+import type { AnyGqlScalar, GraphqlResolverClass } from '@zeltjs/graphql';
 import { createGraphqlExecutor } from '@zeltjs/graphql';
 import { generateGraphqlRuntimeForResolvers } from '@zeltjs/graphql/codegen';
 import ts from 'typescript';
@@ -13,6 +13,7 @@ import * as schema from './test/fixtures/schema';
 
 let directory: string;
 let tsconfig: string;
+let scalars: readonly AnyGqlScalar[];
 let resolvers: readonly [GraphqlResolverClass, GraphqlResolverClass];
 let createDuplicateResolver: () => GraphqlResolverClass;
 
@@ -39,12 +40,14 @@ beforeAll(async () => {
     resolversFile,
     `
 import { inject } from '@zeltjs/core';
-import { Query, ResolveField, Resolver } from '@zeltjs/graphql';
+import { gqlScalar, type GqlOutput, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import { asc } from 'drizzle-orm';
 import * as v from 'valibot';
 import { DrizzleService } from '${relative(directory, resolve(__dirname, 'test/fixtures/database.service'))}';
 import { users } from '${relative(directory, resolve(__dirname, 'test/fixtures/schema'))}';
 import { GeneratedUserResolver, GeneratedPostResolver, type User, type Post } from './generated';
+
+export const instant = gqlScalar('Instant', { serialize: (date: Date) => date.toISOString() });
 
 declare module './generated' {
   interface User {
@@ -52,7 +55,7 @@ declare module './generated' {
     readonly hasPassword: boolean;
   }
   interface Post {
-    readonly createdAt: string;
+    readonly createdAt: GqlOutput<typeof instant>;
   }
 }
 
@@ -63,21 +66,21 @@ export class UserResolver extends GeneratedUserResolver {
   async users(): Promise<readonly Pick<User, 'id'>[]> { return this.#db.client.select({ id: users.id }).from(users).orderBy(asc(users.id)); }
   @Query()
   missing(): Pick<User, 'id'> { return { id: v.parse(v.pipe(v.string(), v.brand('UserId')), 'missing') }; }
-  @ResolveField()
-  displayName(user: Pick<User, 'firstName' | 'lastName'>): string { return user.firstName + ' ' + user.lastName; }
-  @ResolveField()
-  hasPassword(user: Pick<User, '$passwordHash'>): boolean { return user.$passwordHash.length > 0; }
+  @ResolveMultiField()
+  displayName(user: Pick<User, 'firstName' | 'lastName'>): Pick<User, 'displayName'> { return { displayName: user.firstName + ' ' + user.lastName }; }
+  @ResolveMultiField()
+  hasPassword(user: Pick<User, '$passwordHash'>): Pick<User, 'hasPassword'> { return { hasPassword: user.$passwordHash.length > 0 }; }
 }
 @Resolver()
 export class PostResolver extends GeneratedPostResolver {
-  @ResolveField()
-  createdAt(post: Pick<Post, '$createdAt'>): string { return post.$createdAt.toISOString(); }
+  @ResolveMultiField()
+  createdAt(post: Pick<Post, '$createdAt'>): Pick<Post, 'createdAt'> { return { createdAt: post.$createdAt }; }
 }
 export function createDuplicateResolver() {
 @Resolver()
 class DuplicateResolver extends UserResolver {
-  @ResolveField()
-  firstName(user: Pick<User, 'lastName'>): string { return user.lastName; }
+  @ResolveMultiField()
+  firstName(user: Pick<User, 'lastName'>): Pick<User, 'firstName'> { return { firstName: user.lastName }; }
 }
 return DuplicateResolver;
 }
@@ -114,10 +117,12 @@ return DuplicateResolver;
     }),
   );
   const module = (await import(/* @vite-ignore */ resolversFile)) as {
+    instant: AnyGqlScalar;
     UserResolver: GraphqlResolverClass;
     PostResolver: GraphqlResolverClass;
     createDuplicateResolver: () => GraphqlResolverClass;
   };
+  scalars = [module.instant];
   resolvers = [module.UserResolver, module.PostResolver];
   createDuplicateResolver = module.createDuplicateResolver;
 });
@@ -127,7 +132,8 @@ afterAll(async () => {
 
 describe('core integration (requires the parallel GraphQL core change)', () => {
   it('builds SDL and executes nested batches with inherited fields, brands, string IDs, and custom hidden conversions', async () => {
-    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig, scalars });
+    expect(runtime.schemaSdl).toContain('createdAt: Instant!');
     expect(runtime.schemaSdl).toContain('id: ID!');
     expect(runtime.schemaSdl).toContain('displayName: String!');
     expect(runtime.schemaSdl).toContain('hasPassword: Boolean!');
@@ -197,7 +203,7 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
   });
 
   it('turns a nonexistent Query ID into a GraphQL error', async () => {
-    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig, scalars });
     const running = await createApp([]).createRuntime();
     try {
       const execute = createGraphqlExecutor({
@@ -223,9 +229,12 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
     expect(diagnostics).toEqual([]);
   });
 
-  it('rejects ResolveField supplying a public generated column a second time', async () => {
+  it('rejects ResolveMultiField supplying a public generated column a second time', async () => {
     await expect(
-      generateGraphqlRuntimeForResolvers([createDuplicateResolver(), resolvers[1]], { tsconfig }),
+      generateGraphqlRuntimeForResolvers([createDuplicateResolver(), resolvers[1]], {
+        tsconfig,
+        scalars,
+      }),
     ).rejects.toThrow(
       /firstName.*(duplicate|multiple|suppl)|(?:duplicate|multiple|suppl).*firstName/i,
     );

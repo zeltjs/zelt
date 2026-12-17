@@ -8,6 +8,7 @@ import type {
   GraphqlModelResultShape,
   GraphqlModels,
   GraphqlModelValue,
+  GraphqlProvider,
 } from '../model.types';
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
@@ -28,6 +29,7 @@ const parseValue = (value: unknown, depth = 0): GraphqlModelValue | undefined =>
   if (!entry || depth > 64) return undefined;
   return match(entry)
     .returnType<GraphqlModelValue | undefined>()
+    .with({ kind: 'customScalar', name: P.string }, ({ name }) => ({ kind: 'customScalar', name }))
     .with({ kind: 'opaque' }, () => ({ kind: 'opaque' }))
     .with({ kind: 'scalar', name: P.union('ID', 'string', 'number', 'boolean') }, ({ name }) => ({
       kind: 'scalar',
@@ -87,6 +89,42 @@ const parseProvided = (
   return { kind: 'provided', provider, properties, mode };
 };
 
+const parseGroup = (item: unknown): GraphqlProvider | undefined => {
+  const group = record(item);
+  if (!group) return undefined;
+  const provider = parseBinding(group['provider']);
+  const mode = group['mode'];
+  const dependencies = parseDependencies(group['dependencies']);
+  const outputs = parseDependencies(group['outputs']);
+  if (!provider || !dependencies || !outputs) return undefined;
+  if (mode !== 'single' && mode !== 'batch') return undefined;
+  return { provider, mode, dependencies, outputs };
+};
+const parseGroups = (
+  raw: unknown,
+  properties: readonly GraphqlModelProperty[],
+): GraphqlModelDefinition | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const providers: GraphqlProvider[] = [];
+  const available = new Set(properties.map((p) => p.name));
+  const supplied = new Set(['id']);
+  for (const item of raw) {
+    const group = parseGroup(item);
+    if (!group || !validGroup(group, available, supplied)) return undefined;
+    providers.push(group);
+    for (const key of group.outputs) supplied.add(key);
+  }
+  return supplied.size === available.size ? { kind: 'grouped', providers, properties } : undefined;
+};
+const validGroup = (
+  group: GraphqlProvider,
+  available: ReadonlySet<string>,
+  supplied: ReadonlySet<string>,
+): boolean =>
+  (group.mode !== 'batch' || group.dependencies.includes('id')) &&
+  group.dependencies.every((k) => available.has(k)) &&
+  group.outputs.every((k) => available.has(k) && !supplied.has(k));
+
 const parseModel = (value: unknown): GraphqlModelDefinition | undefined => {
   const entry = record(value);
   const properties = entry && parseProperties(entry['properties']);
@@ -96,6 +134,7 @@ const parseModel = (value: unknown): GraphqlModelDefinition | undefined => {
     .with('identity', () =>
       properties.length === 1 ? { kind: 'identity', properties } : undefined,
     )
+    .with('grouped', () => parseGroups(entry['providers'], properties))
     .with('provided', () => parseProvided(entry, properties))
     .otherwise(() => undefined);
 };
@@ -142,6 +181,7 @@ const parseField = (value: unknown): GraphqlModelField | undefined => {
 const isPublicValue = (value: GraphqlModelValue): boolean =>
   match(value)
     .with({ kind: 'opaque' }, () => false)
+    .with({ kind: 'customScalar' }, () => true)
     .with({ kind: 'scalar' }, () => true)
     .with({ kind: 'array' }, ({ item }) => isPublicValue(item))
     .with({ kind: P.union('nullable', 'optional') }, ({ inner }) => isPublicValue(inner))

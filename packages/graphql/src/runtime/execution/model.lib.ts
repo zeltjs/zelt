@@ -34,7 +34,7 @@ type Handle = { readonly id: string };
 type Slot = { readonly present: boolean; readonly value: unknown };
 type Operation = {
   readonly options: Options;
-  readonly providers: Map<string, DataLoader<string, Source>>;
+  readonly providers: Map<string, Promise<Source>>;
   readonly fields: Map<string, BatchFieldLoader>;
   readonly properties: Map<string, Promise<Slot>>;
 };
@@ -77,6 +77,7 @@ const matchesScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
 
 const matchesValue = (value: unknown, descriptor: GraphqlModelValue): boolean =>
   match(descriptor)
+    .with({ kind: 'customScalar' }, () => value != null)
     .with({ kind: 'opaque' }, () => true)
     .with({ kind: 'scalar' }, ({ name }) => matchesScalar(value, name))
     .with({ kind: 'nullable' }, ({ inner }) => value === null || matchesValue(value, inner))
@@ -180,57 +181,8 @@ const validateSource = (
   return source;
 };
 
-/** One invalid row fails only its own id; DataLoader rejects the keys whose value is an Error. */
-const validateRow = (
-  model: string,
-  definition: Extract<GraphqlModelDefinition, { kind: 'provided' }>,
-  id: string,
-  value: unknown,
-): Source | Error => {
-  try {
-    return validateSource(model, definition, id, value);
-  } catch (error) {
-    if (error instanceof Error) return error;
-    throw error;
-  }
-};
-
 const schedule = (callback: () => void): void => {
   setTimeout(callback, 0);
-};
-
-/**
- * @throws {Error} from model.lib.ts:provider
- */
-const provider = (
-  operation: Operation,
-  model: string,
-  definition: Extract<GraphqlModelDefinition, { kind: 'provided' }>,
-): DataLoader<string, Source> => {
-  const existing = operation.providers.get(model);
-  if (existing) return existing;
-  const loader = new DataLoader<string, Source>(
-    async (ids) => {
-      if (definition.mode === 'single') {
-        return Promise.all(
-          ids.map(async (id) => {
-            const result = await operation.options.invoke(definition.provider, [{ id }], {});
-            return validateSource(model, definition, id, await result.value);
-          }),
-        );
-      }
-      const result = await operation.options.invoke(
-        definition.provider,
-        [ids.map((id) => ({ id }))],
-        {},
-      );
-      const values = completeMap(await result.value, ids);
-      return ids.map((id) => validateRow(model, definition, id, values.get(id)));
-    },
-    { batch: definition.mode === 'batch', batchScheduleFn: schedule },
-  );
-  operation.providers.set(model, loader);
-  return loader;
 };
 
 /**
@@ -336,6 +288,31 @@ const invokeField = async (
 const supplies = (definition: GraphqlModelDefinition, name: string): boolean =>
   definition.properties.some((property) => property.name === name);
 
+/** @throws {Error} */
+const loadSource = async (
+  operation: Operation,
+  model: string,
+  definition: Extract<GraphqlModelDefinition, { kind: 'provided' }>,
+  id: string,
+  inputs: readonly string[],
+): Promise<Source> => {
+  const input = await dependencies(operation, model, id, inputs);
+  const binding = definition.provider;
+  if (definition.mode === 'single') {
+    const result = await operation.options.invoke(binding, [input], {});
+    return validateSource(model, definition, id, await result.value);
+  }
+  const entry = batchField(
+    operation,
+    JSON.stringify([model, binding.resolver, binding.method]),
+    binding,
+    {},
+  );
+  entry.parents.set(id, input);
+  const result = await entry.loader.load(id);
+  return validateSource(model, definition, id, result.value);
+};
+
 /** @throws {Error} from model.lib.ts:readSupplied */
 const readSupplied = async (
   operation: Operation,
@@ -343,8 +320,16 @@ const readSupplied = async (
   definition: Extract<GraphqlModelDefinition, { kind: 'provided' }>,
   id: string,
   name: string,
+  inputs?: readonly string[],
 ): Promise<Slot> => {
-  const source = await provider(operation, model, definition).load(id);
+  const { resolver, method } = definition.provider;
+  const key = JSON.stringify([model, resolver, method, id]);
+  let pending = operation.providers.get(key);
+  if (!pending) {
+    pending = loadSource(operation, model, definition, id, inputs ?? ['id']);
+    operation.providers.set(key, pending);
+  }
+  const source = await pending;
   return Object.getOwnPropertyDescriptor(source, name) === undefined
     ? { present: false, value: undefined }
     : { present: true, value: source[name] };
@@ -358,6 +343,26 @@ const computed = (operation: Operation, model: string, name: string) => {
   return descriptor;
 };
 
+/** @throws {Error} */
+const readGroup = (
+  operation: Operation,
+  model: string,
+  definition: Extract<GraphqlModelDefinition, { kind: 'grouped' }>,
+  id: string,
+  name: string,
+): Promise<Slot> => {
+  const group = definition.providers.find((item) => item.outputs.includes(name));
+  if (!group) throw new Error(`GraphQL model property has no resolver: ${model}.${name}`);
+  const properties = definition.properties.filter((p) => group.outputs.includes(p.name));
+  return readSupplied(
+    operation,
+    model,
+    { kind: 'provided', provider: group.provider, mode: group.mode, properties },
+    id,
+    name,
+    group.dependencies,
+  );
+};
 /** @throws {Error} from model.lib.ts:resolveProperty */
 const resolveProperty = async (
   operation: Operation,
@@ -367,6 +372,7 @@ const resolveProperty = async (
 ): Promise<Slot> => {
   if (name === 'id') return { present: true, value: id };
   const definition = operation.options.models[model];
+  if (definition?.kind === 'grouped') return readGroup(operation, model, definition, id, name);
   if (definition?.kind === 'provided' && supplies(definition, name))
     return readSupplied(operation, model, definition, id, name);
   const result = await invokeField(

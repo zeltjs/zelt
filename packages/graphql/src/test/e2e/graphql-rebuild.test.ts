@@ -22,7 +22,7 @@ export class FreshResolver {
   @Query()
   fresh(): Pick<FreshModel, 'id'> { return { id: '1' }; }
   @ResolveMultiField()
-  load(refs: readonly Pick<FreshModel, 'id'>[]): ReadonlyMap<FreshModel['id'], FreshModel> {
+  load(refs: readonly Pick<FreshModel, 'id'>[]): ReadonlyMap<FreshModel['id'], Pick<FreshModel,'id'|'label'>> {
     return new Map(refs.map(({id}) => [id, {id, label: 'value'}]));
   }
 }
@@ -77,16 +77,16 @@ declare module './model' {
 `;
     await writeFile(augmentationFile, augmentation);
     const source = `
-import { Resolver, Query, ResolveField } from ${JSON.stringify(resolve(__dirname, '../../index'))};
+import { Resolver, Query, ResolveMultiField } from ${JSON.stringify(resolve(__dirname, '../../index'))};
 import type { AugmentedModel } from './model';
 @Resolver()
 export class AugmentedResolver {
   @Query()
   model(): Pick<AugmentedModel, 'id'> { return { id: '1' }; }
-  @ResolveField()
-  displayName(_model: Pick<AugmentedModel, 'id'>): AugmentedModel['displayName'] { return 'Name'; }
-  @ResolveField()
-  initials(_model: Pick<AugmentedModel, 'displayName'>): string { return 'N'; }
+  @ResolveMultiField()
+  displayName(_model: Pick<AugmentedModel, 'id'>): Pick<AugmentedModel, 'displayName'> { return { displayName: 'Name' }; }
+  @ResolveMultiField()
+  initials(_model: Pick<AugmentedModel, 'displayName'>): Pick<AugmentedModel, 'initials'> { return { initials: 'N' }; }
 }
 `;
     await writeFile(sourceFile, source);
@@ -122,7 +122,7 @@ export class AugmentedResolver {
 
     await writeFile(augmentationFile, augmentation.replace('readonly displayName: string;', ''));
     await expect(generateGraphqlSdl(app, options)).rejects.toThrow(
-      'must be declared in AugmentedModel',
+      'AugmentedModel has no property displayName',
     );
 
     await writeFile(

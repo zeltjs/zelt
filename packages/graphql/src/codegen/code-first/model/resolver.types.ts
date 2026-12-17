@@ -14,6 +14,7 @@ export type ModelMethod = {
   readonly name: string;
   readonly kind: GraphqlOperationKind;
   readonly fieldName: string;
+  readonly signature: import('typescript').Signature | undefined;
   readonly declaration: import('typescript').MethodDeclaration;
   readonly hasArgs: boolean;
 };

@@ -4,7 +4,9 @@ import type {
   GraphqlOperationMetadata,
   GraphqlResolverClass,
 } from '../../authoring/graphql.decorator';
+import { indexGqlScalars } from '../../authoring/scalar/main';
 import {
+  customScalarName,
   renderGraphqlModelProperty,
   renderGraphqlModelResult,
   renderGraphqlModelValue,
@@ -17,6 +19,7 @@ import { inspectResolvers, readMethodTypes } from './inspection/main';
 import type { MethodTypeNames } from './inspection/method.types';
 import type { ModelAnalysis } from './model/codegen';
 import { analyzeGraphqlModels } from './model/codegen';
+
 import type { ModelResolverInput } from './model/resolver.types';
 import type { GenerateSdlOptions } from './options.types';
 import type { GraphqlOutputTypeInfo } from './output/codegen';
@@ -25,6 +28,7 @@ import {
   addGraphqlField,
   convertTypeInfoToGraphqlRef,
   createGraphqlTypeContext,
+  ensureScalar,
   renderGraphqlDefinitions,
 } from './output/codegen';
 
@@ -109,26 +113,6 @@ const buildRuntimeEnumFields = (
     enumFields[typeName] = Object.fromEntries(fields.entries());
   }
   return enumFields;
-};
-
-const buildRuntimeScalarRefs = (
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): NonNullable<GeneratedGraphqlRuntime['scalarRefs']> => {
-  const scalarRefs: NonNullable<GeneratedGraphqlRuntime['scalarRefs']> = {};
-  for (const [typeName, definition] of ctx.scalars.entries()) {
-    scalarRefs[typeName] = definition.ref;
-  }
-  return scalarRefs;
-};
-
-const buildRuntimeScalars = (
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): NonNullable<GeneratedGraphqlRuntime['scalars']> => {
-  const scalars: NonNullable<GeneratedGraphqlRuntime['scalars']> = {};
-  for (const [typeName, definition] of ctx.scalars.entries()) {
-    scalars[typeName] = definition.scalar;
-  }
-  return scalars;
 };
 
 const buildRuntimeUnions = (
@@ -302,7 +286,7 @@ const registerDirectMethods = async (
 ): Promise<ReadonlyMap<string, MethodTypes>> => {
   const methodTypes = new Map<string, MethodTypes>();
   for (const input of inputs) {
-    const names = await readMethodTypes(input, options);
+    const names = readMethodTypes(input, modelMethodsByResolver.get(input.resolver));
     methodTypes.set(input.resolver, names);
     const modelMethods = modelMethodsByResolver.get(input.resolver);
     for (const method of input.metadata.methods) {
@@ -373,7 +357,11 @@ const renderModelDefinition = async (
   assertModelNameAvailable(name, context.state);
   const lines = model.properties
     .filter((property) => !property.name.startsWith('$'))
-    .map((property) => `  ${property.name}: ${renderGraphqlModelProperty(property)}`);
+    .map((property) => {
+      const scalar = customScalarName(property.value);
+      if (scalar) ensureScalar(context.state.typeCtx, scalar);
+      return `  ${property.name}: ${renderGraphqlModelProperty(property)}`;
+    });
   lines.push(...renderModelFields(context, name));
   return `type ${name} {\n${lines.join('\n')}\n}`;
 };
@@ -445,8 +433,12 @@ export const generateGraphqlRuntimeForResolvers = async (
 ): Promise<GeneratedGraphqlRuntime> => {
   const inputs = await inspectResolvers(resolvers, options);
   const analysis = analyzeGraphqlModels(inputs);
+  const scalars = indexGqlScalars(options.scalars ?? []);
   const state: AnalysisState = {
-    typeCtx: createGraphqlTypeContext(new Set(Object.keys(analysis.models))),
+    typeCtx: createGraphqlTypeContext(
+      new Set(Object.keys(analysis.models)),
+      new Set(scalars.keys()),
+    ),
     roots: { query: new Map(), mutation: new Map() },
     bindings: {},
   };
@@ -463,8 +455,7 @@ export const generateGraphqlRuntimeForResolvers = async (
       ? { models: analysis.models, modelFields: analysis.fields }
       : {}),
     enumFields: buildRuntimeEnumFields(state.typeCtx),
-    scalarRefs: buildRuntimeScalarRefs(state.typeCtx),
-    scalars: buildRuntimeScalars(state.typeCtx),
+    scalars: Object.fromEntries([...scalars].filter(([name]) => state.typeCtx.scalars.has(name))),
     unions: buildRuntimeUnions(state.typeCtx),
   };
 };

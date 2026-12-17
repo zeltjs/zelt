@@ -36,23 +36,23 @@ text { fill: #222; }
 <text class="caption" x="500" y="184">② リクエストに必要な resolver だけを Zelt が呼ぶ</text>
 <path class="line" d="M410,228 H498" marker-end="url(#arrow)"/>
 <rect class="" x="500" y="200" width="640" height="56" rx="6"/>
-<text class="deco" x="516" y="223">@ResolveField</text>
-<text xml:space="preserve" class="sig" x="516" y="243">role(user: Pick&lt;User, 'id'&gt;): User['role']</text>
+<text class="deco" x="516" y="223">@ResolveMultiField</text>
+<text xml:space="preserve" class="sig" x="516" y="243">role(user: Pick&lt;User, 'id'&gt;): Pick&lt;User, 'role'&gt;</text>
 <text class="note" x="1164" y="224">リクエストされたので呼ばれる</text>
 <rect class="" x="500" y="286" width="640" height="56" rx="6"/>
-<text class="deco" x="516" y="309">@ResolveField</text>
-<text xml:space="preserve" class="sig" x="516" y="329">age(user: Pick&lt;User, 'birthday'&gt;): User['age']</text>
+<text class="deco" x="516" y="309">@ResolveMultiField</text>
+<text xml:space="preserve" class="sig" x="516" y="329">age(user: Pick&lt;User, 'birthday'&gt;): Pick&lt;User, 'age'&gt;</text>
 <text class="note" x="1164" y="310">リクエストされたので呼ばれる</text>
 <path class="line" d="M455,314 H498" marker-end="url(#arrow)"/>
 <rect class="" x="500" y="372" width="640" height="56" rx="6"/>
-<text class="deco" x="516" y="395">@ResolveField</text>
-<text xml:space="preserve" class="sig" x="516" y="415">birthday(user: Pick&lt;User, 'id'&gt;): User['birthday']</text>
+<text class="deco" x="516" y="395">@ResolveMultiField</text>
+<text xml:space="preserve" class="sig" x="516" y="415">birthday(user: Pick&lt;User, 'id'&gt;): Pick&lt;User, 'birthday'&gt;</text>
 <text class="note" x="1164" y="396">age が birthday を必要とするので</text>
 <text class="note" x="1164" y="414">自動で呼ばれる</text>
 <path class="line" d="M820,342 V370" marker-end="url(#arrow)"/>
 <rect class="idle" x="500" y="458" width="640" height="56" rx="6"/>
-<text class="deco idle-text" x="516" y="481">@ResolveField</text>
-<text xml:space="preserve" class="sig idle-text" x="516" y="501">bio(user: Pick&lt;User, 'id'&gt;): User['bio']</text>
+<text class="deco idle-text" x="516" y="481">@ResolveMultiField</text>
+<text xml:space="preserve" class="sig idle-text" x="516" y="501">bio(user: Pick&lt;User, 'id'&gt;): Pick&lt;User, 'bio'&gt;</text>
 <text class="note" x="1164" y="482">リクエストにも依存にも</text>
 <text class="note" x="1164" y="500">含まれないので呼ばれない</text>
 <rect class="" x="500" y="544" width="640" height="74" rx="6"/>

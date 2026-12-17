@@ -28,13 +28,10 @@ const decoration = (
 // Runtime methods are looked up by their property key, so computed names and overloads map to
 // the one implementation that runs; overload signatures carry no body.
 const implementationOf = (
-  instance: import('typescript').Type,
-  name: string,
+  method: import('typescript').Symbol,
   reader: ModelTypeReader,
 ): Method | undefined => {
-  const methods = (reader.checker.getPropertyOfType(instance, name)?.declarations ?? []).filter(
-    reader.ts.isMethodDeclaration,
-  );
+  const methods = (method.declarations ?? []).filter(reader.ts.isMethodDeclaration);
   return methods.find((method) => method.body !== undefined) ?? methods[0];
 };
 
@@ -48,8 +45,14 @@ export const readModelMethods = (
     // Symbol-keyed methods have no GraphQL field name to resolve.
     if (typeof name !== 'string') return [];
     const decorated = decoration(props);
-    const declaration = decorated && implementationOf(instance, name, reader);
-    if (!decorated || !declaration) return [];
+    const method = reader.checker.getPropertyOfType(instance, name);
+    if (!decorated || !method) return [];
+    const declaration = implementationOf(method, reader);
+    if (!declaration) return [];
+    // Instance signatures carry type arguments substituted by the concrete resolver.
+    const signature = reader.checker.isImplementationOfOverload(declaration)
+      ? reader.checker.getSignatureFromDeclaration(declaration)
+      : reader.checker.getTypeOfSymbol(method).getCallSignatures()[0];
     const { kind, fieldName } = decorated;
     const field = typeof fieldName === 'string' ? fieldName : name;
     return [
@@ -58,6 +61,7 @@ export const readModelMethods = (
         name,
         kind,
         fieldName: field,
+        signature,
         declaration,
         hasArgs: input.hasArgs(declaration),
       },

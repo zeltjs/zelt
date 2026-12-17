@@ -29,8 +29,8 @@ class ViewerResolver {
   }
 }
 
-export const PluginMoneyScalar = gqlScalar<{ readonly cents: number }>('Money', {
-  serialize: (value) => value.cents,
+export const PluginMoneyScalar = gqlScalar('Money', {
+  serialize: (value: { readonly cents: number }) => value.cents,
 });
 
 type PluginPricePublic = {
@@ -105,6 +105,7 @@ describe('generateGraphqlSdl', () => {
     const viewerChild = graphql({ path: '/graphql', resolvers: [ViewerResolver], name: 'viewer' });
     const scalarChild = graphql({
       path: '/graphql',
+      scalars: [PluginMoneyScalar],
       resolvers: [PluginScalarResolver],
       name: 'scalar',
     });
@@ -129,7 +130,11 @@ describe('generateGraphqlSdl', () => {
   it('throws a graphql-specific error when two endpoints share the default key', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-key-collision-'));
     const viewerChild = graphql({ path: '/graphql', resolvers: [ViewerResolver] });
-    const scalarChild = graphql({ path: '/other-graphql', resolvers: [PluginScalarResolver] });
+    const scalarChild = graphql({
+      path: '/other-graphql',
+      scalars: [PluginMoneyScalar],
+      resolvers: [PluginScalarResolver],
+    });
 
     await expect(
       generateGraphqlSdl(
@@ -151,6 +156,7 @@ describe('generateGraphqlSdl', () => {
     const adminChild = graphql({ path: '/admin', resolvers: [ViewerResolver], name: 'Admin' });
     const otherChild = graphql({
       path: '/other-admin',
+      scalars: [PluginMoneyScalar],
       resolvers: [PluginScalarResolver],
       name: 'admin',
     });
@@ -251,9 +257,13 @@ describe('generateGraphqlSdl', () => {
     });
   });
 
-  it('generates runtime module imports for scalar codecs', async () => {
+  it('emits scalar names without importing application code', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-runtime-scalar-'));
-    const child = graphql({ path: '/graphql', resolvers: [PluginScalarResolver] });
+    const child = graphql({
+      path: '/graphql',
+      scalars: [PluginMoneyScalar],
+      resolvers: [PluginScalarResolver],
+    });
 
     const result = await generateGraphqlSdl(
       { getControllers: () => child.blueprint().getControllers() },
@@ -264,12 +274,12 @@ describe('generateGraphqlSdl', () => {
     if (!contribution) throw new Error('missing contribution');
     const runtimeFile = resolve(cwd, `${contribution.importPath.replace('./', '.zelt/')}.ts`);
     const generated = await readFile(runtimeFile, 'utf8');
-    expect(generated).toContain('PluginMoneyScalar');
-    expect(generated).toContain('scalars');
+    expect(generated).not.toContain('PluginMoneyScalar');
+    expect(generated).toContain('scalar Money');
 
     const imported = await importFresh(runtimeFile);
     expect(imported['graphqlPrebuilt']).toMatchObject({
-      runtime: { scalars: { Money: PluginMoneyScalar } },
+      runtime: { schemaSdl: expect.stringContaining('scalar Money') },
     });
   });
 });
@@ -397,6 +407,7 @@ type PluginPricePublic {
     });
     const childB = graphql({
       path: '/graphql-b',
+      scalars: [PluginMoneyScalar],
       resolvers: [PluginScalarResolver],
       name: 'lineB',
       schema: { sdl: schemaBSdl },
@@ -457,6 +468,7 @@ type ViewerPublic {
     });
     const codeFirstChild = graphql({
       path: '/graphql-code-first',
+      scalars: [PluginMoneyScalar],
       resolvers: [PluginScalarResolver],
       name: 'codeFirst',
     });

@@ -244,8 +244,8 @@ enum StockStatus {
   });
 });
 
-const RuntimeMoneyScalar = gqlScalar<{ readonly cents: number }>('Money', {
-  serialize: (value) => value.cents,
+const RuntimeMoneyScalar = gqlScalar('Money', {
+  serialize: (value: { readonly cents: number }) => value.cents,
 });
 
 type RuntimeSearchResult =

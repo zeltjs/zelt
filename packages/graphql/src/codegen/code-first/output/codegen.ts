@@ -1,6 +1,5 @@
 import type { TypedPropertyInfo, TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { match } from 'ts-pattern';
-import type { AnyGqlScalar } from '../../../authoring/scalar/scalar.types';
 
 type GraphqlTypeRef = {
   readonly type: string;
@@ -17,22 +16,14 @@ type GraphqlEnumDefinition = {
   readonly values: readonly string[];
 };
 
-export type GraphqlScalarRef = {
-  readonly modulePath: string;
-  readonly exportName: string;
-};
-
 type GraphqlScalarDefinition = {
   readonly name: string;
-  readonly ref: GraphqlScalarRef;
-  readonly scalar: AnyGqlScalar;
 };
 
+/** A GraphQL scalar read from a type's scalar brand. `ID` is the built-in scalar. */
 export type GraphqlScalarTypeInfo = {
   kind: 'graphqlScalar';
   readonly name: string;
-  readonly ref: GraphqlScalarRef;
-  readonly scalar: AnyGqlScalar;
 };
 
 type GraphqlArrayTypeInfo = {
@@ -98,6 +89,8 @@ export type GraphqlTypeContext = {
   readonly objects: Map<string, GraphqlObjectDefinition>;
   readonly enums: Map<string, GraphqlEnumDefinition>;
   readonly scalars: Map<string, GraphqlScalarDefinition>;
+  /** Scalar names registered with `graphql({ scalars })`; a branded type must use one of them. */
+  readonly registeredScalars: ReadonlySet<string>;
   readonly unions: Map<string, GraphqlUnionDefinition>;
   readonly unionFields: Map<string, Map<string, readonly string[]>>;
   readonly enumFields: Map<string, Map<string, Readonly<Record<string, string>>>>;
@@ -123,6 +116,7 @@ const BUILT_IN_TYPE_NAMES = [
 
 export const createGraphqlTypeContext = (
   modelNames: ReadonlySet<string> = new Set(),
+  registeredScalars: ReadonlySet<string> = new Set(),
 ): GraphqlTypeContext => ({
   typeNames: new Map<string, GraphqlTypeNameOwner>([
     ...BUILT_IN_TYPE_NAMES.map((name): [string, GraphqlTypeNameOwner] => [name, 'builtin']),
@@ -131,6 +125,7 @@ export const createGraphqlTypeContext = (
   objects: new Map(),
   enums: new Map(),
   scalars: new Map(),
+  registeredScalars,
   unions: new Map(),
   unionFields: new Map(),
   enumFields: new Map(),
@@ -236,23 +231,23 @@ const ensureObject = (ctx: GraphqlTypeContext, name: string): GraphqlObjectDefin
   return created;
 };
 
-/** @throws {Error} */
-const ensureScalar = (ctx: GraphqlTypeContext, type: GraphqlScalarTypeInfo): GraphqlTypeRef => {
-  const scalarName = claimTypeName(ctx, 'scalar', type.name);
-  const existing = ctx.scalars.get(scalarName);
-  if (
-    existing &&
-    (existing.ref.modulePath !== type.ref.modulePath ||
-      existing.ref.exportName !== type.ref.exportName)
-  ) {
-    throw new Error(`Duplicate GraphQL scalar with incompatible refs: ${scalarName}`);
+/**
+ * Scalar names are used as written: renaming would split the name between the type, the schema
+ * and the registration.
+ * @throws {Error}
+ */
+export const ensureScalar = (ctx: GraphqlTypeContext, name: string): GraphqlTypeRef => {
+  if (name === 'ID') return { type: 'ID', nullable: false };
+  if (!ctx.registeredScalars.has(name)) {
+    throw new Error(`GraphQL scalar ${name} is not registered; add it to graphql({ scalars })`);
   }
-  ctx.scalars.set(scalarName, {
-    name: scalarName,
-    ref: type.ref,
-    scalar: type.scalar,
-  });
-  return { type: scalarName, nullable: false };
+  const holder = ctx.typeNames.get(name);
+  if (holder !== undefined && holder !== 'scalar') {
+    throw new Error(`GraphQL type name conflict: ${name} is used as both ${holder} and scalar`);
+  }
+  ctx.typeNames.set(name, 'scalar');
+  ctx.scalars.set(name, { name });
+  return { type: name, nullable: false };
 };
 
 /** @throws {Error} */
@@ -412,7 +407,7 @@ export const convertTypeInfoToGraphqlRef = (
   ctx: GraphqlTypeContext,
   nameHint?: string,
 ): GraphqlTypeRef => {
-  if (type.kind === 'graphqlScalar') return ensureScalar(ctx, type);
+  if (type.kind === 'graphqlScalar') return ensureScalar(ctx, type.name);
   if (type.kind === 'graphqlNamedUnion') return ensureNamedUnion(type, ctx);
 
   return match(type)

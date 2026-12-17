@@ -3,6 +3,7 @@ import type {
   GraphqlModelDefinition,
   GraphqlModelField,
   GraphqlModelProperty,
+  GraphqlProvider,
 } from '../../../runtime/model.types';
 import type { ModelDeclaration } from './declaration/main';
 import { isScalarId, readModelDeclaration, readModelProperty } from './declaration/main';
@@ -26,7 +27,7 @@ type Model = { readonly declaration: ModelDeclaration; readonly origin: ModelMet
 type Models = ReadonlyMap<Type, Model>;
 type Provider = Extract<ModelOperation, { kind: 'provider' }>;
 type FieldOperation = Exclude<ModelOperation, Provider>;
-type Definitions = ReadonlyMap<Type, GraphqlModelDefinition>;
+
 type Fields = Map<string, Map<string, Resolved>>;
 
 const at = (method: ModelMethod, reason: string): Result<never> =>
@@ -63,22 +64,6 @@ const collectModels = (
   return ok(models);
 };
 
-/** A model has at most one provider. */
-const collectProviders = (
-  operations: readonly ModelOperation[],
-  models: Models,
-): Result<ReadonlyMap<Type, Provider>> => {
-  const providers = new Map<Type, Provider>();
-  for (const operation of operations) {
-    if (operation.kind !== 'provider') continue;
-    const { model } = operation.parent.ref;
-    if (providers.has(model))
-      return at(operation.method, `duplicate provider for model ${nameOf(models, model)}`);
-    providers.set(model, operation);
-  }
-  return ok(providers);
-};
-
 /** The properties a reference is hydrated with; they always include a scalar id. */
 const hydratedProperties = (
   model: Model,
@@ -97,42 +82,6 @@ const hydratedProperties = (
   return ok(properties);
 };
 
-/** A model with a provider is hydrated from it; without one, only its id is known. */
-const defineModel = (
-  model: Model,
-  provider: Provider | undefined,
-  reader: ModelTypeReader,
-): Result<GraphqlModelDefinition> => {
-  if (!provider)
-    return andThen(hydratedProperties(model, model.origin, ['id'], reader), (properties) =>
-      ok({ kind: 'identity', properties }),
-    );
-  // The input id is part of every supplied row even when the provider's Pick omits it.
-  const keys = [...new Set(['id', ...provider.supplies])];
-  return andThen(hydratedProperties(model, provider.method, keys, reader), (properties) =>
-    ok({
-      kind: 'provided',
-      provider: { resolver: provider.method.resolver, method: provider.method.name },
-      mode: provider.parent.batch ? 'batch' : 'single',
-      properties,
-    }),
-  );
-};
-
-const defineModels = (
-  models: Models,
-  providers: ReadonlyMap<Type, Provider>,
-  reader: ModelTypeReader,
-): Result<Definitions> => {
-  const definitions = new Map<Type, GraphqlModelDefinition>();
-  for (const [type, model] of models) {
-    const definition = defineModel(model, providers.get(type), reader);
-    if (definition.kind === 'rejected') return definition;
-    definitions.set(type, definition.value);
-  }
-  return ok(definitions);
-};
-
 /** The GraphQL field an operation resolves and the type that owns it. */
 const fieldOf = (
   operation: FieldOperation,
@@ -145,177 +94,163 @@ const fieldOf = (
   const owner = nameOf(models, operation.parent.ref.model);
   const mode = operation.parent.batch ? 'batch' : 'single';
   const dependencies = [...operation.parent.ref.keys];
-  if (operation.kind === 'computed')
-    return { owner, field: { kind: 'computed', dependencies, mode, value: operation.value } };
   const target = nameOf(models, operation.target);
   return { owner, field: { kind: 'relation', target, shape: operation.shape, dependencies, mode } };
 };
 
-const suppliedNames = (definitions: Definitions, model: Type): readonly string[] =>
-  (definitions.get(model)?.properties ?? []).map(({ name }) => name);
+const bindingOf = ({ resolver, name }: ModelMethod): GraphqlModelBinding => ({
+  resolver,
+  method: name,
+});
 
-/** A field method resolves what the provider does not supply. */
-const checkAgainstSupply = (
-  operation: FieldOperation,
-  owner: string,
-  definitions: Definitions,
+const validateDependencies = (
+  model: Model,
+  sources: ReadonlyMap<string, Provider>,
+  relations: ReadonlyMap<string, Resolved>,
 ): Result<null> => {
-  if (operation.kind === 'query') return ok(null);
-  const { method, parent } = operation;
-  if (suppliedNames(definitions, parent.ref.model).includes(method.fieldName))
-    return at(
-      method,
-      `duplicate field ${owner}.${method.fieldName}: the provider already supplies it`,
-    );
-  return ok(null);
-};
-
-const collectFields = (
-  operations: readonly ModelOperation[],
-  models: Models,
-  definitions: Definitions,
-): Result<Fields> => {
-  const fields: Fields = new Map();
-  for (const operation of operations) {
-    if (operation.kind === 'provider') continue;
-    const { method } = operation;
-    const { owner, field } = fieldOf(operation, models);
-    const supply = checkAgainstSupply(operation, owner, definitions);
-    if (supply.kind === 'rejected') return supply;
-    const owned = fields.get(owner) ?? new Map<string, Resolved>();
-    if (owned.has(method.fieldName))
-      return at(method, `duplicate field ${owner}.${method.fieldName}`);
-    owned.set(method.fieldName, {
-      field,
-      binding: { resolver: method.resolver, method: method.name },
-    });
-    fields.set(owner, owned);
-  }
-  return ok(fields);
-};
-
-type DependentOperation = Exclude<FieldOperation, { kind: 'query' }>;
-
-/**
- * A field depends on values of its own model: supplied ones or other computed fields.
- * Relations are excluded because they yield references to another model, not values.
- */
-const checkDependencySources = (
-  operation: DependentOperation,
-  owner: string,
-  definitions: Definitions,
-  fields: Fields,
-): Result<null> => {
-  const { method, parent } = operation;
-  const supplied = suppliedNames(definitions, parent.ref.model);
-  for (const key of parent.ref.keys) {
-    if (supplied.includes(key)) continue;
-    const kind = fields.get(owner)?.get(key)?.field.kind;
-    if (kind === 'computed') continue;
-    if (kind === 'relation')
+  const owner = model.declaration.name;
+  const done = new Set(['id']);
+  const visit = (key: string, path: readonly string[], method: ModelMethod): Result<null> => {
+    if (done.has(key)) return ok(null);
+    if (relations.has(key))
       return at(
         method,
         `dependency ${key} is a relation; depend on the properties ${owner}.${key} is resolved from`,
       );
-    return at(method, `unknown source dependency ${key}: ${owner} does not supply or resolve it`);
+    const source = sources.get(key);
+    if (!source)
+      return at(method, `unknown source dependency ${key}: ${owner} does not supply or resolve it`);
+    if (path.includes(key))
+      return at(
+        method,
+        `dependency cycle ${[...path.slice(path.indexOf(key)), key].map((k) => `${owner}.${k}`).join(' -> ')}`,
+      );
+    for (const dep of source.parent.ref.keys) {
+      const checked = visit(dep, [...path, key], source.method);
+      if (checked.kind === 'rejected') return checked;
+    }
+    done.add(key);
+    return ok(null);
+  };
+  for (const key of sources.keys()) {
+    const result = visit(key, [], model.origin);
+    if (result.kind === 'rejected') return result;
+  }
+  return validateRelations(sources, relations);
+};
+const validateRelations = (
+  sources: ReadonlyMap<string, Provider>,
+  relations: ReadonlyMap<string, Resolved>,
+): Result<null> => {
+  for (const { field, binding } of relations.values()) {
+    if (field.kind !== 'relation') continue;
+    for (const dep of field.dependencies) {
+      if (dep === 'id' || sources.has(dep)) continue;
+      const reason = relations.has(dep)
+        ? `dependency ${dep} is a relation`
+        : `unknown source dependency ${dep}`;
+      return rejected(`${binding.resolver}.${binding.method}: ${reason}`);
+    }
   }
   return ok(null);
 };
 
-/** Computed fields resolve their dependencies first, so a cycle could never finish. */
-const findCycle = (owned: ReadonlyMap<string, Resolved>): readonly string[] | undefined => {
-  const done = new Set<string>();
-  const visit = (name: string, path: readonly string[]): readonly string[] | undefined => {
-    if (path.includes(name)) return [...path.slice(path.indexOf(name)), name];
-    if (done.has(name)) return undefined;
-    const resolved = owned.get(name);
-    if (resolved?.field.kind !== 'computed') return undefined;
-    for (const dependency of resolved.field.dependencies) {
-      const cycle = visit(dependency, [...path, name]);
-      if (cycle) return cycle;
+const collectSources = (
+  name: string,
+  providers: readonly Provider[],
+  relations: ReadonlyMap<string, Resolved>,
+): Result<{ sources: ReadonlyMap<string, Provider>; groups: readonly GraphqlProvider[] }> => {
+  const sources = new Map<string, Provider>();
+  const groups = providers.map(
+    ({ method, parent, supplies }): GraphqlProvider => ({
+      provider: bindingOf(method),
+      dependencies: parent.ref.keys,
+      mode: parent.batch ? 'batch' : 'single',
+      outputs: supplies.filter((key) => key !== 'id'),
+    }),
+  );
+  for (const operation of providers) {
+    for (const key of operation.supplies) {
+      if (key === 'id') continue;
+      if (sources.has(key) || relations.has(key))
+        return at(operation.method, `duplicate field ${name}.${key}`);
+      sources.set(key, operation);
     }
-    done.add(name);
-    return undefined;
-  };
-  for (const name of owned.keys()) {
-    const cycle = visit(name, []);
-    if (cycle) return cycle;
   }
-  return undefined;
+  return ok({ sources, groups });
 };
 
-const rejectCycle = (
-  owner: string,
-  owned: ReadonlyMap<string, Resolved>,
-  cycle: readonly string[],
-): Result<never> => {
-  const first = owned.get(cycle[0] ?? '');
-  const origin = first ? `${first.binding.resolver}.${first.binding.method}: ` : '';
-  return rejected(
-    `${origin}dependency cycle ${cycle.map((name) => `${owner}.${name}`).join(' -> ')}`,
+const defineModel = (
+  model: Model,
+  providers: readonly Provider[],
+  relations: ReadonlyMap<string, Resolved>,
+  reader: ModelTypeReader,
+): Result<GraphqlModelDefinition> => {
+  const { name, properties } = model.declaration;
+  const collected = collectSources(name, providers, relations);
+  if (collected.kind === 'rejected') return collected;
+  const { sources, groups } = collected.value;
+  const checked = validateDependencies(model, sources, relations);
+  if (checked.kind === 'rejected') return checked;
+  const hydrated = hydratedProperties(model, model.origin, ['id', ...sources.keys()], reader);
+  if (hydrated.kind === 'rejected') return hydrated;
+  const missing = [...properties.keys()].find(
+    (key) => key !== 'id' && !sources.has(key) && !relations.has(key),
+  );
+  if (missing !== undefined)
+    return at(
+      model.origin,
+      `${name}.${missing} has no resolver; supply it from @ResolveMultiField or @Relation`,
+    );
+  const props = hydrated.value;
+  return ok(
+    groups.length === 0
+      ? { kind: 'identity', properties: props }
+      : { kind: 'grouped', properties: props, providers: groups },
   );
 };
 
-const checkDependencies = (
+const groupOperations = (
   operations: readonly ModelOperation[],
   models: Models,
-  definitions: Definitions,
-  fields: Fields,
-): Result<null> => {
+): Result<{ fields: Fields; providers: ReadonlyMap<Type, Provider[]> }> => {
+  const fields: Fields = new Map();
+  const providers = new Map<Type, Provider[]>();
   for (const operation of operations) {
-    if (operation.kind === 'provider' || operation.kind === 'query') continue;
-    const owner = nameOf(models, operation.parent.ref.model);
-    const sources = checkDependencySources(operation, owner, definitions, fields);
-    if (sources.kind === 'rejected') return sources;
+    if (operation.kind === 'provider') {
+      const key = operation.parent.ref.model;
+      providers.set(key, [...(providers.get(key) ?? []), operation]);
+      continue;
+    }
+    const { method } = operation;
+    const { owner, field } = fieldOf(operation, models);
+    const owned = fields.get(owner) ?? new Map<string, Resolved>();
+    if (owned.has(method.fieldName))
+      return at(method, `duplicate field ${owner}.${method.fieldName}`);
+    owned.set(method.fieldName, { field, binding: bindingOf(method) });
+    fields.set(owner, owned);
   }
-  for (const [owner, owned] of fields) {
-    const cycle = findCycle(owned);
-    if (cycle) return rejectCycle(owner, owned, cycle);
-  }
-  return ok(null);
+  return ok({ fields, providers });
 };
-
-/** Every declared property is resolved: supplied by the provider or by a field method. */
-const checkComplete = (models: Models, definitions: Definitions, fields: Fields): Result<null> => {
-  for (const [type, { declaration, origin }] of models) {
-    const names = (definitions.get(type)?.properties ?? []).map(({ name }) => name);
-    const resolved = fields.get(declaration.name);
-    const missing = [...declaration.properties.keys()].find(
-      (name) => !names.includes(name) && !resolved?.has(name),
-    );
-    if (missing !== undefined)
-      return at(
-        origin,
-        `${declaration.name}.${missing} has no resolver; supply it from @ResolveMultiField or resolve it with @ResolveField / @Relation`,
-      );
-  }
-  return ok(null);
-};
-
-const namedDefinitions = (
-  models: Models,
-  definitions: Definitions,
-): ReadonlyMap<string, GraphqlModelDefinition> => {
-  const named = new Map<string, GraphqlModelDefinition>();
-  for (const [type, definition] of definitions) named.set(nameOf(models, type), definition);
-  return named;
-};
-
-/** Combines the operations of all model resolvers so that each property has exactly one owner. */
 export const resolveOwnership = (
   operations: readonly ModelOperation[],
   reader: ModelTypeReader,
 ): Result<ModelContract> =>
-  andThen(collectModels(operations, reader), (models) =>
-    andThen(collectProviders(operations, models), (providers) =>
-      andThen(defineModels(models, providers, reader), (definitions) =>
-        andThen(collectFields(operations, models, definitions), (fields) =>
-          andThen(checkDependencies(operations, models, definitions, fields), () =>
-            andThen(checkComplete(models, definitions, fields), () =>
-              ok({ models: namedDefinitions(models, definitions), fields }),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
+  andThen(collectModels(operations, reader), (models) => {
+    const grouped = groupOperations(operations, models);
+    if (grouped.kind === 'rejected') return grouped;
+    const { fields, providers } = grouped.value;
+    const definitions = new Map<string, GraphqlModelDefinition>();
+    for (const [type, model] of models) {
+      const name = model.declaration.name;
+      const result = defineModel(
+        model,
+        providers.get(type) ?? [],
+        fields.get(name) ?? new Map(),
+        reader,
+      );
+      if (result.kind === 'rejected') return result;
+      definitions.set(name, result.value);
+    }
+    return ok({ models: definitions, fields });
+  });

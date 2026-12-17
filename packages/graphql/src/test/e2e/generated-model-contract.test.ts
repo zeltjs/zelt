@@ -8,7 +8,6 @@ import {
   graphql,
   Query,
   Relation,
-  ResolveField,
   ResolveMultiField,
   Resolver,
 } from '../../index';
@@ -84,9 +83,9 @@ abstract class GeneratedUserResolver {
     return new Map(refs.map(({ id }) => [id, [{ id: postId }]]));
   }
 
-  @ResolveField()
-  hasPassword(user: Pick<GeneratedUser, '$passwordHash'>): boolean {
-    return user.$passwordHash.length > 0;
+  @ResolveMultiField()
+  hasPassword(user: Pick<GeneratedUser, '$passwordHash'>): Pick<GeneratedUser, 'hasPassword'> {
+    return { hasPassword: user.$passwordHash.length > 0 };
   }
 }
 
@@ -101,19 +100,19 @@ class UserResolver extends GeneratedUserResolver {
     return [{ id: userId }, { id: userId }];
   }
 
-  @ResolveField()
-  displayName(user: Pick<GeneratedUser, 'firstName'>): string {
-    return `${user.firstName}${this.suffix.value}`;
+  @ResolveMultiField()
+  displayName(user: Pick<GeneratedUser, 'firstName'>): Pick<GeneratedUser, 'displayName'> {
+    return { displayName: `${user.firstName}${this.suffix.value}` };
   }
 
-  @ResolveField()
-  initials(user: Pick<GeneratedUser, 'displayName'>): string {
-    return user.displayName.slice(0, 1);
+  @ResolveMultiField()
+  initials(user: Pick<GeneratedUser, 'displayName'>): Pick<GeneratedUser, 'initials'> {
+    return { initials: user.displayName.slice(0, 1) };
   }
 
-  @ResolveField()
-  brandedNames(user: Pick<GeneratedUser, 'firstName'>): readonly (Label | null)[] | null {
-    return [user.firstName, null];
+  @ResolveMultiField()
+  brandedNames(user: Pick<GeneratedUser, 'firstName'>): Pick<GeneratedUser, 'brandedNames'> {
+    return { brandedNames: [user.firstName, null] };
   }
 }
 
@@ -154,62 +153,64 @@ class PostResolver extends GeneratedPostResolver {
     return [{ id: postId }, { id: postId }];
   }
 
-  @ResolveField()
-  createdAt(post: Pick<GeneratedPost, '$createdAt'>): string {
-    return post.$createdAt.toISOString();
+  @ResolveMultiField()
+  createdAt(post: Pick<GeneratedPost, '$createdAt'>): Pick<GeneratedPost, 'createdAt'> {
+    return { createdAt: post.$createdAt.toISOString() };
   }
 
-  @ResolveField()
-  brandedScore(post: Pick<GeneratedPost, 'score'>): Score | null {
-    return post.score;
+  @ResolveMultiField()
+  brandedScore(post: Pick<GeneratedPost, 'score'>): Pick<GeneratedPost, 'brandedScore'> {
+    return { brandedScore: post.score };
   }
 
-  @ResolveField()
+  @ResolveMultiField()
   scoresById(
     posts: readonly Pick<GeneratedPost, 'id'>[],
-  ): ReadonlyMap<GeneratedPost['id'], readonly Score[]> {
+  ): ReadonlyMap<GeneratedPost['id'], Pick<GeneratedPost, 'scoresById'>> {
     calls.push({ method: 'scoresById', ids: posts.map(({ id }) => id) });
-    return new Map(posts.map(({ id }) => [id, [score]]));
+    return new Map(posts.map(({ id }) => [id, { scoresById: [score] }]));
   }
 }
 
 @Resolver()
 class DuplicateColumnResolver extends GeneratedUserResolver {
-  @ResolveField()
-  firstName(_user: Pick<GeneratedUser, 'id'>): Label {
-    return label;
+  @ResolveMultiField()
+  firstName(_user: Pick<GeneratedUser, 'id'>): Pick<GeneratedUser, 'firstName'> {
+    return { firstName: label };
   }
 }
 
 @Resolver()
 class WrongMapKeyResolver {
-  @ResolveField()
-  broken(_posts: readonly Pick<WrongMapKey, 'id'>[]): ReadonlyMap<number, string> {
+  @ResolveMultiField()
+  broken(
+    _posts: readonly Pick<WrongMapKey, 'id'>[],
+  ): ReadonlyMap<number, Pick<WrongMapKey, 'broken'>> {
     return new Map();
   }
 }
 
 @Resolver()
 class UnsupportedComputedResolver {
-  @ResolveField()
-  date(_post: Pick<OpaqueModel, 'id'>): Date {
-    return new Date(0);
+  @ResolveMultiField()
+  date(_post: Pick<OpaqueModel, 'id'>): Pick<OpaqueModel, 'date'> {
+    return { date: new Date(0) };
   }
 }
 
 @Resolver()
 class LiteralComputedResolver {
-  @ResolveField()
-  state(_post: Pick<OpaqueModel, 'id'>): 'on' | 'off' {
-    return 'on';
+  @ResolveMultiField()
+  state(_post: Pick<OpaqueModel, 'id'>): Pick<OpaqueModel, 'state'> {
+    return { state: 'on' };
   }
 }
 
 @Resolver()
 class BigintComputedResolver {
-  @ResolveField()
-  big(_post: Pick<OpaqueModel, 'id'>): bigint {
-    return 1n;
+  @ResolveMultiField()
+  big(_post: Pick<OpaqueModel, 'id'>): Pick<OpaqueModel, 'big'> {
+    return { big: 1n };
   }
 }
 
@@ -236,11 +237,11 @@ beforeEach(() => {
 });
 
 it.each([
-  [DuplicateColumnResolver, 'the provider already supplies it'],
+  [DuplicateColumnResolver, 'duplicate field GeneratedUser.firstName'],
   [WrongMapKeyResolver, 'Map key must match model id type'],
-  [UnsupportedComputedResolver, 'OpaqueModel.date is not a scalar field'],
-  [LiteralComputedResolver, 'OpaqueModel.state is not a scalar field'],
-  [BigintComputedResolver, 'OpaqueModel.big is not a scalar field'],
+  [UnsupportedComputedResolver, 'unsupported public property OpaqueModel.date'],
+  [LiteralComputedResolver, 'unsupported public property OpaqueModel.state'],
+  [BigintComputedResolver, 'unsupported public property OpaqueModel.big'],
   [MissingAugmentedResolver, 'GeneratedUser.displayName has no resolver'],
 ])('rejects invalid generated-model extensions: %s', async (resolver, message) => {
   await expect(generateGraphqlRuntimeForResolvers([resolver], { tsconfig })).rejects.toThrow(
@@ -274,7 +275,7 @@ it('renders merged model fields and primitive brands with the existing supplier 
   expect(runtime.schemaSdl).toContain('createdAt: String!');
   expect(runtime.schemaSdl).toContain('initials: String!');
   expect(runtime.schemaSdl).not.toContain('$');
-  expect(runtime.models?.['GeneratedPost']?.properties.map(({ name }) => name)).not.toContain(
+  expect(runtime.models?.['GeneratedPost']?.properties.map(({ name }) => name)).toContain(
     'createdAt',
   );
 });

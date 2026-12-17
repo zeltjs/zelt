@@ -62,4 +62,5 @@ export const Mutation = createGraphqlOperationDecorator('mutation');
 export const ResolveField = createGraphqlOperationDecorator('resolveField');
 
 export const Relation = createGraphqlOperationDecorator('relation');
-export const ResolveMultiField = createGraphqlOperationDecorator('resolveMultiField');
+export const ResolveMultiField = (): MethodDecoratorFn =>
+  createGraphqlOperationDecorator('resolveMultiField')();

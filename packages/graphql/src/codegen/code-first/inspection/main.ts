@@ -18,24 +18,27 @@ function toInspectableClass(cls: GraphqlResolverClass): unknown {
   return cls;
 }
 
+// Locate the class by the position decorator-metadata recorded for its `class` keyword: a file
+// may declare several classes with the same name (factories, per-test classes).
 const findClassDeclaration = (
   sourceFile: import('typescript').SourceFile,
-  className: string,
+  position: { readonly line: number; readonly column: number },
   ts: TS,
 ): TSClassDeclaration | undefined => {
-  let found: TSClassDeclaration | undefined;
-
-  const visit = (node: import('typescript').Node): void => {
-    if (found) return;
-    if (ts.isClassDeclaration(node) && node.name?.text === className) {
-      found = node;
-      return;
-    }
-    ts.forEachChild(node, visit);
+  const offset = ts.getPositionOfLineAndCharacter(
+    sourceFile,
+    position.line - 1,
+    position.column - 1,
+  );
+  const visit = (node: import('typescript').Node): TSClassDeclaration | undefined => {
+    if (offset < node.getStart(sourceFile) || offset >= node.getEnd()) return undefined;
+    const keyword = ts.isClassDeclaration(node)
+      ? node.getChildren(sourceFile).find((child) => child.kind === ts.SyntaxKind.ClassKeyword)
+      : undefined;
+    if (ts.isClassDeclaration(node) && keyword?.getStart(sourceFile) === offset) return node;
+    return ts.forEachChild(node, visit);
   };
-
-  visit(sourceFile);
-  return found;
+  return visit(sourceFile);
 };
 
 type ResolverClassNode = {
@@ -62,7 +65,6 @@ const loadResolverProgram = async (options: GenerateSdlOptions): Promise<Resolve
 };
 
 const findResolverClassNode = (
-  resolver: GraphqlResolverClass,
   metadata: ClassMetadata,
   { checker, program, ts }: ResolverProgram,
 ): ResolverClassNode | undefined => {
@@ -70,7 +72,7 @@ const findResolverClassNode = (
   const sourceFile = program.getSourceFile(metadata.pos.sourceFile);
   if (!sourceFile) return undefined;
 
-  const classNode = findClassDeclaration(sourceFile, resolver.name, ts);
+  const classNode = findClassDeclaration(sourceFile, metadata.pos, ts);
   return classNode ? { classNode, checker, ts } : undefined;
 };
 
@@ -91,7 +93,7 @@ const inspectResolver = async (
   if (result.isErr()) {
     throw new Error(`Failed to inspect GraphQL resolver ${resolver.name}: ${result.error.message}`);
   }
-  const found = findResolverClassNode(resolver, result.value, program);
+  const found = findResolverClassNode(result.value, program);
   if (!found) throw new Error(`Cannot inspect GraphQL resolver ${resolver.name}`);
   return {
     resolver: resolver.name,
@@ -111,21 +113,21 @@ export const inspectResolvers = async (
   return Promise.all(resolvers.map((resolver) => inspectResolver(resolver, program, options)));
 };
 /** @throws {Error} */
-export const readMethodTypes = async (input: ModelResolverInput, options: GenerateSdlOptions) => {
+export const readMethodTypes = (
+  input: ModelResolverInput,
+  models: ReadonlySet<string> | undefined,
+) => {
   const result = new Map<string, MethodTypeNames>();
   for (const method of input.metadata.methods) {
-    if (typeof method.name !== 'string') continue;
-    result.set(
+    if (typeof method.name !== 'string' || !method.props.length) continue;
+    const names = getMethodTypeNames(
+      input.classNode,
       method.name,
-      await getMethodTypeNames(
-        input.classNode,
-        method.name,
-        input.checker,
-        input.ts,
-        method.returnType,
-        options,
-      ),
+      input.checker,
+      input.ts,
+      models?.has(method.name) ?? false,
     );
+    if (names) result.set(method.name, names);
   }
   return result;
 };

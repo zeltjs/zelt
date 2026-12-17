@@ -6,7 +6,6 @@ import {
   Mutation as MutationDecorator,
   Query as QueryDecorator,
   Relation,
-  ResolveField,
   ResolveMultiField,
   Resolver,
 } from '@zeltjs/graphql';
@@ -21,6 +20,12 @@ type Runtime = Awaited<ReturnType<typeof generate>>;
 const modelIn = (runtime: Runtime, name: string) => runtime.models?.[name];
 const fieldIn = (runtime: Runtime, owner: string, name: string) =>
   runtime.modelFields?.[owner]?.[name];
+const providerFor = (runtime: Runtime, model: string, key: string) => {
+  const definition = modelIn(runtime, model);
+  return definition?.kind === 'grouped'
+    ? definition.providers.find((p) => p.outputs.includes(key))
+    : undefined;
+};
 const propertyIn = (runtime: Runtime, model: string, name: string) =>
   modelIn(runtime, model)?.properties.find((property) => property.name === name);
 const propertyNames = (runtime: Runtime, model: string) =>
@@ -36,9 +41,9 @@ class MemberResolver {
   member(): Pick<Member, 'id'> {
     return { id: 'm1' };
   }
-  @ResolveField()
-  name(parent: Pick<Member, 'id'>): Member['name'] {
-    return `Member ${parent.id}`;
+  @ResolveMultiField()
+  name(parent: Pick<Member, 'id'>): Pick<Member, 'name'> {
+    return { name: `Member ${parent.id}` };
   }
 }
 
@@ -70,9 +75,9 @@ class AuthorResolver {
   ): ReadonlyMap<Author['id'], Pick<Author, 'id' | 'firstName' | 'lastName' | '$familyNameFirst'>> {
     return new Map();
   }
-  @ResolveField()
-  name(author: Pick<Author, 'firstName' | 'lastName' | '$familyNameFirst'>): Author['name'] {
-    return author.$familyNameFirst ? author.lastName : author.firstName;
+  @ResolveMultiField()
+  name(author: Pick<Author, 'firstName' | 'lastName' | '$familyNameFirst'>): Pick<Author, 'name'> {
+    return { name: author.$familyNameFirst ? author.lastName : author.firstName };
   }
   @Relation()
   posts(
@@ -97,7 +102,7 @@ class ArticleResolver {
   }
 }
 
-// A provider returning the model itself supplies every declared property.
+// A Pick over all model keys supplies every declared property.
 type Sample = {
   readonly id: string;
   readonly flag: boolean | null;
@@ -118,7 +123,7 @@ class SampleResolver {
     return { id: '1' };
   }
   @ResolveMultiField()
-  load(_ref: Pick<Sample, 'id'>): Promise<Sample> {
+  load(_ref: Pick<Sample, 'id'>): Promise<Pick<Sample, keyof Sample>> {
     return Promise.reject(new Error('not found'));
   }
 }
@@ -131,10 +136,10 @@ class CounterResolver {
   counter(): Pick<Counter, 'id'> {
     return { id: '1' };
   }
-  @ResolveField()
+  @ResolveMultiField()
   labels(
     _parents: readonly Pick<Counter, 'id'>[],
-  ): Promise<ReadonlyMap<Counter['id'], readonly (string | null)[]>> {
+  ): Promise<ReadonlyMap<Counter['id'], Pick<Counter, 'labels'>>> {
     return Promise.resolve(new Map());
   }
 }
@@ -147,11 +152,13 @@ const rejecting = {
     @Resolver()
     class BatchWithoutId {
       @ResolveMultiField()
-      load(_ref: Pick<Thing, 'id'>): Thing {
+      load(_ref: Pick<Thing, 'id'>): Pick<Thing, keyof Thing> {
         throw new Error('not found');
       }
-      @ResolveField()
-      label(_parents: readonly Pick<Thing, '$code'>[]): ReadonlyMap<Thing['id'], string> {
+      @ResolveMultiField()
+      label(
+        _parents: readonly Pick<Thing, '$code'>[],
+      ): ReadonlyMap<Thing['id'], Pick<Thing, 'label'>> {
         return new Map();
       }
     }
@@ -201,7 +208,7 @@ const rejecting = {
     @Resolver()
     class DuplicateProvider {
       @ResolveMultiField()
-      load(_ref: Pick<Thing, 'id'>): Thing {
+      load(_ref: Pick<Thing, 'id'>): Pick<Thing, keyof Thing> {
         throw new Error('not found');
       }
     }
@@ -223,7 +230,7 @@ const rejecting = {
     @Resolver()
     class UnsupportedProperty {
       @ResolveMultiField()
-      load(_ref: Pick<Status, 'id'>): Status {
+      load(_ref: Pick<Status, 'id'>): Pick<Status, keyof Status> {
         throw new Error('not found');
       }
     }
@@ -233,10 +240,10 @@ const rejecting = {
     @Resolver()
     class UndeclaredField {
       @ResolveMultiField()
-      load(_ref: Pick<Thing, 'id'>): Thing {
+      load(_ref: Pick<Thing, 'id'>): Pick<Thing, keyof Thing> {
         throw new Error('not found');
       }
-      @ResolveField()
+      @ResolveMultiField()
       extra(_parent: Pick<Thing, 'id'>): string {
         return '';
       }
@@ -247,7 +254,7 @@ const rejecting = {
     @Resolver()
     class NullableProvider {
       @ResolveMultiField()
-      load(_ref: Pick<Thing, 'id'>): Thing | null {
+      load(_ref: Pick<Thing, 'id'>): Pick<Thing, keyof Thing> | null {
         return null;
       }
     }
@@ -261,13 +268,13 @@ const rejecting = {
       loop(): Pick<Loop, 'id'> {
         return { id: '1' };
       }
-      @ResolveField()
-      first(parent: Pick<Loop, 'second'>): string {
-        return parent.second;
+      @ResolveMultiField()
+      first(parent: Pick<Loop, 'second'>): Pick<Loop, 'first'> {
+        return { first: parent.second };
       }
-      @ResolveField()
-      second(parent: Pick<Loop, 'first'>): string {
-        return parent.first;
+      @ResolveMultiField()
+      second(parent: Pick<Loop, 'first'>): Pick<Loop, 'second'> {
+        return { second: parent.first };
       }
     }
     return DependencyCycle;
@@ -284,9 +291,9 @@ const rejecting = {
       up(_node: Pick<Node, 'id'>): Pick<Node, 'id'> | null {
         return null;
       }
-      @ResolveField()
-      label(node: Pick<Node, 'up'>): string {
-        return String(node.up);
+      @ResolveMultiField()
+      label(node: Pick<Node, 'up'>): Pick<Node, 'label'> {
+        return { label: String(node.up) };
       }
     }
     return RelationDependency;
@@ -298,9 +305,9 @@ const rejecting = {
       thing(): Pick<Thing, 'id'> {
         return { id: '1' };
       }
-      @ResolveField()
-      label(parent: Pick<Thing, '$code'>): string {
-        return parent.$code;
+      @ResolveMultiField()
+      label(parent: Pick<Thing, '$code'>): Pick<Thing, 'label'> {
+        return { label: parent.$code };
       }
     }
     return UnsuppliedDependency;
@@ -313,7 +320,7 @@ const rejecting = {
       score(): Pick<Score, 'id'> {
         return { id: '1' };
       }
-      @ResolveField()
+      @ResolveMultiField()
       value(_parent: Pick<Score, 'id'>): string {
         return '';
       }
@@ -327,9 +334,9 @@ const rejecting = {
       load(_ref: Pick<Article, 'id'>): Pick<Article, 'id' | 'title' | '$authorId'> {
         throw new Error('not found');
       }
-      @ResolveField()
-      author(_parent: Pick<Article, 'id'>): string {
-        return '';
+      @ResolveMultiField()
+      author(_parent: Pick<Article, 'id'>): Pick<Article, 'author'> {
+        throw new Error('not called');
       }
     }
     return ComputedRelation;
@@ -390,12 +397,12 @@ const rejecting = {
     @Resolver()
     class SuppliedTwice {
       @ResolveMultiField()
-      load(_ref: Pick<Thing, 'id'>): Thing {
+      load(_ref: Pick<Thing, 'id'>): Pick<Thing, keyof Thing> {
         throw new Error('not found');
       }
-      @ResolveField()
-      label(_parent: Pick<Thing, 'id'>): string {
-        return '';
+      @ResolveMultiField()
+      label(_parent: Pick<Thing, 'id'>): Pick<Thing, 'label'> {
+        return { label: '' };
       }
     }
     return SuppliedTwice;
@@ -407,13 +414,13 @@ const rejecting = {
       load(_ref: Pick<Thing, 'id'>): Pick<Thing, 'id' | '$code'> {
         throw new Error('not found');
       }
-      @ResolveField()
-      label(_parent: Pick<Thing, 'id'>): string {
-        return '';
+      @ResolveMultiField()
+      label(_parent: Pick<Thing, 'id'>): Pick<Thing, 'label'> {
+        return { label: '' };
       }
-      @ResolveField('label')
-      other(_parent: Pick<Thing, 'id'>): string {
-        return '';
+      @ResolveMultiField()
+      other(_parent: Pick<Thing, 'id'>): Pick<Thing, 'label'> {
+        return { label: '' };
       }
     }
     return ResolvedTwice;
@@ -443,7 +450,7 @@ const rejecting = {
     @Resolver()
     class UndefinedProvider {
       @ResolveMultiField()
-      load(_ref: Pick<Thing, 'id'>): Thing | undefined {
+      load(_ref: Pick<Thing, 'id'>): Pick<Thing, keyof Thing> | undefined {
         throw new Error('not found');
       }
     }
@@ -470,7 +477,7 @@ const rejecting = {
       member(): Pick<Member, 'id'> {
         return { id: 'm1' };
       }
-      @ResolveField()
+      @ResolveMultiField()
       name(_parent: Pick<Member, 'id'>, _input = args(object({}))): Member['name'] {
         return '';
       }
@@ -500,9 +507,9 @@ class MixedOperationsResolver {
   health(): { readonly status: boolean } {
     return { status: true };
   }
-  @ResolveField()
-  name(parent: Pick<Member, 'id'>): Member['name'] {
-    return parent.id;
+  @ResolveMultiField()
+  name(parent: Pick<Member, 'id'>): Pick<Member, 'name'> {
+    return { name: parent.id };
   }
   @MutationDecorator()
   rename(): string {
@@ -524,13 +531,13 @@ class ChainResolver {
   chain(): Pick<Chain, 'id'> {
     return { id: '1' };
   }
-  @ResolveField()
-  second(chain: Pick<Chain, 'first'>): string {
-    return chain.first.toUpperCase();
+  @ResolveMultiField()
+  second(chain: Pick<Chain, 'first'>): Pick<Chain, 'second'> {
+    return { second: chain.first.toUpperCase() };
   }
-  @ResolveField()
-  first(chain: Pick<Chain, 'id'>): string {
-    return chain.id;
+  @ResolveMultiField()
+  first(chain: Pick<Chain, 'id'>): Pick<Chain, 'first'> {
+    return { first: chain.id };
   }
 }
 @Resolver()
@@ -552,9 +559,9 @@ class AliasedThingResolver {
   load(ref: ThingRef): ThingCode {
     return { id: ref.id, $code: '' };
   }
-  @ResolveField()
-  label(parent: CodeOf<Thing>): string {
-    return parent.$code;
+  @ResolveMultiField()
+  label(parent: CodeOf<Thing>): Pick<Thing, 'label'> {
+    return { label: parent.$code };
   }
 }
 
@@ -584,9 +591,9 @@ class MethodShapeResolver {
   thing(): Pick<Thing, 'id'> {
     return { id: '1' };
   }
-  @ResolveField()
-  ['label'](parent: Pick<Thing, '$code'>): string {
-    return parent.$code;
+  @ResolveMultiField()
+  ['label'](parent: Pick<Thing, '$code'>): Pick<Thing, 'label'> {
+    return { label: parent.$code };
   }
 }
 
@@ -594,7 +601,7 @@ type Query = { id: string };
 @Resolver()
 class CollisionQueryResolver {
   @ResolveMultiField()
-  load(_ref: Pick<Query, 'id'>): Query {
+  load(_ref: Pick<Query, 'id'>): Pick<Query, keyof Query> {
     throw new Error('not found');
   }
 }
@@ -602,7 +609,7 @@ type Mutation = { id: string };
 @Resolver()
 class CollisionMutationResolver {
   @ResolveMultiField()
-  load(_ref: Pick<Mutation, 'id'>): Mutation {
+  load(_ref: Pick<Mutation, 'id'>): Pick<Mutation, keyof Mutation> {
     throw new Error('not found');
   }
 }
@@ -610,7 +617,7 @@ type Subscription = { id: string };
 @Resolver()
 class CollisionSubscriptionResolver {
   @ResolveMultiField()
-  load(_ref: Pick<Subscription, 'id'>): Subscription {
+  load(_ref: Pick<Subscription, 'id'>): Pick<Subscription, keyof Subscription> {
     throw new Error('not found');
   }
 }
@@ -618,7 +625,7 @@ type ID = { id: string };
 @Resolver()
 class CollisionIDResolver {
   @ResolveMultiField()
-  load(_ref: Pick<ID, 'id'>): ID {
+  load(_ref: Pick<ID, 'id'>): Pick<ID, keyof ID> {
     throw new Error('not found');
   }
 }
@@ -626,7 +633,7 @@ type String = { id: string };
 @Resolver()
 class CollisionStringResolver {
   @ResolveMultiField()
-  load(_ref: Pick<String, 'id'>): String {
+  load(_ref: Pick<String, 'id'>): Pick<String, keyof String> {
     throw new Error('not found');
   }
 }
@@ -634,7 +641,7 @@ type Int = { id: string };
 @Resolver()
 class CollisionIntResolver {
   @ResolveMultiField()
-  load(_ref: Pick<Int, 'id'>): Int {
+  load(_ref: Pick<Int, 'id'>): Pick<Int, keyof Int> {
     throw new Error('not found');
   }
 }
@@ -642,7 +649,7 @@ type Float = { id: string };
 @Resolver()
 class CollisionFloatResolver {
   @ResolveMultiField()
-  load(_ref: Pick<Float, 'id'>): Float {
+  load(_ref: Pick<Float, 'id'>): Pick<Float, keyof Float> {
     throw new Error('not found');
   }
 }
@@ -650,7 +657,7 @@ type Boolean = { id: string };
 @Resolver()
 class CollisionBooleanResolver {
   @ResolveMultiField()
-  load(_ref: Pick<Boolean, 'id'>): Boolean {
+  load(_ref: Pick<Boolean, 'id'>): Pick<Boolean, keyof Boolean> {
     throw new Error('not found');
   }
 }
@@ -677,15 +684,10 @@ describe('model code generation', () => {
     const runtime = await generate([MemberResolver]);
     expect(runtime.schemaSdl).toContain('type Query {\n  member: Member!\n}');
     expect(runtime.schemaSdl).toContain('type Member {\n  id: ID!\n  name: String!\n}');
-    expect(modelIn(runtime, 'Member')).toEqual({
-      kind: 'identity',
-      properties: [{ name: 'id', optional: false, value: { kind: 'scalar', name: 'ID' } }],
-    });
-    expect(fieldIn(runtime, 'Member', 'name')).toEqual({
-      kind: 'computed',
+    expect(providerFor(runtime, 'Member', 'name')).toMatchObject({
       dependencies: ['id'],
       mode: 'single',
-      value: { kind: 'scalar', name: 'string' },
+      outputs: ['name'],
     });
   });
 
@@ -698,8 +700,7 @@ describe('model code generation', () => {
     expect(runtime.schemaSdl).toContain('firstName: String!');
     expect(runtime.schemaSdl).toContain('name: String!');
     expect(runtime.schemaSdl).not.toContain('$');
-    expect(modelIn(runtime, 'Author')).toMatchObject({
-      kind: 'provided',
+    expect(providerFor(runtime, 'Author', 'firstName')).toMatchObject({
       provider: { resolver: 'AuthorResolver', method: 'values' },
       mode: 'batch',
     });
@@ -708,6 +709,7 @@ describe('model code generation', () => {
       'firstName',
       'lastName',
       '$familyNameFirst',
+      'name',
     ]);
     expect(fieldIn(runtime, 'Author', 'posts')).toEqual({
       kind: 'relation',
@@ -728,7 +730,7 @@ describe('model code generation', () => {
   it('maps declared property types and keeps private data opaque', async () => {
     const runtime = await generate([SampleResolver]);
     const property = (name: string) => propertyIn(runtime, 'Sample', name);
-    expect(modelIn(runtime, 'Sample')).toMatchObject({ kind: 'provided', mode: 'single' });
+    expect(providerFor(runtime, 'Sample', 'maybe')).toMatchObject({ mode: 'single' });
     expect(property('id')?.value).toEqual({ kind: 'scalar', name: 'string' });
     expect(property('maybe')?.value).toEqual({
       kind: 'optional',
@@ -751,13 +753,13 @@ describe('model code generation', () => {
     const runtime = await generate([CounterResolver]);
     expect(runtime.schemaSdl).toContain('labels: [String]!');
     expect(runtime.schemaSdl).not.toContain('Map');
-    expect(fieldIn(runtime, 'Counter', 'labels')).toMatchObject({ mode: 'batch' });
+    expect(providerFor(runtime, 'Counter', 'labels')).toMatchObject({ mode: 'batch' });
   });
 
   it('analyzes computed method names and overloaded methods once', async () => {
     const runtime = await generate([MethodShapeResolver]);
-    expect(propertyNames(runtime, 'Thing')).toEqual(['id', '$code']);
-    expect(fieldIn(runtime, 'Thing', 'label')).toMatchObject({ dependencies: ['$code'] });
+    expect(propertyNames(runtime, 'Thing')).toEqual(['id', '$code', 'label']);
+    expect(providerFor(runtime, 'Thing', 'label')).toMatchObject({ dependencies: ['$code'] });
   });
 
   it('accepts a provider Pick without id because the id is its input', async () => {
@@ -768,14 +770,13 @@ describe('model code generation', () => {
   it('accepts aliased Picks and a provider without null', async () => {
     const runtime = await generate([AliasedThingResolver]);
     expect(hasQuery(runtime, 'thing')).toBe(true);
-    expect(propertyNames(runtime, 'Thing')).toEqual(['id', '$code']);
-    expect(fieldIn(runtime, 'Thing', 'label')).toMatchObject({ dependencies: ['$code'] });
+    expect(propertyNames(runtime, 'Thing')).toEqual(['id', '$code', 'label']);
+    expect(providerFor(runtime, 'Thing', 'label')).toMatchObject({ dependencies: ['$code'] });
   });
 
   it('accepts a computed field depending on another computed field', async () => {
     const runtime = await generate([ChainResolver]);
-    expect(fieldIn(runtime, 'Chain', 'second')).toMatchObject({
-      kind: 'computed',
+    expect(providerFor(runtime, 'Chain', 'second')).toMatchObject({
       dependencies: ['first'],
     });
   });
@@ -803,19 +804,23 @@ describe('model code generation', () => {
     ['a Map keyed by another type', [rejecting.wrongMapKey], 'Map key must match model id type'],
     ['Promise Map values', [rejecting.promiseMapValues], 'batch Map values cannot be Promise'],
     [
-      'two providers for one model',
+      'overlapping providers for one model',
       [rejecting.duplicateProvider, rejecting.suppliedTwice],
-      'duplicate provider for model Thing',
+      'duplicate field Thing.',
     ],
     ['a numeric id', [rejecting.numericId], 'requires a non-null scalar id'],
     ['a literal union property', [rejecting.unsupportedProperty], 'unsupported public property'],
-    ['an undeclared field', [rejecting.undeclaredField], 'must be declared in Thing'],
+    ['an undeclared field', [rejecting.undeclaredField], 'provider result must be'],
     ['an unsupplied dependency', [rejecting.unsuppliedDependency], 'unknown source dependency'],
     ['a provider returning null', [rejecting.nullableProvider], 'provider result cannot be null'],
     ['a computed dependency cycle', [rejecting.dependencyCycle], 'dependency cycle Loop.first'],
     ['a dependency on a relation', [rejecting.relationDependency], 'dependency up is a relation'],
-    ['a mismatched computed type', [rejecting.computedMismatch], 'not assignable to Score.value'],
-    ['a computed model reference', [rejecting.computedRelation], 'resolve model references'],
+    ['a mismatched computed type', [rejecting.computedMismatch], 'provider result must be'],
+    [
+      'a computed model reference',
+      [rejecting.computedRelation],
+      'unsupported public property Article.author',
+    ],
     [
       'a relation to another model',
       [rejecting.relationTarget, AuthorResolver],
@@ -832,11 +837,7 @@ describe('model code generation', () => {
       'does not fit',
     ],
     ['a property without resolver', [rejecting.missingResolver], 'Thing.label has no resolver'],
-    [
-      'a field the provider supplies',
-      [rejecting.suppliedTwice],
-      'the provider already supplies it',
-    ],
+    ['a field the provider supplies', [rejecting.suppliedTwice], 'duplicate field Thing.label'],
     ['a field resolved twice', [rejecting.resolvedTwice], 'duplicate field Thing.label'],
     ['two model types named alike', [MemberResolver, rejecting.sameName], 'already named Member'],
     ['an invalid field name', [rejecting.reservedField], 'invalid GraphQL field name'],
@@ -894,8 +895,8 @@ type MoneyValue = {
   readonly cents: number;
 };
 
-export const MoneyScalar = gqlScalar<MoneyValue>('Money', {
-  serialize: (value) => value.cents,
+export const MoneyScalar = gqlScalar('Money', {
+  serialize: (value: MoneyValue) => value.cents,
 });
 
 type PricePublic = {
@@ -948,6 +949,7 @@ it('records runtime enum mappings for root fields returning string literal union
 
 it('emits custom scalar SDL and runtime refs from GqlOutput scalar fields', async () => {
   const runtime = await generateGraphqlRuntimeForResolvers([ScalarResolver], {
+    scalars: [MoneyScalar],
     tsconfig,
   });
 
@@ -959,9 +961,7 @@ it('emits custom scalar SDL and runtime refs from GqlOutput scalar fields', asyn
   label: String!
   amount: Money!
 }`);
-  expect(runtime.scalarRefs).toEqual({
-    Money: { modulePath: __filename, exportName: 'MoneyScalar' },
-  });
+
   expect(runtime.scalars?.['Money']?.codec.serialize).toBe(MoneyScalar.codec.serialize);
 });
 
@@ -974,7 +974,7 @@ it('emits named object union SDL and runtime member fields', async () => {
   search: [SearchResult!]!
 }`);
   expect(runtime.schemaSdl).toContain(
-    'union SearchResult = ProductSearchResult | CategorySearchResult',
+    'union SearchResult = CategorySearchResult | ProductSearchResult',
   );
   expect(runtime.schemaSdl).toContain(`type ProductSearchResult {
   productId: String!
@@ -1000,7 +1000,7 @@ class RequiredArgumentResolver {
     return { id };
   }
   @ResolveMultiField()
-  load(_ref: Pick<ContractUser, 'id'>): ContractUser | null {
+  load(_ref: Pick<ContractUser, 'id'>): Pick<ContractUser, keyof ContractUser> | null {
     return null;
   }
 }
@@ -1024,7 +1024,7 @@ it('rejects a relation whose field is not declared in the model', async () => {
 
 type Money = { readonly cents: number };
 
-export const DirectMoneyScalar = gqlScalar<Money>('Money', { serialize: (value) => value.cents });
+export const DirectMoneyScalar = gqlScalar('Money', { serialize: (value: Money) => value.cents });
 
 @Resolver()
 class DirectDataResolver {
@@ -1050,6 +1050,7 @@ describe('direct-value @Query', () => {
     await expect(
       generateGraphqlRuntimeForResolvers(resolvers, {
         tsconfig,
+        scalars: [DirectMoneyScalar],
       }),
     ).rejects.toThrow(/type name conflict: Money/);
   });

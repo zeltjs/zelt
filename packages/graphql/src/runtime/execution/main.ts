@@ -14,6 +14,7 @@ import {
   GraphQLObjectType,
   GraphQLScalarType,
   GraphQLUnionType,
+  isSpecifiedScalarType,
   parse,
   specifiedRules,
   validate,
@@ -280,18 +281,26 @@ const attachEnumFieldResolvers = (
   }
 };
 
+/** @throws {Error} */
+const registeredCodec = (runtime: GeneratedGraphqlRuntime, name: string) => {
+  const scalar = readOwnEntry(runtime.scalars, name);
+  if (scalar?.name !== name)
+    throw new Error(`GraphQL scalar ${name} has no codec; add it to graphql({ scalars })`);
+  return scalar.codec;
+};
+/** @throws {Error} */
 const attachScalarSerializers = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
   captureCallbackErrors: boolean,
 ): void => {
-  for (const [typeName, scalar] of Object.entries(runtime.scalars ?? {})) {
-    const type = schema.getType(typeName);
-    if (!(type instanceof GraphQLScalarType)) continue;
-    const serialize = scalar.codec.serialize;
-    if (typeof serialize !== 'function') continue;
-    const coerceOutput = (value: unknown): unknown =>
-      Reflect.apply(serialize, scalar.codec, [value]);
+  for (const type of Object.values(schema.getTypeMap())) {
+    if (!(type instanceof GraphQLScalarType) || isSpecifiedScalarType(type)) continue;
+    const codec = registeredCodec(runtime, type.name);
+    const { serialize } = codec;
+    if (typeof serialize !== 'function')
+      throw new Error(`GraphQL scalar ${type.name} has no serialize`);
+    const coerceOutput = (value: unknown): unknown => Reflect.apply(serialize, codec, [value]);
     type.coerceOutputValue = captureCallbackErrors
       ? guardGraphqlScalarOutput(coerceOutput)
       : coerceOutput;
@@ -356,6 +365,7 @@ const enrichValidationErrors = (result: ExecutionResult): ExecutionResult => {
   return { ...result, errors: result.errors.map(enrichValidationError) };
 };
 
+/** @throws {Error} */
 const attachRuntimeCallbacks = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
