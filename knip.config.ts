@@ -89,11 +89,6 @@ const config: KnipConfig = {
         'src/features/scheduler/index.ts',
       ],
     },
-    'packages/graphql': {
-      // gql-args-sample.lib.ts is a test fixture imported by generate-sdl.test.ts
-      // for AST-based import resolution testing (must be a separate file)
-      ignore: ['src/gql-args-sample.lib.ts'],
-    },
     'packages/hono-client': {
       // Portable AppType tests need real files for TypeScript program resolution.
       ignore: ['src/generator/test/fixtures/**'],

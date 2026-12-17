@@ -14,7 +14,7 @@ export default mergeConfig(
       alias: [
         {
           find: '@zeltjs/graphql/codegen',
-          replacement: resolve(__dirname, '../graphql/src/codegen.ts'),
+          replacement: resolve(__dirname, '../graphql/src/codegen/codegen.ts'),
         },
         { find: '@zeltjs/graphql', replacement: resolve(__dirname, '../graphql/src/index.ts') },
         { find: '@zeltjs/cli', replacement: resolve(__dirname, '../cli/src/index.ts') },
