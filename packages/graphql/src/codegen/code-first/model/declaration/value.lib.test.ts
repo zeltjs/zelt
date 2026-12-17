@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { read } from '../_fixtures/model-subject';
+import { read } from '../../../../test/fixtures/model-subject';
 import { readModelValue } from './value.lib';
 
 describe('model property value', () => {

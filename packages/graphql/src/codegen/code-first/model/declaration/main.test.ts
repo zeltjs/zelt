@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { outcome, read } from '../_fixtures/model-subject';
+import { outcome, read } from '../../../../test/fixtures/model-subject';
 import { readModelDeclaration } from './main';
 
 describe('model declaration', () => {
