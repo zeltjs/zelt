@@ -37,5 +37,7 @@ type GqlAnyValue =
 
 export type GqlOutput<TScalar> =
   TScalar extends GqlScalar<infer TName, infer TOutput>
-    ? (unknown extends TOutput ? GqlAnyValue : TOutput) & GqlScalarBrand<TName>
+    ? unknown extends TOutput
+      ? GqlAnyValue & GqlScalarBrand<TName>
+      : (NonNullable<TOutput> & GqlScalarBrand<TName>) | Extract<TOutput, null | undefined>
     : never;

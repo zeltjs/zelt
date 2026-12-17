@@ -1,7 +1,15 @@
+import { createMethodDecorator } from '@zeltjs/decorator-metadata';
 import { expect, it } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
 import type { GqlOutput } from '../../index';
-import { createGraphqlExecutor, gqlScalar, Query, ResolveMultiField, Resolver } from '../../index';
+import {
+  createGraphqlExecutor,
+  gqlScalar,
+  Query,
+  Relation,
+  ResolveMultiField,
+  Resolver,
+} from '../../index';
 import { tsconfig } from '../fixtures/tsconfig';
 
 const millis = gqlScalar('EpochMillis', { serialize: (n: number) => `ms:${n}` });
@@ -126,4 +134,170 @@ it('rejects two codecs with the same scalar name', async () => {
   await expect(
     generateGraphqlRuntimeForResolvers([Slots], { tsconfig, scalars: [millis, millis] }),
   ).rejects.toThrow('Duplicate GraphQL scalar: EpochMillis');
+});
+
+const nullable = gqlScalar('MaybeTime', { serialize: (n: number | null | undefined) => n });
+type MaybeTime = GqlOutput<typeof nullable>;
+type EventRow = { id: string; time: MaybeTime };
+@Resolver()
+class Events {
+  @Query()
+  event(): Pick<EventRow, 'id'> {
+    return { id: 'e' };
+  }
+  @ResolveMultiField()
+  timestamp(_row: Pick<EventRow, 'id'>): Pick<EventRow, 'time'> {
+    return { time: null };
+  }
+  @Query()
+  directTime(): MaybeTime {
+    return undefined;
+  }
+}
+
+it('retains nullish codec outputs on model and direct fields', async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers([Events], {
+    tsconfig,
+    scalars: [nullable],
+  });
+  expect(runtime.schemaSdl).toContain('time: MaybeTime\n');
+  expect(runtime.schemaSdl).toContain('directTime: MaybeTime\n');
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [Events],
+    resolveResolver: () => new Events(),
+  });
+  expect(await execute({ query: '{ event { time } directTime }' })).toEqual({
+    data: { event: { time: null }, directTime: null },
+  });
+});
+
+@Resolver()
+class LiteralOutputs {
+  @Query()
+  code(): 'A' & { brand: 'Code' } {
+    throw new Error('not called');
+  }
+  @Query()
+  rank(): 1 & { brand: 'Rank' } {
+    throw new Error('not called');
+  }
+  @createMethodDecorator({ kind: 'other' })
+  helper(): void {}
+}
+it('maps branded literals and ignores decorated non-GraphQL helpers', async () => {
+  const { schemaSdl } = await generateGraphqlRuntimeForResolvers([LiteralOutputs], { tsconfig });
+  expect(schemaSdl).toContain('code: String!');
+  expect(schemaSdl).toContain('rank: Float!');
+  expect(schemaSdl).not.toContain('helper');
+});
+
+type TreeNode = { id: string; next: TreeNode };
+@Resolver()
+class IdOnly {
+  @Relation()
+  next(row: Pick<TreeNode, 'id'>): Pick<TreeNode, 'id'> {
+    return row;
+  }
+  @ResolveMultiField()
+  copy(row: Pick<TreeNode, 'next'>): Pick<TreeNode, 'id'> {
+    return row.next;
+  }
+}
+it('rejects a provider that only returns the existing id', async () => {
+  await expect(generateGraphqlRuntimeForResolvers([IdOnly], { tsconfig })).rejects.toThrow(
+    'provider must supply at least one field other than id',
+  );
+});
+
+class DifferentRow {
+  get id() {
+    return 'other';
+  }
+  readonly at = 1;
+}
+@Resolver()
+class DifferentId {
+  @Query()
+  item(): Pick<RecordModel, 'id'> {
+    return { id: 'requested' };
+  }
+  @ResolveMultiField()
+  load(_row: Pick<RecordModel, 'id'>): Pick<RecordModel, 'id' | 'at'> {
+    return new DifferentRow();
+  }
+}
+it('checks a supplied id even when it is a prototype getter', async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers([DifferentId], {
+    tsconfig,
+    scalars: [millis],
+  });
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [DifferentId],
+    resolveResolver: () => new DifferentId(),
+  });
+  const result = await execute({ query: '{item {at}}' });
+  expect(result.errors?.[0]?.message).toContain('mismatched id');
+});
+
+type Status = 'active' | 'on_hold';
+type Details = { status: Status; count: number };
+type Ticket = {
+  id: string;
+  status: Status;
+  previous: readonly (Status | null)[] | null;
+  details: Details;
+  priority: 'high' | 'low';
+};
+@Resolver()
+class Tickets {
+  @Query()
+  current(): Status {
+    return 'on_hold';
+  }
+  @Query()
+  ticket(): Pick<Ticket, 'id'> {
+    return { id: 't' };
+  }
+  @ResolveMultiField()
+  summary(
+    row: Pick<Ticket, 'id'>,
+  ): Pick<Ticket, 'id' | 'status' | 'previous' | 'details' | 'priority'> {
+    return {
+      id: row.id,
+      status: 'on_hold',
+      priority: 'high',
+      previous: ['active', null],
+      details: { count: 1, status: 'active' },
+    };
+  }
+}
+it('shares enum definitions and wire values across direct, model and nested outputs', async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers([Tickets], { tsconfig });
+  expect(runtime.schemaSdl.match(/enum Status\b/g)).toHaveLength(1);
+  expect(runtime.schemaSdl).toContain('status: Status!');
+  expect(runtime.schemaSdl).toContain('previous: [Status]');
+  expect(runtime.schemaSdl).toContain('priority: TicketPriority!');
+  expect(runtime.schemaSdl.match(/enum /g)).toHaveLength(2);
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [Tickets],
+    resolveResolver: () => new Tickets(),
+  });
+  expect(
+    await execute({
+      query: '{ current ticket {status priority previous details {status count}} }',
+    }),
+  ).toEqual({
+    data: {
+      current: 'ON_HOLD',
+      ticket: {
+        status: 'ON_HOLD',
+        priority: 'HIGH',
+        previous: ['ACTIVE', null],
+        details: { status: 'ACTIVE', count: 1 },
+      },
+    },
+  });
 });

@@ -1,12 +1,10 @@
 import type {
   GraphqlModelBinding,
-  GraphqlModelDefinition,
   GraphqlModelField,
-  GraphqlModelProperty,
   GraphqlProvider,
 } from '../../../runtime/model.types';
-import type { ModelDeclaration } from './declaration/main';
-import { isScalarId, readModelDeclaration, readModelProperty } from './declaration/main';
+import type { ModelDeclaration, ModelPlan } from './declaration/main';
+import { readModelDeclaration } from './declaration/main';
 import type { ModelOperation } from './operation/main';
 import type { ModelMethod } from './resolver.types';
 import type { ModelTypeReader } from './typescript/main';
@@ -19,7 +17,7 @@ type Resolved = { readonly field: GraphqlModelField; readonly binding: GraphqlMo
 
 /** Every model with its definition, and every GraphQL field with the method resolving it. */
 export type ModelContract = {
-  readonly models: ReadonlyMap<string, GraphqlModelDefinition>;
+  readonly models: ReadonlyMap<string, ModelPlan>;
   readonly fields: ReadonlyMap<string, ReadonlyMap<string, Resolved>>;
 };
 
@@ -62,24 +60,6 @@ const collectModels = (
     }
   }
   return ok(models);
-};
-
-/** The properties a reference is hydrated with; they always include a scalar id. */
-const hydratedProperties = (
-  model: Model,
-  method: ModelMethod,
-  keys: readonly string[],
-  reader: ModelTypeReader,
-): Result<readonly GraphqlModelProperty[]> => {
-  const properties: GraphqlModelProperty[] = [];
-  for (const key of keys) {
-    const property = readModelProperty(model.declaration, key, reader);
-    if (property.kind === 'rejected') return at(method, property.reason);
-    properties.push(property.value);
-  }
-  if (!properties.some(isScalarId))
-    return at(method, `model ${model.declaration.name} requires a non-null scalar id`);
-  return ok(properties);
 };
 
 /** The GraphQL field an operation resolves and the type that owns it. */
@@ -166,7 +146,7 @@ const collectSources = (
       provider: bindingOf(method),
       dependencies: parent.ref.keys,
       mode: parent.batch ? 'batch' : 'single',
-      outputs: supplies.filter((key) => key !== 'id'),
+      outputs: supplies,
     }),
   );
   for (const operation of providers) {
@@ -184,16 +164,13 @@ const defineModel = (
   model: Model,
   providers: readonly Provider[],
   relations: ReadonlyMap<string, Resolved>,
-  reader: ModelTypeReader,
-): Result<GraphqlModelDefinition> => {
+): Result<ModelPlan> => {
   const { name, properties } = model.declaration;
   const collected = collectSources(name, providers, relations);
   if (collected.kind === 'rejected') return collected;
   const { sources, groups } = collected.value;
   const checked = validateDependencies(model, sources, relations);
   if (checked.kind === 'rejected') return checked;
-  const hydrated = hydratedProperties(model, model.origin, ['id', ...sources.keys()], reader);
-  if (hydrated.kind === 'rejected') return hydrated;
   const missing = [...properties.keys()].find(
     (key) => key !== 'id' && !sources.has(key) && !relations.has(key),
   );
@@ -202,12 +179,7 @@ const defineModel = (
       model.origin,
       `${name}.${missing} has no resolver; supply it from @ResolveMultiField or @Relation`,
     );
-  const props = hydrated.value;
-  return ok(
-    groups.length === 0
-      ? { kind: 'identity', properties: props }
-      : { kind: 'grouped', properties: props, providers: groups },
-  );
+  return ok({ declaration: model.declaration, keys: ['id', ...sources.keys()], providers: groups });
 };
 
 const groupOperations = (
@@ -240,15 +212,10 @@ export const resolveOwnership = (
     const grouped = groupOperations(operations, models);
     if (grouped.kind === 'rejected') return grouped;
     const { fields, providers } = grouped.value;
-    const definitions = new Map<string, GraphqlModelDefinition>();
+    const definitions = new Map<string, ModelPlan>();
     for (const [type, model] of models) {
       const name = model.declaration.name;
-      const result = defineModel(
-        model,
-        providers.get(type) ?? [],
-        fields.get(name) ?? new Map(),
-        reader,
-      );
+      const result = defineModel(model, providers.get(type) ?? [], fields.get(name) ?? new Map());
       if (result.kind === 'rejected') return result;
       definitions.set(name, result.value);
     }

@@ -199,17 +199,9 @@ class UnsupportedComputedResolver {
 }
 
 @Resolver()
-class LiteralComputedResolver {
-  @ResolveMultiField()
-  state(_post: Pick<OpaqueModel, 'id'>): Pick<OpaqueModel, 'state'> {
-    return { state: 'on' };
-  }
-}
-
-@Resolver()
 class BigintComputedResolver {
   @ResolveMultiField()
-  big(_post: Pick<OpaqueModel, 'id'>): Pick<OpaqueModel, 'big'> {
+  big(_post: Pick<BigModel, 'id'>): Pick<BigModel, 'big'> {
     return { big: 1n };
   }
 }
@@ -218,9 +210,8 @@ type WrongMapKey = { readonly id: ID<PostId>; readonly broken: string };
 type OpaqueModel = {
   readonly id: ID;
   readonly date: Date;
-  readonly state: 'on' | 'off';
-  readonly big: bigint;
 };
+type BigModel = { readonly id: ID; readonly big: bigint };
 
 @Resolver()
 class MissingAugmentedResolver extends GeneratedUserResolver {}
@@ -240,8 +231,7 @@ it.each([
   [DuplicateColumnResolver, 'duplicate field GeneratedUser.firstName'],
   [WrongMapKeyResolver, 'Map key must match model id type'],
   [UnsupportedComputedResolver, 'unsupported public property OpaqueModel.date'],
-  [LiteralComputedResolver, 'unsupported public property OpaqueModel.state'],
-  [BigintComputedResolver, 'unsupported public property OpaqueModel.big'],
+  [BigintComputedResolver, 'unsupported public property BigModel.big'],
   [MissingAugmentedResolver, 'GeneratedUser.displayName has no resolver'],
 ])('rejects invalid generated-model extensions: %s', async (resolver, message) => {
   await expect(generateGraphqlRuntimeForResolvers([resolver], { tsconfig })).rejects.toThrow(

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { GqlOutput } from '../index';
 import {
   computeGraphqlPrebuiltHash,
@@ -274,6 +274,7 @@ describe('generateGraphqlSdl', () => {
     if (!contribution) throw new Error('missing contribution');
     const runtimeFile = resolve(cwd, `${contribution.importPath.replace('./', '.zelt/')}.ts`);
     const generated = await readFile(runtimeFile, 'utf8');
+    expectTypeOf<Parameters<typeof generateGraphqlSdl>[1]>().not.toHaveProperty('scalars');
     expect(generated).not.toContain('PluginMoneyScalar');
     expect(generated).toContain('scalar Money');
 

@@ -33,7 +33,7 @@ export type GraphqlPluginOptions = {
   readonly schemaResolver?: GenerateSdlOptions['schemaResolver'];
 };
 
-export type GenerateGraphqlSdlOptions = GenerateSdlOptions & {
+export type GenerateGraphqlSdlOptions = GraphqlPluginOptions & {
   readonly cwd: string;
 };
 

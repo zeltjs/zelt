@@ -1,10 +1,7 @@
-import type { ClassMetadata } from '@zeltjs/decorator-metadata/inspect';
 import type { GraphqlOperationKind } from '../../../authoring/graphql.decorator';
 export type ModelResolverInput = {
-  readonly hasArgs: (method: import('typescript').MethodDeclaration) => boolean;
   readonly resolver: string;
-  readonly metadata: ClassMetadata;
-  readonly classNode: import('typescript').ClassDeclaration;
+  readonly methods: readonly ModelMethod[];
   readonly checker: import('typescript').TypeChecker;
   readonly ts: typeof import('typescript');
 };

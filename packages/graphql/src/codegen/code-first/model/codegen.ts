@@ -1,5 +1,6 @@
 import type { GraphqlModelDefinition, GraphqlModelField } from '../../../runtime/model.types';
-import { readModelMethods } from './method.lib';
+import { readModelDefinition } from './declaration/main';
+
 import type { ModelOperation } from './operation/main';
 import { notAModelOperation, readModelOperation } from './operation/main';
 import { resolveOwnership } from './ownership.lib';
@@ -64,10 +65,13 @@ const record = <T, U>(entries: ReadonlyMap<string, T>, map: (value: T) => U): Re
  *
  * @throws {Error} from codegen.ts:fail
  */
-export const analyzeGraphqlModels = (inputs: readonly ModelResolverInput[]): ModelAnalysis => {
+export const analyzeGraphqlModels = (
+  inputs: readonly ModelResolverInput[],
+  typeCtx: import('../output/codegen').GraphqlTypeContext,
+): ModelAnalysis => {
   const classes = inputs.map((input) => {
     const reader: ModelTypeReader = { checker: input.checker, ts: input.ts };
-    const reads = readModelMethods(input, reader).map((method) => ({
+    const reads = input.methods.map((method) => ({
       method,
       operation: readModelOperation(method, reader),
     }));
@@ -84,8 +88,12 @@ export const analyzeGraphqlModels = (inputs: readonly ModelResolverInput[]): Mod
   const contract = resolveOwnership(operations, first.reader);
   if (contract.kind === 'rejected') fail(contract.reason);
   const { models, fields } = contract.value;
+  for (const name of models.keys()) typeCtx.typeNames.set(name, 'model');
   return {
-    models: record(models, (definition) => definition),
+    models: record(models, (plan) => {
+      const definition = readModelDefinition(plan, first.reader, typeCtx);
+      return definition.kind === 'ok' ? definition.value : fail(definition.reason);
+    }),
     fields: record(fields, (owned) => record(owned, ({ field }) => field)),
     bindings: record(fields, (owned) => record(owned, ({ binding }) => binding)),
     modelMethods: groupByResolver(operations),

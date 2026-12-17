@@ -77,6 +77,11 @@ const matchesScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
 
 const matchesValue = (value: unknown, descriptor: GraphqlModelValue): boolean =>
   match(descriptor)
+    .with({ kind: 'enum' }, () => typeof value === 'string')
+    .with(
+      { kind: 'object' },
+      () => typeof value === 'object' && value !== null && !Array.isArray(value),
+    )
     .with({ kind: 'customScalar' }, () => value != null)
     .with({ kind: 'opaque' }, () => true)
     .with({ kind: 'scalar' }, ({ name }) => matchesScalar(value, name))
@@ -353,7 +358,9 @@ const readGroup = (
 ): Promise<Slot> => {
   const group = definition.providers.find((item) => item.outputs.includes(name));
   if (!group) throw new Error(`GraphQL model property has no resolver: ${model}.${name}`);
-  const properties = definition.properties.filter((p) => group.outputs.includes(p.name));
+  const properties = definition.properties.filter(
+    (p) => p.name === 'id' || group.outputs.includes(p.name),
+  );
   return readSupplied(
     operation,
     model,

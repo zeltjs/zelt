@@ -1,9 +1,13 @@
-import type { GraphqlModelProperty } from '../../../../runtime/model.types';
+import type {
+  GraphqlModelDefinition,
+  GraphqlModelProperty,
+  GraphqlProvider,
+} from '../../../../runtime/model.types';
 import type { ModelTypeReader } from '../typescript/main';
 import { typeText } from '../typescript/main';
 import type { Result } from '../typescript/read.types';
 import { ok, rejected } from '../typescript/read.types';
-import { isPublicValue, readModelValue } from './value.lib';
+import { readModelValue } from './value.lib';
 
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
@@ -42,25 +46,57 @@ export const readModelDeclaration = (
 };
 
 /** A property is public unless its name starts with `$`; public ones must have a GraphQL value. */
-export const readModelProperty = (
+const readModelProperty = (
   model: ModelDeclaration,
   name: string,
   reader: ModelTypeReader,
+  ctx: import('../../output/codegen').GraphqlTypeContext,
 ): Result<GraphqlModelProperty> => {
   const symbol = model.properties.get(name);
   if (!symbol) return rejected(`${model.name} has no property ${name}`);
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
-  const result = readModelValue(reader.checker.getTypeOfSymbol(symbol), reader);
-  if (result.kind === 'rejected') return rejected(`${model.name}.${name}: ${result.reason}`);
-  const value = result.value;
-  if (name.startsWith('$')) return ok({ name, optional, value });
+  if (name.startsWith('$')) return ok({ name, optional, value: { kind: 'opaque' } });
   if (!isPublicName(name)) return rejected(`invalid public property ${name}`);
-  if (!isPublicValue(value)) return rejected(`unsupported public property ${model.name}.${name}`);
-  return ok({ name, optional, value });
+  const result = readModelValue(
+    reader.checker.getTypeOfSymbol(symbol),
+    reader,
+    ctx,
+    model.name,
+    name,
+  );
+  if (result.kind === 'rejected')
+    return rejected(`unsupported public property ${model.name}.${name}: ${result.reason}`);
+  return ok({ name, optional, value: result.value });
 };
 
-export const isScalarId = (property: GraphqlModelProperty): boolean =>
+const isScalarId = (property: GraphqlModelProperty): boolean =>
   property.name === 'id' &&
   !property.optional &&
   property.value.kind === 'scalar' &&
   (property.value.name === 'ID' || property.value.name === 'string');
+
+export const readModelDefinition = (
+  plan: ModelPlan,
+  reader: ModelTypeReader,
+  ctx: import('../../output/codegen').GraphqlTypeContext,
+): Result<GraphqlModelDefinition> => {
+  const properties: GraphqlModelProperty[] = [];
+  for (const key of plan.keys) {
+    const property = readModelProperty(plan.declaration, key, reader, ctx);
+    if (property.kind === 'rejected') return property;
+    properties.push(property.value);
+  }
+  if (!properties.some(isScalarId))
+    return rejected(`model ${plan.declaration.name} requires a non-null scalar id`);
+  return ok(
+    plan.providers.length === 0
+      ? { kind: 'identity', properties }
+      : { kind: 'grouped', properties, providers: plan.providers },
+  );
+};
+
+export type ModelPlan = {
+  readonly declaration: ModelDeclaration;
+  readonly keys: readonly string[];
+  readonly providers: readonly GraphqlProvider[];
+};

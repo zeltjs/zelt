@@ -152,7 +152,7 @@ const normalizeEnumScalar = (value: unknown, mapping: Readonly<Record<string, st
 
 const normalizeEnumValue = (value: unknown, mapping: Readonly<Record<string, string>>): unknown =>
   Array.isArray(value)
-    ? value.map((element: unknown) => normalizeEnumScalar(element, mapping))
+    ? value.map((element: unknown) => normalizeEnumValue(element, mapping))
     : normalizeEnumScalar(value, mapping);
 
 type BoundFieldResolver = (

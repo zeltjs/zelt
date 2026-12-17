@@ -42,6 +42,15 @@ const internalBindings = (statement: ts.Statement, file: ts.SourceFile): readonl
 };
 
 describe('schema generation', () => {
+  it('keeps identity-only models without generating an empty provider', () => {
+    const result = readSchema({ tokens: sqliteTable('tokens', { id: text().primaryKey() }) });
+    if (result.kind !== 'success') throw new Error(result.message);
+    const code = renderModels(result.models, options);
+    expect(code).toContain('readonly id: ID<');
+    expect(code).not.toContain('$ResolveMultiField');
+    expect(code).not.toContain('#database');
+  });
+
   it('emits inferred column types, generic IDs, hidden fields, and abstract batch resolvers', () => {
     const result = readSchema(schema);
     expect(result.kind).toBe('success');

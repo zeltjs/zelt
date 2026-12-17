@@ -1,9 +1,11 @@
 import type { TypedPropertyInfo, TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { match } from 'ts-pattern';
+import type { GraphqlModelScalar, GraphqlModelValue } from '../../../runtime/model.types';
+import { renderOutputValue } from '../../../runtime/model.types';
 
 type GraphqlTypeRef = {
-  readonly type: string;
-  readonly nullable: boolean;
+  readonly value: GraphqlModelValue;
+  readonly enumValues?: readonly string[];
 };
 
 type GraphqlObjectDefinition = {
@@ -37,6 +39,7 @@ type GraphqlPromiseTypeInfo = {
 };
 
 type GraphqlUnionTypeInfo = {
+  readonly name?: string;
   kind: 'union';
   readonly types: readonly GraphqlOutputTypeInfo[];
 };
@@ -132,11 +135,9 @@ export const createGraphqlTypeContext = (
   referencedTypes: new Set(),
 });
 
-const primitiveMap: Record<string, string | undefined> = {
-  string: 'String',
-  number: 'Float',
-  boolean: 'Boolean',
-};
+const scalarRef = (name: GraphqlModelScalar): GraphqlTypeRef => ({
+  value: { kind: 'scalar', name },
+});
 
 const isInternalBrandProperty = (name: string): boolean => name.startsWith('__@');
 
@@ -177,8 +178,6 @@ const claimTypeName = (
   return name;
 };
 
-const renderType = (ref: GraphqlTypeRef): string => (ref.nullable ? ref.type : `${ref.type}!`);
-
 const isNullishType = (type: GraphqlOutputTypeInfo): boolean =>
   type.kind === 'primitive' && (type.type === 'null' || type.type === 'undefined');
 
@@ -191,13 +190,6 @@ const getStringLiteralValues = (
     values.push(type.value);
   }
   return values;
-};
-
-const getStringLiteralUnionValues = (
-  type: GraphqlOutputTypeInfo,
-): readonly string[] | undefined => {
-  if (type.kind !== 'union') return undefined;
-  return getStringLiteralValues(type.types.filter((t) => !isNullishType(t)));
 };
 
 /** @throws {Error} */
@@ -218,7 +210,10 @@ const ensureEnum = (
     }
   }
   ctx.enums.set(enumName, { name: enumName, values: enumValues });
-  return { type: enumName, nullable: false };
+  return {
+    value: { kind: 'enum', name: enumName },
+    enumValues: values,
+  };
 };
 
 /** @throws {Error} */
@@ -236,8 +231,8 @@ const ensureObject = (ctx: GraphqlTypeContext, name: string): GraphqlObjectDefin
  * and the registration.
  * @throws {Error}
  */
-export const ensureScalar = (ctx: GraphqlTypeContext, name: string): GraphqlTypeRef => {
-  if (name === 'ID') return { type: 'ID', nullable: false };
+const ensureScalar = (ctx: GraphqlTypeContext, name: string): GraphqlTypeRef => {
+  if (name === 'ID') return scalarRef('ID');
   if (!ctx.registeredScalars.has(name)) {
     throw new Error(`GraphQL scalar ${name} is not registered; add it to graphql({ scalars })`);
   }
@@ -247,7 +242,7 @@ export const ensureScalar = (ctx: GraphqlTypeContext, name: string): GraphqlType
   }
   ctx.typeNames.set(name, 'scalar');
   ctx.scalars.set(name, { name });
-  return { type: name, nullable: false };
+  return { value: { kind: 'customScalar', name } };
 };
 
 /** @throws {Error} */
@@ -266,21 +261,6 @@ const addFieldDefinition = (
 // Records the TS literal -> GraphQL enum value mapping so the generated
 // runtime can convert resolver return values (e.g. 'low_stock' -> LOW_STOCK).
 // Used for both object fields and Query/Mutation root fields.
-export const addEnumFieldMappingForType = (
-  ctx: GraphqlTypeContext,
-  objectName: string,
-  fieldName: string,
-  type: GraphqlOutputTypeInfo,
-): void => {
-  if (type.kind === 'graphqlScalar' || type.kind === 'graphqlNamedUnion') return;
-  const awaited = type.kind === 'promise' ? type.inner : type;
-  const unwrapped = awaited.kind === 'array' ? awaited.items : awaited;
-  const values = getStringLiteralUnionValues(unwrapped);
-  if (values) {
-    addEnumFieldMapping(ctx, objectName, fieldName, values);
-  }
-};
-
 const addEnumFieldMapping = (
   ctx: GraphqlTypeContext,
   objectName: string,
@@ -320,7 +300,16 @@ const convertObject = (
     );
   }
 
-  return { type: object.name, nullable: false };
+  return { value: { kind: 'object', name: object.name } };
+};
+
+// GraphQL has one nullable marker, while provider validation distinguishes null from undefined.
+const wrapNullish = (ref: GraphqlTypeRef, nullable: boolean, optional: boolean): GraphqlTypeRef => {
+  const inner: GraphqlModelValue = nullable ? { kind: 'nullable', inner: ref.value } : ref.value;
+  return {
+    ...ref,
+    value: optional ? { kind: 'optional', inner } : inner,
+  };
 };
 
 /** @throws {Error} */
@@ -330,11 +319,12 @@ const convertUnion = (
   nameHint: string | undefined,
 ): GraphqlTypeRef => {
   const nonNullishTypes = type.types.filter((t) => !isNullishType(t));
-  const nullable = nonNullishTypes.length !== type.types.length;
+  const nullable = type.types.some((t) => t.kind === 'primitive' && t.type === 'null');
+  const optional = type.types.some((t) => t.kind === 'primitive' && t.type === 'undefined');
   const stringLiteralValues = getStringLiteralValues(nonNullishTypes);
   if (stringLiteralValues) {
-    const enumRef = ensureEnum(ctx, nameHint, stringLiteralValues);
-    return { ...enumRef, nullable };
+    const enumRef = ensureEnum(ctx, type.name ?? nameHint, stringLiteralValues);
+    return wrapNullish(enumRef, nullable, optional);
   }
 
   if (nonNullishTypes.length === 1) {
@@ -343,7 +333,7 @@ const convertUnion = (
       ctx,
       nameHint,
     );
-    return { ...inner, nullable: inner.nullable || nullable };
+    return wrapNullish(inner, nullable, optional);
   }
 
   throw new Error('GraphQL output union support is limited to nullable values and string enums');
@@ -358,7 +348,7 @@ const ensureNamedUnion = (
   const members = type.members.map((member) => {
     const objectName = toGraphqlTypeName(member.name);
     const ref = convertTypeInfoToGraphqlRef(member.type, ctx, objectName);
-    if (ref.type !== objectName || ref.nullable) {
+    if (ref.value.kind !== 'object' || ref.value.name !== objectName) {
       throw new Error(
         `GraphQL union member must be a named object type: ${unionName}.${objectName}`,
       );
@@ -382,7 +372,7 @@ const ensureNamedUnion = (
   }
   ctx.unions.set(unionName, { name: unionName, members: memberNames });
   ctx.unionFields.set(unionName, new Map(members.map((member) => [member.name, member.fields])));
-  return { type: unionName, nullable: type.nullable };
+  return wrapNullish({ value: { kind: 'object', name: unionName } }, type.nullable, false);
 };
 
 /** @throws {Error} */
@@ -390,15 +380,13 @@ const convertPrimitive = (type: TypeInfo & { kind: 'primitive' }): GraphqlTypeRe
   if (type.type === 'null' || type.type === 'undefined') {
     throw new Error(`Bare ${type.type} GraphQL output type is not supported`);
   }
-  const mapped = primitiveMap[type.type];
-  if (!mapped) throw new Error(`Unsupported GraphQL primitive output type: ${type.type}`);
-  return { type: mapped, nullable: false };
+  return scalarRef(type.type);
 };
 
 const convertLiteral = (type: TypeInfo & { kind: 'literal' }): GraphqlTypeRef => {
-  if (typeof type.value === 'string') return { type: 'String', nullable: false };
-  if (typeof type.value === 'number') return { type: 'Float', nullable: false };
-  return { type: 'Boolean', nullable: false };
+  if (typeof type.value === 'string') return scalarRef('string');
+  if (typeof type.value === 'number') return scalarRef('number');
+  return scalarRef('boolean');
 };
 
 /** @throws {Error} */
@@ -411,24 +399,23 @@ export const convertTypeInfoToGraphqlRef = (
   if (type.kind === 'graphqlNamedUnion') return ensureNamedUnion(type, ctx);
 
   return match(type)
+    .returnType<GraphqlTypeRef>()
     .with({ kind: 'primitive' }, convertPrimitive)
     .with({ kind: 'literal' }, convertLiteral)
     .with({ kind: 'array' }, (t) => {
       const inner = convertTypeInfoToGraphqlRef(t.items, ctx, nameHint);
-      return { type: `[${renderType(inner)}]`, nullable: false };
+      return {
+        value: { kind: 'array', item: inner.value },
+        ...(inner.enumValues && { enumValues: inner.enumValues }),
+      };
     })
     .with({ kind: 'object' }, (t) => convertObject(t, ctx, nameHint))
     .with({ kind: 'union' }, (t) => convertUnion(t, ctx, nameHint))
     .with({ kind: 'promise' }, (t) => convertTypeInfoToGraphqlRef(t.inner, ctx, nameHint))
-    .with({ kind: 'named' }, (t) => {
+    .with({ kind: 'named' }, { kind: 'ref' }, (t) => {
       const name = toGraphqlTypeName(t.name);
       ctx.referencedTypes.add(name);
-      return { type: name, nullable: false };
-    })
-    .with({ kind: 'ref' }, (t) => {
-      const name = toGraphqlTypeName(t.name);
-      ctx.referencedTypes.add(name);
-      return { type: name, nullable: false };
+      return { value: { kind: 'object', name } };
     })
     .with({ kind: 'unknown' }, () => {
       throw new Error('Unsupported GraphQL unknown output type');
@@ -452,14 +439,22 @@ export const addGraphqlField = (
     throw new Error(`Invalid GraphQL field name: ${objectName}.${fieldName}`);
   }
   const object = ensureObject(ctx, objectName);
-  const ref = convertTypeInfoToGraphqlRef(type, ctx, typeNameHint);
-  const fieldRef = { ...ref, nullable: ref.nullable || options.nullable === true };
-  addFieldDefinition(object, fieldName, renderType(fieldRef));
+  const ref = resolveOutputField(ctx, objectName, fieldName, type, typeNameHint);
+  const value = options.nullable ? wrapNullish(ref, true, false).value : ref.value;
+  addFieldDefinition(object, fieldName, renderOutputValue(value));
+};
 
-  const enumValues = getStringLiteralUnionValues(type);
-  if (enumValues) {
-    addEnumFieldMapping(ctx, object.name, fieldName, enumValues);
-  }
+/** @throws {Error} */
+export const resolveOutputField = (
+  ctx: GraphqlTypeContext,
+  owner: string,
+  field: string,
+  type: GraphqlOutputTypeInfo,
+  hint?: string,
+): GraphqlTypeRef => {
+  const ref = convertTypeInfoToGraphqlRef(type, ctx, hint ?? owner + toPascalCase(field));
+  if (ref.enumValues) addEnumFieldMapping(ctx, owner, field, ref.enumValues);
+  return ref;
 };
 
 const printObject = (object: GraphqlObjectDefinition): string => {
@@ -500,8 +495,8 @@ export const typeInfoToGraphqlType = (
   const ctx = createGraphqlTypeContext();
   const ref = convertTypeInfoToGraphqlRef(type, ctx, nameHint);
   return {
-    type: renderType(ref),
-    nullable: ref.nullable,
+    type: renderOutputValue(ref.value),
+    nullable: ref.value.kind === 'nullable' || ref.value.kind === 'optional',
     definitions: renderGraphqlDefinitions(ctx),
   };
 };

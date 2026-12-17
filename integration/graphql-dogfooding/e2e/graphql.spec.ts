@@ -58,9 +58,12 @@ describe('GraphQL dogfooding app', () => {
     expect(schema).toContain('type Mutation');
     expect(schema).toContain('product(id: String!): ProductPublic');
     expect(schema).toContain('addCartItem(productId: String!, quantity: Int!): CartPublic!');
-    expect(schema).toContain('enum ProductPublicStatus');
-    expect(schema).toContain('enum CustomerPublicTier');
-    expect(schema).toContain('enum OrderPublicStatus');
+    expect(schema).toContain('enum ProductStatus');
+    expect(schema).toContain('enum CustomerTier');
+    expect(schema).toContain('enum OrderStatus');
+    expect(schema.match(/enum ProductCategory\b/g)).toHaveLength(1);
+    expect(schema).toContain('category: ProductCategory!');
+    expect(schema).toContain('slug: ProductCategory!');
     expect(schema).toContain('scalar ProductId');
     expect(schema).toContain('union CatalogSearchResult = CategoryPublic | ProductPublic');
 

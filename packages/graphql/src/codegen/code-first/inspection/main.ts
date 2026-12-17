@@ -2,15 +2,15 @@ import { resolve } from 'node:path';
 import type { ClassMetadata } from '@zeltjs/decorator-metadata/inspect';
 import { getOrCreateProgram, getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import type { GraphqlResolverClass } from '../../../authoring/graphql.decorator';
-import { hasGraphqlArgsCall } from '../arguments/main';
 import type { ModelResolverInput } from '../model/resolver.types';
 import type { GenerateSdlOptions } from '../options.types';
 import { getMethodTypeNames } from './method.lib';
 import type { MethodTypeNames } from './method.types';
+import { readOperations } from './operations.lib';
 
 type TS = typeof import('typescript');
 type TSClassDeclaration = import('typescript').ClassDeclaration;
-type TSMethodDeclaration = import('typescript').MethodDeclaration;
+
 type TSTypeChecker = import('typescript').TypeChecker;
 
 function toInspectableClass(cls: GraphqlResolverClass): new (...args: unknown[]) => object;
@@ -97,10 +97,9 @@ const inspectResolver = async (
   if (!found) throw new Error(`Cannot inspect GraphQL resolver ${resolver.name}`);
   return {
     resolver: resolver.name,
-    metadata: result.value,
-    ...found,
-    hasArgs: (method: TSMethodDeclaration) =>
-      hasGraphqlArgsCall(method, method.getSourceFile(), found.ts),
+    checker: found.checker,
+    ts: found.ts,
+    methods: readOperations(resolver.name, result.value, found.classNode, found),
   };
 };
 
@@ -118,15 +117,9 @@ export const readMethodTypes = (
   models: ReadonlySet<string> | undefined,
 ) => {
   const result = new Map<string, MethodTypeNames>();
-  for (const method of input.metadata.methods) {
-    if (typeof method.name !== 'string' || !method.props.length) continue;
-    const names = getMethodTypeNames(
-      input.classNode,
-      method.name,
-      input.checker,
-      input.ts,
-      models?.has(method.name) ?? false,
-    );
+  for (const method of input.methods) {
+    if (method.kind === 'relation' || method.kind === 'resolveMultiField') continue;
+    const names = getMethodTypeNames(method, input, models?.has(method.name) ?? false);
     if (names) result.set(method.name, names);
   }
   return result;

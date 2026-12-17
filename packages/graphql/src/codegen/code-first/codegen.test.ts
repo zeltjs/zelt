@@ -225,17 +225,6 @@ const rejecting = {
     }
     return NumericIdResolver;
   })(),
-  unsupportedProperty: (() => {
-    type Status = { readonly id: string; readonly state: 'on' | 'off' };
-    @Resolver()
-    class UnsupportedProperty {
-      @ResolveMultiField()
-      load(_ref: Pick<Status, 'id'>): Pick<Status, keyof Status> {
-        throw new Error('not found');
-      }
-    }
-    return UnsupportedProperty;
-  })(),
   undeclaredField: (() => {
     @Resolver()
     class UndeclaredField {
@@ -597,7 +586,7 @@ class MethodShapeResolver {
   }
 }
 
-type Query = { id: string };
+type Query = { id: string; name: string };
 @Resolver()
 class CollisionQueryResolver {
   @ResolveMultiField()
@@ -605,7 +594,7 @@ class CollisionQueryResolver {
     throw new Error('not found');
   }
 }
-type Mutation = { id: string };
+type Mutation = { id: string; name: string };
 @Resolver()
 class CollisionMutationResolver {
   @ResolveMultiField()
@@ -613,7 +602,7 @@ class CollisionMutationResolver {
     throw new Error('not found');
   }
 }
-type Subscription = { id: string };
+type Subscription = { id: string; name: string };
 @Resolver()
 class CollisionSubscriptionResolver {
   @ResolveMultiField()
@@ -621,7 +610,7 @@ class CollisionSubscriptionResolver {
     throw new Error('not found');
   }
 }
-type ID = { id: string };
+type ID = { id: string; name: string };
 @Resolver()
 class CollisionIDResolver {
   @ResolveMultiField()
@@ -629,7 +618,7 @@ class CollisionIDResolver {
     throw new Error('not found');
   }
 }
-type String = { id: string };
+type String = { id: string; name: string };
 @Resolver()
 class CollisionStringResolver {
   @ResolveMultiField()
@@ -637,7 +626,7 @@ class CollisionStringResolver {
     throw new Error('not found');
   }
 }
-type Int = { id: string };
+type Int = { id: string; name: string };
 @Resolver()
 class CollisionIntResolver {
   @ResolveMultiField()
@@ -645,7 +634,7 @@ class CollisionIntResolver {
     throw new Error('not found');
   }
 }
-type Float = { id: string };
+type Float = { id: string; name: string };
 @Resolver()
 class CollisionFloatResolver {
   @ResolveMultiField()
@@ -653,7 +642,7 @@ class CollisionFloatResolver {
     throw new Error('not found');
   }
 }
-type Boolean = { id: string };
+type Boolean = { id: string; name: string };
 @Resolver()
 class CollisionBooleanResolver {
   @ResolveMultiField()
@@ -809,7 +798,6 @@ describe('model code generation', () => {
       'duplicate field Thing.',
     ],
     ['a numeric id', [rejecting.numericId], 'requires a non-null scalar id'],
-    ['a literal union property', [rejecting.unsupportedProperty], 'unsupported public property'],
     ['an undeclared field', [rejecting.undeclaredField], 'provider result must be'],
     ['an unsupplied dependency', [rejecting.unsuppliedDependency], 'unknown source dependency'],
     ['a provider returning null', [rejecting.nullableProvider], 'provider result cannot be null'],

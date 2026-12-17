@@ -1,5 +1,6 @@
-import type { ModelMethod, ModelResolverInput } from './resolver.types';
-import type { ModelTypeReader } from './typescript/main';
+import { hasGraphqlArgsCall } from '../arguments/main';
+import type { ModelMethod } from '../model/resolver.types';
+import type { ModelTypeReader } from '../model/typescript/main';
 
 type Method = import('typescript').MethodDeclaration;
 
@@ -36,12 +37,14 @@ const implementationOf = (
 };
 
 /** The resolver's decorated methods, driven by the runtime metadata rather than the syntax. */
-export const readModelMethods = (
-  input: ModelResolverInput,
+export const readOperations = (
+  resolver: string,
+  metadata: import('@zeltjs/decorator-metadata/inspect').ClassMetadata,
+  classNode: import('typescript').ClassDeclaration,
   reader: ModelTypeReader,
 ): readonly ModelMethod[] => {
-  const instance = reader.checker.getTypeAtLocation(input.classNode);
-  return input.metadata.methods.flatMap(({ name, props }) => {
+  const instance = reader.checker.getTypeAtLocation(classNode);
+  return metadata.methods.flatMap(({ name, props }) => {
     // Symbol-keyed methods have no GraphQL field name to resolve.
     if (typeof name !== 'string') return [];
     const decorated = decoration(props);
@@ -57,13 +60,13 @@ export const readModelMethods = (
     const field = typeof fieldName === 'string' ? fieldName : name;
     return [
       {
-        resolver: input.resolver,
+        resolver,
         name,
         kind,
         fieldName: field,
         signature,
         declaration,
-        hasArgs: input.hasArgs(declaration),
+        hasArgs: hasGraphqlArgsCall(declaration, declaration.getSourceFile(), reader.ts),
       },
     ];
   });

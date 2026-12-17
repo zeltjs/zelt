@@ -158,7 +158,20 @@ when migrating an existing endpoint.
 Declare public fields and private `$` properties on the model. Each property
 other than `id` has exactly one supplier. Use `@ResolveMultiField()` for one or
 more properties. The input Pick declares dependencies and the result Pick
-declares outputs. Methods can have any name and may depend on other methods.
+declares outputs. Each provider must supply at least one property besides
+`id`. A returned `id` must match the requested row. Methods can have any name
+and may depend on other methods.
+
+Model fields and direct outputs use the same GraphQL type conversion. For
+example, `type Status = 'active' | 'on_hold'` produces one `Status` enum with
+`ACTIVE` and `ON_HOLD` values, including in nullable lists. A relation uses
+a target ID reference to resolve the related model.
+
+Named string unions on nested properties now use the TypeScript alias for the
+enum name. For example, `ProductPublic.status: ProductStatus` now exposes
+`ProductStatus` where earlier schemas used `ProductPublicStatus`. Regenerate
+client types and update operations that reference those enum names. Inline
+unions still derive their names from the containing type and field.
 
 ```ts
 const millis = gqlScalar('EpochMillis', { serialize: (value: number) => value });

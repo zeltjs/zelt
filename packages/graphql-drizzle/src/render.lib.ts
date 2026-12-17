@@ -47,6 +47,8 @@ const renderInterface = (model: Model): string => {
   return `type ${row} = ${rowSource(model)};\n\nexport interface ${model.name} {\n${[...columns, ...relations].join('\n')}\n}`;
 };
 
+const hasValues = (model: Model) => model.columns.some((column) => column.property !== 'id');
+const needsDatabase = (model: Model) => hasValues(model) || model.relations.length > 0;
 const renderValues = (model: Model): string => {
   const table = tableRef(model);
   const pk = column(table, model.primaryKey);
@@ -128,18 +130,24 @@ export type RenderOptions = {
   readonly header: string;
 };
 
-export const renderModels = (models: readonly Model[], options: RenderOptions): string => {
-  if (models.length === 0) return `${options.header}\nexport {};\n`;
+const renderImports = (models: readonly Model[], options: RenderOptions): string[] => {
   const dialects = [
     ...new Set(models.filter((model) => model.relations.length > 0).map((model) => model.dialect)),
   ];
   const ordered = models.some((model) =>
     model.relations.some((relation) => relation.kind === 'many'),
   );
-  const imports = [
+  const values = models.some(hasValues);
+  if (!models.some(needsDatabase))
+    return [
+      options.header,
+      "import type { ID } from '@zeltjs/graphql';",
+      `import * as $schema from ${quote(options.schemaImport)};`,
+    ];
+  return [
     options.header,
     `import { inject as $inject } from '@zeltjs/core';`,
-    `import { ${models.some((model) => model.relations.length > 0) ? 'Relation as $Relation, ' : ''}ResolveMultiField as $ResolveMultiField, type ID } from '@zeltjs/graphql';`,
+    `import { ${models.some((model) => model.relations.length > 0) ? 'Relation as $Relation, ' : ''}${values ? 'ResolveMultiField as $ResolveMultiField, ' : ''}type ID } from '@zeltjs/graphql';`,
     `import { ${dialects.length > 0 ? 'and as $and, ' : ''}${ordered ? 'asc as $asc, ' : ''}${dialects.length > 0 ? 'eq as $eq, ' : ''}inArray as $inArray } from 'drizzle-orm';`,
     ...dialects.map(
       (dialect) =>
@@ -148,14 +156,18 @@ export const renderModels = (models: readonly Model[], options: RenderOptions): 
     `import * as $schema from ${quote(options.schemaImport)};`,
     `import { ${options.databaseExport} as $Database } from ${quote(options.databaseImport)};`,
   ];
+};
+export const renderModels = (models: readonly Model[], options: RenderOptions): string => {
+  if (models.length === 0) return `${options.header}\nexport {};\n`;
+  const imports = renderImports(models, options);
   // Internal bindings carry `$`, which GraphQL type names cannot, so no model can shadow them;
   // globals are read through `globalThis` because a model may take a global's name.
   const classes = models.map(
     (model) => `export abstract class ${resolverClassName(model.name)} {
   static readonly [$zeltDrizzleModel] = ${quote(modelIdentity(options.source, model.name))};
-  readonly #database = $inject($Database);
+${needsDatabase(model) ? '  readonly #database = $inject($Database);' : ''}
 
-${renderValues(model)}${model.relations.map((relation) => `\n\n${renderRelation(model, relation)}`).join('')}
+${hasValues(model) ? renderValues(model) : ''}${model.relations.map((relation) => `\n\n${renderRelation(model, relation)}`).join('')}
 }`,
   );
   return `${imports.join('\n')}\n\nconst $zeltDrizzleModel = ${generatedModelKeyExpression};\n\n${models.map(renderInterface).join('\n\n')}\n\n${classes.join('\n\n')}\n`;

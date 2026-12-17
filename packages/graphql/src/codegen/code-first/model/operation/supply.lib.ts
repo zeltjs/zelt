@@ -16,6 +16,8 @@ const pickedKeys = (
   const pick = readPick(type, reader);
   if (pick.kind === 'rejected') return pick;
   if (pick.kind === 'absent' || pick.value.model !== model) return rejected(NOT_A_SUPPLY);
+  if (!pick.value.keys.some((key) => key !== 'id'))
+    return rejected('provider must supply at least one field other than id');
   return ok(pick.value.keys);
 };
 

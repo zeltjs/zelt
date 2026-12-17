@@ -30,6 +30,7 @@ const parseValue = (value: unknown, depth = 0): GraphqlModelValue | undefined =>
   return match(entry)
     .returnType<GraphqlModelValue | undefined>()
     .with({ kind: 'customScalar', name: P.string }, ({ name }) => ({ kind: 'customScalar', name }))
+    .with({ kind: P.union('enum', 'object'), name: P.string }, ({ kind, name }) => ({ kind, name }))
     .with({ kind: 'opaque' }, () => ({ kind: 'opaque' }))
     .with({ kind: 'scalar', name: P.union('ID', 'string', 'number', 'boolean') }, ({ name }) => ({
       kind: 'scalar',
@@ -123,7 +124,8 @@ const validGroup = (
 ): boolean =>
   (group.mode !== 'batch' || group.dependencies.includes('id')) &&
   group.dependencies.every((k) => available.has(k)) &&
-  group.outputs.every((k) => available.has(k) && !supplied.has(k));
+  group.outputs.some((k) => k !== 'id') &&
+  group.outputs.every((k) => available.has(k) && (k === 'id' || !supplied.has(k)));
 
 const parseModel = (value: unknown): GraphqlModelDefinition | undefined => {
   const entry = record(value);
@@ -182,6 +184,7 @@ const isPublicValue = (value: GraphqlModelValue): boolean =>
   match(value)
     .with({ kind: 'opaque' }, () => false)
     .with({ kind: 'customScalar' }, () => true)
+    .with({ kind: P.union('enum', 'object') }, () => true)
     .with({ kind: 'scalar' }, () => true)
     .with({ kind: 'array' }, ({ item }) => isPublicValue(item))
     .with({ kind: P.union('nullable', 'optional') }, ({ inner }) => isPublicValue(inner))
