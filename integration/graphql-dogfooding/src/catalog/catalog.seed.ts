@@ -1,4 +1,4 @@
-import type { CategoryPublic, ProductPublic } from './catalog.types';
+import type { CategoryPublic, Product, ProductPublic } from './catalog.types';
 
 export const catalogCategories: readonly CategoryPublic[] = [
   { slug: 'lighting', title: 'Lighting' },
@@ -6,7 +6,7 @@ export const catalogCategories: readonly CategoryPublic[] = [
   { slug: 'storage', title: 'Storage' },
 ];
 
-export const catalogProducts: readonly ProductPublic[] = [
+const products: readonly Product[] = [
   {
     id: 'p_lamp',
     name: 'Desk Lamp',
@@ -35,3 +35,20 @@ export const catalogProducts: readonly ProductPublic[] = [
     status: 'sold_out',
   },
 ];
+
+const toProductPublic = (product: Product): ProductPublic => {
+  const category = catalogCategories.find((item) => item.slug === product.category);
+  return {
+    ...product,
+    displayName: `${product.name} - ${category?.title ?? product.category}`,
+    availabilityLabel: availabilityLabel(product),
+  };
+};
+
+const availabilityLabel = (product: Product): string => {
+  if (product.status === 'sold_out') return 'Sold out';
+  if (product.status === 'low_stock') return `Only ${product.stock} left`;
+  return 'Ready to ship';
+};
+
+export const catalogProducts: readonly ProductPublic[] = products.map(toProductPublic);

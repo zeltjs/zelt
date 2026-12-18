@@ -6,7 +6,6 @@ import {
   IsTypeOf,
   Mutation,
   Query,
-  ResolveField,
   ResolveMultiField,
   Resolver,
 } from '../../index';
@@ -50,22 +49,19 @@ it('reuses declarations and scopes anonymous results to the operation', async ()
   });
 });
 
-type widget = { id: string };
+type widget = { id: string; status: 'inProgress' | 'done' };
 type Status = 'active' | null;
 type Payload = { status: Status };
 @Resolver()
 class Widgets {
   @Query() widget(): widget {
-    return { id: '1' };
-  }
-  @ResolveField() status(_parent: widget): 'inProgress' | 'done' {
-    return 'inProgress';
+    return { id: '1', status: 'inProgress' };
   }
   @Query() payload(): Payload {
     return { status: 'active' };
   }
 }
-it('uses the SDL parent name for both method bindings and enum translation', async () => {
+it('uses the SDL parent name for enum translation', async () => {
   const runtime = await generate(Widgets);
   expect(runtime.schemaSdl).toContain('status: Status\n');
   const execute = createGraphqlExecutor({
@@ -120,16 +116,6 @@ class EmptyOutput {
   }
 }
 @Resolver()
-class ExtraField extends EmptyOutput {
-  @ResolveField() label(_parent: Empty): string {
-    return 'empty';
-  }
-}
-it('includes resolver fields before checking that an object has public fields', async () => {
-  const runtime = await generate(ExtraField);
-  expect(runtime.schemaSdl).toContain('label: String!');
-});
-@Resolver()
 class EnumCollision {
   @Query() result(): 'in-progress' | 'in_progress' {
     return 'in-progress';
@@ -149,8 +135,20 @@ class Profile {
     private token: string,
     protected salt: string,
   ) {}
-  get valid() {
+  #check() {
     return this.token !== this.salt;
+  }
+  get #secret() {
+    return this.#check();
+  }
+  get valid() {
+    return this.#secret;
+  }
+  set nickname(value: string) {
+    this.token = value;
+  }
+  greet(): string {
+    return `hello ${this.id}`;
   }
 }
 @Resolver()
@@ -159,9 +157,9 @@ class Profiles {
     return new Profile('1', 'key', 'salt');
   }
 }
-it('keeps private and protected class properties out of the schema and response', async () => {
+it('exposes public properties and getters, not methods, setters or hidden members', async () => {
   const runtime = await generate(Profiles);
-  expect(runtime.schemaSdl).not.toMatch(/token|salt/);
+  expect(runtime.schemaSdl).toContain('type Profile {\n  id: String!\n  valid: Boolean!\n}');
   const execute = createGraphqlExecutor({
     runtime,
     resolvers: [Profiles],

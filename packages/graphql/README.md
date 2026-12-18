@@ -64,7 +64,6 @@ Application code may use these APIs directly:
 - `Resolver`
 - `Query`
 - `Mutation`
-- `ResolveField`
 - `ModelRef`
 - `ResolveMultiField`
 - `Relation`
@@ -214,10 +213,10 @@ now exposes exactly the selected properties. Keep Pick for provider inputs,
 provider outputs and relation inputs. Regenerate Drizzle resolvers and prebuilt
 files after upgrading.
 
-Replace model `@ResolveField()` methods with
+Replace `@ResolveField()` methods on models with
 `@ResolveMultiField()` and return an object even for one field. Replace full
-model results with an explicit Pick. Direct value and schema-first resolvers
-still support `@ResolveField()`.
+model results with an explicit Pick. For direct values, return the complete object
+from the query or mutation.
 Replace `gqlScalar<T>(name, codec)` with `gqlScalar(name, codec)` and annotate
 the serializer parameter with `T`. Register each codec in `graphql({ scalars })`
 and regenerate prebuilt files. This replaces `scalarResolver` and `scalarRefs`. The same scalar markers apply to direct outputs.
@@ -235,8 +234,20 @@ Anonymous root objects use the operation and field name. For example, a
 `MutationStatusPayload`. Regenerate client types and check fragments that
 used earlier names. Give distinct generic specializations explicit aliases, such as
 `UserPage = Page<User>` and `ProductPage = Page<Product>`, to avoid a collision on `Page`.
-Each object needs a public field after field resolvers
-are registered. Distinct enum values must remain unique after normalization.
+Each object needs at least one public property or getter. Methods, private
+and protected members, and setter-only accessors are excluded.
+
+An explicit return type alias such as `type Viewer = User` exposes a separate
+GraphQL type named `Viewer`. Each anonymous projection gets its own name.
+For example, two queries returning `Pick<User, 'name'>` produce two types.
+Give the projection an alias to share it. A named string literal such as
+`type Status = 'active'` defines a one-value enum. An inline `'active'`
+maps to String. Nullability does not change either rule.
+Distinct enum values must remain unique after normalization.
+
+Codegen limits a schema to 10,000 distinct object types during inspection
+and 10,000 generated object definitions. This bounds recursive generic
+instantiations and the expansion of anonymous projections.
 
 ## Code-first object unions
 
@@ -271,8 +282,8 @@ The method may live on any resolver registered on the endpoint. Its type
 argument identifies one concrete union member. It takes one `unknown` and
 returns `boolean` or `Promise<boolean>`. Define at most one check per object
 type. If a member declares `__typename`, the property must be required even
-when a check is registered. GraphQL.js can call it more than once, including after selecting a
-tagged value, so keep checks pure and mutually exclusive.
+when a check is registered. Checks run only for union values without a
+tag. A field returning a specific object type needs no runtime type check.
 
 Regenerate prebuilt files after migrating from field-based inference. A
 union of `ModelRef<Model>` references is unsupported. Code-first GraphQL

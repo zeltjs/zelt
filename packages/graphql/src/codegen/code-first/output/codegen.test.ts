@@ -2,13 +2,13 @@ import type { TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
 import { read } from '../../../test/fixtures/model-subject';
 import {
-  addGraphqlField,
-  convertTypeInfoToGraphqlRef,
+  convertOutput,
   createGraphqlTypeContext,
   renderGraphqlDefinitions,
   typeInfoToGraphqlType,
 } from './codegen';
 import { readOutput } from './main';
+import { fromTypeInfo } from './type-info.lib';
 
 describe('typeInfoToGraphqlType', () => {
   it('converts nullable arrays and string literal unions', () => {
@@ -124,6 +124,16 @@ describe('typeInfoToGraphqlType', () => {
     expect(() => typeInfoToGraphqlType(typeInfo, 'Mixed')).toThrow(/limited/i);
   });
 
+  it('accepts a Promise only as the outer type', () => {
+    const inner = { kind: 'primitive', type: 'string' } satisfies TypeInfo;
+    expect(typeInfoToGraphqlType({ kind: 'promise', inner }, 'Hint').type).toBe('String!');
+    const nested = {
+      kind: 'object',
+      properties: [{ name: 'x', optional: false, type: { kind: 'promise', inner } }],
+    } satisfies TypeInfo;
+    expect(() => typeInfoToGraphqlType(nested, 'Hint')).toThrow(/outer resolver return type/);
+  });
+
   it('rejects bare undefined output type', () => {
     const typeInfo = { kind: 'primitive', type: 'undefined' } satisfies TypeInfo;
 
@@ -145,8 +155,8 @@ describe('typeInfoToGraphqlType internal error paths', () => {
       types: [{ kind: 'literal', value: 'x' } as const, { kind: 'literal', value: 'y' } as const],
     } satisfies TypeInfo;
 
-    convertTypeInfoToGraphqlRef(enumA, ctx, 'Status');
-    expect(() => convertTypeInfoToGraphqlRef(enumB, ctx, 'Status')).toThrow(/duplicate.*enum/i);
+    convertOutput(fromTypeInfo(enumA), ctx, 'Status');
+    expect(() => convertOutput(fromTypeInfo(enumB), ctx, 'Status')).toThrow(/duplicate.*enum/i);
   });
 
   it('rejects type names shared across GraphQL type kinds instead of renaming them', () => {
@@ -163,40 +173,43 @@ describe('typeInfoToGraphqlType internal error paths', () => {
     } satisfies TypeInfo;
 
     const enumFirst = createGraphqlTypeContext();
-    convertTypeInfoToGraphqlRef(levelEnum, enumFirst, 'Level');
-    expect(() => convertTypeInfoToGraphqlRef(levelObject, enumFirst, 'Level')).toThrow(
+    convertOutput(fromTypeInfo(levelEnum), enumFirst, 'Level');
+    expect(() => convertOutput(fromTypeInfo(levelObject), enumFirst, 'Level')).toThrow(
       /type name conflict: Level/,
     );
 
     const objectFirst = createGraphqlTypeContext();
-    convertTypeInfoToGraphqlRef(levelObject, objectFirst, 'Level');
-    expect(() => convertTypeInfoToGraphqlRef(levelEnum, objectFirst, 'Level')).toThrow(
+    convertOutput(fromTypeInfo(levelObject), objectFirst, 'Level');
+    expect(() => convertOutput(fromTypeInfo(levelEnum), objectFirst, 'Level')).toThrow(
       /type name conflict: Level/,
     );
   });
 
   it('rejects direct object names that collide with model or built-in type names', () => {
-    const ctx = createGraphqlTypeContext(new Set(['Score']));
+    const ctx = createGraphqlTypeContext();
+    ctx.definitions.set('Score', { kind: 'model' });
     const object = {
       kind: 'object',
       properties: [{ name: 'value', optional: false, type: { kind: 'primitive', type: 'number' } }],
     } satisfies TypeInfo;
 
-    expect(() => convertTypeInfoToGraphqlRef(object, ctx, 'Score')).toThrow(
+    expect(() => convertOutput(fromTypeInfo(object), ctx, 'Score')).toThrow(
       /type name conflict: Score/,
     );
-    expect(() => convertTypeInfoToGraphqlRef(object, ctx, 'Query')).toThrow(
+    expect(() => convertOutput(fromTypeInfo(object), ctx, 'Query')).toThrow(
       /type name conflict: Query/,
     );
   });
 
   it('rejects duplicate field with incompatible type', () => {
-    const ctx = createGraphqlTypeContext();
-    const stringType = { kind: 'primitive', type: 'string' } satisfies TypeInfo;
-    const numberType = { kind: 'primitive', type: 'number' } satisfies TypeInfo;
-
-    addGraphqlField(ctx, 'User', 'name', stringType);
-    expect(() => addGraphqlField(ctx, 'User', 'name', numberType)).toThrow(/duplicate.*field/i);
+    const type = {
+      kind: 'object',
+      properties: [
+        { name: 'name', optional: false, type: { kind: 'primitive', type: 'string' } },
+        { name: 'name', optional: false, type: { kind: 'primitive', type: 'number' } },
+      ],
+    } satisfies TypeInfo;
+    expect(() => typeInfoToGraphqlType(type, 'User')).toThrow(/duplicate.*field/i);
   });
 });
 
@@ -205,10 +218,41 @@ it('emits one definition per named type in a shared output graph', () => {
   for (let i = 1; i <= 22; i++) declarations.push(`type L${i} = {left:L${i - 1};right:L${i - 1}};`);
   const { type, reader } = read('L22', declarations.join('\n'));
   const ctx = createGraphqlTypeContext();
-  const output = readOutput(type, reader, ctx.outputTypes);
+  const output = readOutput({ type, node: undefined }, reader, ctx.outputTypes);
   if (output.kind === 'rejected') throw new Error(output.reason);
-  convertTypeInfoToGraphqlRef(output.value, ctx, 'L22');
+  convertOutput(output.value, ctx, 'L22');
   const definitions = renderGraphqlDefinitions(ctx);
   expect(definitions).toHaveLength(23);
   expect(definitions).toContain('type L22 {\n  left: L21!\n  right: L21!\n}');
+});
+
+it('reads a shared array and union graph once before rejecting the unsupported union', () => {
+  const declarations = ['type A0=string;'];
+  for (let i = 1; i <= 22; i++) declarations.push(`type A${i}=A${i - 1}[] | A${i - 1}[][];`);
+  const { type, reader } = read('A22', declarations.join('\n'));
+  const ctx = createGraphqlTypeContext();
+  expect(readOutput({ type, node: undefined }, reader, ctx.outputTypes)).toMatchObject({
+    kind: 'rejected',
+    reason: expect.stringMatching(/unsupported union/),
+  });
+});
+
+it('bounds fresh generic instantiations by the number of distinct object types', () => {
+  const { type, reader } = read('Grow<string>', 'type Grow<T>={ next: Grow<T[]> };');
+  const result = readOutput(
+    { type, node: undefined },
+    reader,
+    createGraphqlTypeContext().outputTypes,
+  );
+  expect(result).toMatchObject({
+    kind: 'rejected',
+    reason: expect.stringMatching(/Grow.*exceeds 10000 distinct object types/),
+  });
+});
+
+it('rejects recursive list types even across generic instantiations', () => {
+  const { type, reader } = read('Loop<string>', 'type Loop<T> = readonly Loop<T>[];');
+  expect(
+    readOutput({ type, node: undefined }, reader, createGraphqlTypeContext().outputTypes),
+  ).toMatchObject({ kind: 'rejected', reason: expect.stringContaining('recursive output type') });
 });

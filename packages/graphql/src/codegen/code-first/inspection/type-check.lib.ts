@@ -5,15 +5,17 @@ import type { ModelTypeReader } from '../model/typescript/main';
 
 import type { Result } from '../model/typescript/read.types';
 import { ok, rejected } from '../model/typescript/read.types';
-import type { GraphqlNamedUnionMember } from '../output/codegen';
-
-type Type = import('typescript').Type;
+import { declarationSource } from '../output/main';
+import type { GraphqlUnionMember } from '../output/output.types';
 
 const targets = (node: import('typescript').MethodDeclaration, { checker, ts }: ModelTypeReader) =>
   (ts.getDecorators(node) ?? []).flatMap(({ expression }) => {
     const type = checker.getTypeAtLocation(expression);
     const marker = checker.getPropertyOfType(type, TYPE_CHECK_MARKER);
-    return marker ? [checker.getNonNullableType(checker.getTypeOfSymbol(marker))] : [];
+    if (!marker) return [];
+    const target = checker.getNonNullableType(checker.getTypeOfSymbol(marker));
+    const annotation = ts.isCallExpression(expression) ? expression.typeArguments?.[0] : undefined;
+    return [declarationSource({ type: target, node: annotation }, { checker, ts })];
   });
 
 const acceptsUnknown = (
@@ -36,7 +38,7 @@ export const readTypeCheck = (
     returnType,
   }: Pick<ModelMethod, 'declaration' | 'signature' | 'returnType'>,
   reader: ModelTypeReader,
-): Result<Type> => {
+): Result<object> => {
   const types = targets(node, reader);
   const [target] = types;
   if (types.length !== 1 || !target)
@@ -49,28 +51,28 @@ export const readTypeCheck = (
 };
 
 /** @throws {Error} */
-const validateMember = (name: string, member: GraphqlNamedUnionMember, hasCheck: boolean): void => {
-  const tag =
-    member.type.kind === 'object'
-      ? member.type.properties.find((p) => p.name === '__typename')
-      : undefined;
+const validateMember = (
+  name: string,
+  member: Pick<GraphqlUnionMember, 'typename'>,
+  hasCheck: boolean,
+): void => {
+  const tag = member.typename;
   if (!tag) {
     if (!hasCheck) throw new Error(`Union member ${name} needs __typename or @IsTypeOf<${name}>()`);
     return;
   }
-  if (tag.optional || tag.type.kind !== 'literal' || tag.type.value !== name)
+  if (tag.optional || tag.literal !== name)
     throw new Error(`${name}.__typename must be the literal '${name}'`);
 };
 
 /** @throws {Error} */
 export const bindTypeChecks = (
   inputs: readonly ModelResolverInput[],
-  members: ReadonlyMap<string, GraphqlNamedUnionMember>,
+  members: ReadonlyMap<object, Pick<GraphqlUnionMember, 'name' | 'typename'>>,
 ): Record<string, GeneratedGraphqlBinding> => {
-  const names = new Map([...members].map(([name, member]) => [member.source, name]));
   const checks = new Map<string, GeneratedGraphqlBinding>();
-  for (const { target, resolver, method } of inputs.flatMap((input) => input.typeChecks)) {
-    const name = names.get(target);
+  for (const { source, resolver, method } of inputs.flatMap((input) => input.typeChecks)) {
+    const name = members.get(source)?.name;
     if (!name)
       throw new Error(
         `${resolver}.${method}: @IsTypeOf requires a concrete named object type used as a union member`,
@@ -78,6 +80,7 @@ export const bindTypeChecks = (
     if (checks.has(name)) throw new Error(`Duplicate @IsTypeOf for ${name}`);
     checks.set(name, { resolver, method });
   }
-  for (const [name, member] of members) validateMember(name, member, checks.has(name));
+  for (const member of members.values())
+    validateMember(member.name, member, checks.has(member.name));
   return Object.fromEntries(checks);
 };

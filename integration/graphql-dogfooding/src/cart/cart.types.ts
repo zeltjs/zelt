@@ -1,7 +1,14 @@
-export type CartPublicItems = {
+import type { ProductPublic } from '../catalog/catalog.types';
+
+export type CartItem = {
   readonly productId: string;
   readonly quantity: number;
   readonly unitPriceCents: number;
+};
+
+export type CartPublicItems = CartItem & {
+  readonly lineTotalCents: number;
+  readonly product: ProductPublic;
 };
 
 export type CartPublic = {

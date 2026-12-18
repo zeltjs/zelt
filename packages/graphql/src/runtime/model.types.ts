@@ -14,6 +14,7 @@ export type GraphqlModelBinding = {
 };
 
 export type GraphqlModelValue =
+  | { kind: 'primitive'; readonly name: 'string' | 'number' | 'boolean' }
   | { kind: 'enum' | 'object'; readonly name: string }
   | { kind: 'customScalar'; readonly name: string }
   | { kind: 'scalar'; readonly name: GraphqlModelScalar }
@@ -93,7 +94,7 @@ export const renderOutputValue = (value: GraphqlModelValue): string =>
     .with({ kind: 'array' }, ({ item }) => `[${renderOutputValue(item)}]!`)
     .with({ kind: 'nullable' }, ({ inner }) => nullableType(renderOutputValue(inner), true))
     .with({ kind: 'optional' }, ({ inner }) => nullableType(renderOutputValue(inner), true))
-    .with({ kind: 'opaque' }, () => {
+    .with({ kind: 'primitive' }, { kind: 'opaque' }, () => {
       throw new Error('Opaque model data cannot be exposed in GraphQL');
     })
     .exhaustive();

@@ -1,13 +1,12 @@
-import type { ClassMetadata, MethodInfo } from '@zeltjs/decorator-metadata/inspect';
+import type { ClassMetadata } from '@zeltjs/decorator-metadata/inspect';
 import { getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import type { ObjectTypeDefinitionNode } from 'graphql';
 import { Kind, parse } from 'graphql';
-import type {
-  GraphqlOperationMetadata,
-  GraphqlResolverClass,
-} from '../../authoring/graphql.decorator';
+import type { GraphqlResolverClass } from '../../authoring/graphql.decorator';
 import type { GraphqlRuntimeManifest } from '../../runtime/prebuilt/manifest.types';
-import { addRuntimeBinding, readDirectOperationKind } from '../bindings/main';
+import { addRuntimeBinding } from '../bindings/main';
+import type { RootOperation } from './operation/main';
+import { readRootOperation } from './operation/main';
 
 type SchemaFirstRuntimeOptions = {
   readonly schemaSdl: string;
@@ -17,7 +16,6 @@ type SchemaFirstRuntimeOptions = {
 type SchemaFirstSdlIndex = {
   readonly queryFields: ReadonlySet<string>;
   readonly mutationFields: ReadonlySet<string>;
-  readonly objectFields: ReadonlyMap<string, ReadonlySet<string>>;
 };
 
 type RuntimeBindings = GraphqlRuntimeManifest['bindings'];
@@ -40,45 +38,10 @@ const buildSdlIndex = (schemaSdl: string): SchemaFirstSdlIndex => {
     }
   }
 
-  const objectFields = new Map<string, ReadonlySet<string>>();
-  for (const [typeName, type] of objectTypes.entries()) {
-    if (typeName === 'Query' || typeName === 'Mutation') continue;
-    objectFields.set(typeName, collectFieldNames(type));
-  }
-
   return {
     queryFields: collectFieldNames(objectTypes.get('Query')),
     mutationFields: collectFieldNames(objectTypes.get('Mutation')),
-    objectFields,
   };
-};
-
-/**
- * @throws {Error} from codegen.ts:rejectModelOperation
- */
-const rejectModelOperation = (kind: unknown): void => {
-  if (kind === 'isTypeOf') throw new Error('Schema-first does not support @IsTypeOf()');
-  if (kind === 'relation') throw new Error('Schema-first does not support @Relation()');
-  if (kind === 'resolveMultiField')
-    throw new Error('Schema-first does not support @ResolveMultiField()');
-};
-
-/**
- * @throws {Error} from codegen.ts:rejectModelOperation
- */
-const getOperationMetadata = (method: MethodInfo): GraphqlOperationMetadata | undefined => {
-  for (const prop of method.props) rejectModelOperation(Reflect.get(prop, 'kind'));
-  for (const prop of method.props) {
-    const kind = readDirectOperationKind(Reflect.get(prop, 'kind'));
-    if (kind) {
-      const fieldName: unknown = Reflect.get(prop, 'fieldName');
-      return {
-        kind,
-        ...(typeof fieldName === 'string' ? { fieldName } : {}),
-      };
-    }
-  }
-  return undefined;
 };
 
 /** @throws {Error} */
@@ -94,40 +57,18 @@ const requireRootField = (
 };
 
 /** @throws {Error} */
-const findResolveFieldOwner = (index: SchemaFirstSdlIndex, fieldName: string): string => {
-  const owners = [...index.objectFields.entries()].flatMap(([typeName, fields]) =>
-    fields.has(fieldName) ? [typeName] : [],
-  );
-  if (owners.length === 1) return owners[0] ?? '';
-  if (owners.length === 0) {
-    throw new Error(
-      `Schema-first binding could not find schema field for @ResolveField(): ${fieldName}`,
-    );
-  }
-  throw new Error(`Schema-first binding is ambiguous for @ResolveField(): ${fieldName}`);
-};
-
-/** @throws {Error} */
 const registerOperation = (
   bindings: RuntimeBindings,
   index: SchemaFirstSdlIndex,
   resolverName: string,
   methodName: string,
-  operation: GraphqlOperationMetadata,
+  operation: RootOperation,
 ): void => {
   const fieldName = operation.fieldName ?? methodName;
   const binding = { resolver: resolverName, method: methodName };
-  if (operation.kind === 'query') {
-    requireRootField(index.queryFields, 'Query', fieldName);
-    addRuntimeBinding(bindings, 'Query', fieldName, binding);
-    return;
-  }
-  if (operation.kind === 'mutation') {
-    requireRootField(index.mutationFields, 'Mutation', fieldName);
-    addRuntimeBinding(bindings, 'Mutation', fieldName, binding);
-    return;
-  }
-  addRuntimeBinding(bindings, findResolveFieldOwner(index, fieldName), fieldName, binding);
+  const root = operation.kind === 'query' ? 'Query' : 'Mutation';
+  requireRootField(root === 'Query' ? index.queryFields : index.mutationFields, root, fieldName);
+  addRuntimeBinding(bindings, root, fieldName, binding);
 };
 
 /** @throws {Error} */
@@ -163,7 +104,7 @@ const registerResolver = async (
   const metadata: ClassMetadata = metadataResult.value;
   for (const method of metadata.methods) {
     if (typeof method.name !== 'string') continue;
-    const operation = getOperationMetadata(method);
+    const operation = readRootOperation(method);
     if (!operation) continue;
     registerOperation(bindings, index, resolver.name, method.name, operation);
   }

@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  executeGraphqlRequest,
-  Query,
-  Relation,
-  ResolveField,
-  Resolver,
-  readGraphqlArgs,
-} from '../../index';
+import { executeGraphqlRequest, Query, Relation, Resolver, readGraphqlArgs } from '../../index';
 import { tsconfig } from '../../test/fixtures/tsconfig';
 import { generateSchemaFirstGraphqlRuntimeForResolvers } from './codegen';
 
@@ -195,7 +188,7 @@ type Product {
 @Resolver()
 class MixedOperationsResolver {
   @Relation()
-  @ResolveField()
+  @Query()
   name(_parent: Pick<Product, 'id'>): string {
     return 'name';
   }

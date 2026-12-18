@@ -5,6 +5,7 @@ import type { GqlOutput, ModelRef } from '../../index';
 import {
   createGraphqlExecutor,
   gqlScalar,
+  Mutation,
   Query,
   Relation,
   ResolveMultiField,
@@ -31,6 +32,10 @@ class Slots {
   @Query()
   now(): EpochMillis {
     return 42;
+  }
+  @Mutation()
+  async update(): Promise<{ history: readonly (EpochMillis | null)[] } | null> {
+    return { history: [42, null] };
   }
   @ResolveMultiField()
   source(row: Pick<Slot, 'id'>): Pick<Slot, '$at'> {
@@ -72,6 +77,10 @@ it('uses model scalars through dependent batch providers and direct outputs', as
     },
   });
   expect(resolver.batches).toEqual([['1', '2']]);
+  expect(runtime.schemaSdl.match(/scalar EpochMillis\b/g)).toHaveLength(1);
+  expect(await execute({ query: 'mutation { update { history } }' })).toEqual({
+    data: { update: { history: ['ms:42', null] } },
+  });
 }, 30000);
 it('rejects missing scalar registration', async () => {
   await expect(generateGraphqlRuntimeForResolvers([Slots], { tsconfig })).rejects.toThrow(

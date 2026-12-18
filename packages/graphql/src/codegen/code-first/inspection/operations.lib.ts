@@ -2,18 +2,12 @@ import { hasGraphqlArgsCall } from '../arguments/main';
 import type { ModelMethod, TypeCheckBinding } from '../model/resolver.types';
 import type { ModelTypeReader } from '../model/typescript/main';
 import { awaited } from '../model/typescript/main';
+import { isPublicName } from '../names/main';
 import { readTypeCheck } from './type-check.lib';
 
 type Method = import('typescript').MethodDeclaration;
 
-const OPERATION_KINDS = [
-  'isTypeOf',
-  'query',
-  'mutation',
-  'resolveField',
-  'relation',
-  'resolveMultiField',
-] as const;
+const OPERATION_KINDS = ['isTypeOf', 'query', 'mutation', 'relation', 'resolveMultiField'] as const;
 type OperationKind = (typeof OPERATION_KINDS)[number];
 
 const operationKind = (value: unknown): OperationKind | undefined =>
@@ -70,6 +64,9 @@ const inspectMethod = (
   return { declaration, signature, returnType: awaited(signature.getReturnType(), reader) };
 };
 
+const operationName = (fieldName: unknown, method: string): string =>
+  typeof fieldName === 'string' ? fieldName : method;
+
 /** @throws {Error} */
 export const readOperations = (
   resolver: string,
@@ -89,10 +86,12 @@ export const readOperations = (
     if (kind === 'isTypeOf') {
       const result = readTypeCheck(inspected, reader);
       if (result.kind === 'rejected') throw new Error(`${resolver}.${name}: ${result.reason}`);
-      typeChecks.push({ target: result.value, resolver, method: name });
+      typeChecks.push({ source: result.value, resolver, method: name });
       return [];
     }
-    const field = typeof fieldName === 'string' ? fieldName : name;
+    const field = operationName(fieldName, name);
+    if (kind !== 'resolveMultiField' && !isPublicName(field))
+      throw new Error(`${resolver}.${name}: invalid GraphQL field name ${field}`);
     return [
       {
         resolver,

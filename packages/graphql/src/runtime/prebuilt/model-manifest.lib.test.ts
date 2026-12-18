@@ -49,6 +49,21 @@ describe('GraphQL model manifest boundary', () => {
     expect(parseGraphqlModelManifest({}, {})).toEqual({ models: {}, modelFields: {} });
   });
 
+  it('keeps primitive validation descriptors private', () => {
+    const dependency = {
+      name: '$limit',
+      optional: false,
+      value: { kind: 'primitive', name: 'number' },
+    };
+    const parse = (name: string) =>
+      parseGraphqlModelManifest(
+        { User: { ...model, properties: [id, { ...dependency, name }] } },
+        fields,
+      );
+    expect(parse('$limit')?.models['User']?.properties).toContainEqual(dependency);
+    expect(parse('limit')).toBeUndefined();
+  });
+
   it('accepts identity models that only know their id', () => {
     const identity = { User: { kind: 'identity', properties: [id] } };
     expect(parseGraphqlModelManifest(identity, fields)?.models).toEqual(identity);

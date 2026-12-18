@@ -3,10 +3,12 @@ import type {
   GraphqlModelProperty,
   GraphqlProvider,
 } from '../../../../runtime/model.types';
+import { isPublicName } from '../../names/main';
+import { propertySite } from '../../output/main';
 import type { ModelTypeReader } from '../typescript/main';
-import { isPublicProperty, typeText } from '../typescript/main';
+import { declaredName, isOutputMember, typeText } from '../typescript/main';
 import type { Result } from '../typescript/read.types';
-import { ok, rejected } from '../typescript/read.types';
+import { map, ok, rejected } from '../typescript/read.types';
 import { readDependency, readModelValue } from './value.lib';
 
 type Type = import('typescript').Type;
@@ -19,16 +21,10 @@ export type ModelDeclaration = {
   readonly properties: ReadonlyMap<string, Symbol>;
 };
 
-export const isPublicName = (name: string): boolean =>
-  !name.startsWith('__') && /^[_A-Za-z][_0-9A-Za-z]*$/.test(name);
-
-const ANONYMOUS_SYMBOLS = new Set([undefined, '__type', '__object']);
-
 const namedObject = (type: Type, reader: ModelTypeReader): string | undefined => {
   const isGeneric = (type.aliasTypeArguments ?? []).length > 0;
-  const name = (type.aliasSymbol ?? type.getSymbol())?.name;
   if (!(type.flags & reader.ts.TypeFlags.Object) || isGeneric) return undefined;
-  return ANONYMOUS_SYMBOLS.has(name) ? undefined : name;
+  return declaredName(type);
 };
 
 export const readModelDeclaration = (
@@ -42,7 +38,7 @@ export const readModelDeclaration = (
   const properties = new Map(
     reader.checker
       .getPropertiesOfType(type)
-      .filter((symbol) => isPublicProperty(symbol, reader))
+      .filter((symbol) => isOutputMember(symbol, reader))
       .map((symbol) => [symbol.name, symbol]),
   );
   return ok({ name, type, properties });
@@ -58,10 +54,11 @@ const readModelProperty = (
   const symbol = model.properties.get(name);
   if (!symbol) return rejected(`${model.name} has no property ${name}`);
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
-  const type = reader.checker.getTypeOfSymbol(symbol);
-  if (name.startsWith('$')) return ok({ name, optional, value: readDependency(type, reader) });
+  const site = propertySite(symbol, reader);
+  if (name.startsWith('$'))
+    return map(readDependency(site.type, reader), (value) => ({ name, optional, value }));
   if (!isPublicName(name)) return rejected(`invalid public property ${name}`);
-  const result = readModelValue(type, reader, ctx, model.name, name);
+  const result = readModelValue(site, reader, ctx, model.name, name);
   if (result.kind === 'rejected')
     return rejected(`unsupported public property ${model.name}.${name}: ${result.reason}`);
   return ok({ name, optional, value: result.value });

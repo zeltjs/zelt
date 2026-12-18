@@ -2,15 +2,13 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { GENERATED_FILE_HEADER_MARKER } from '@zeltjs/cli';
-import type { ClassMetadata, MethodInfo } from '@zeltjs/decorator-metadata/inspect';
+import type { ClassMetadata } from '@zeltjs/decorator-metadata/inspect';
 import { getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import type { ObjectTypeDefinitionNode } from 'graphql';
 import { Kind, parse } from 'graphql';
-import type {
-  GraphqlOperationMetadata,
-  GraphqlResolverClass,
-} from '../../../authoring/graphql.decorator';
-import { readDirectOperationKind } from '../../bindings/main';
+import type { GraphqlResolverClass } from '../../../authoring/graphql.decorator';
+import type { RootOperation } from '../operation/main';
+import { readRootOperation } from '../operation/main';
 
 export type GenerateSchemaFirstResolverChecksOptions = {
   readonly schemaSdl: string;
@@ -72,34 +70,6 @@ const buildSchemaIndex = (schemaSdl: string): SchemaFirstCheckIndex => {
   };
 };
 
-/**
- * @throws {Error} from codegen.ts:rejectModelOperation
- */
-const rejectModelOperation = (kind: unknown): void => {
-  if (kind === 'isTypeOf') throw new Error('Schema-first does not support @IsTypeOf()');
-  if (kind === 'relation') throw new Error('Schema-first does not support @Relation()');
-  if (kind === 'resolveMultiField')
-    throw new Error('Schema-first does not support @ResolveMultiField()');
-};
-
-/**
- * @throws {Error} from codegen.ts:rejectModelOperation
- */
-const getOperationMetadata = (method: MethodInfo): GraphqlOperationMetadata | undefined => {
-  for (const prop of method.props) rejectModelOperation(Reflect.get(prop, 'kind'));
-  for (const prop of method.props) {
-    const kind = readDirectOperationKind(Reflect.get(prop, 'kind'));
-    if (kind) {
-      const fieldName: unknown = Reflect.get(prop, 'fieldName');
-      return {
-        kind,
-        ...(typeof fieldName === 'string' ? { fieldName } : {}),
-      };
-    }
-  }
-  return undefined;
-};
-
 /** @throws {Error} */
 const requireIdentifier = (name: string, usage: string): void => {
   if (/^[$A-Z_a-z][$\w]*$/.test(name)) return;
@@ -151,10 +121,8 @@ const addRootCheck = (
   resolverName: string,
   sourceFile: string,
   methodName: string,
-  operation: GraphqlOperationMetadata,
+  operation: RootOperation,
 ): void => {
-  if (operation.kind !== 'query' && operation.kind !== 'mutation') return;
-
   const rootTypeName = operation.kind === 'query' ? 'Query' : 'Mutation';
   const fieldName = operation.fieldName ?? methodName;
   requireIdentifier(fieldName, `${rootTypeName}.${fieldName}`);
@@ -197,7 +165,7 @@ const collectResolverChecks = async (
 
     for (const method of metadata.methods) {
       if (typeof method.name !== 'string') continue;
-      const operation = getOperationMetadata(method);
+      const operation = readRootOperation(method);
       if (!operation) continue;
       addRootCheck(checks, index, resolver.name, sourceFile, method.name, operation);
     }

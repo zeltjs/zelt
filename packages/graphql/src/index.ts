@@ -26,7 +26,6 @@ export {
   Mutation,
   Query,
   Relation,
-  ResolveField,
   ResolveMultiField,
   Resolver,
 } from './authoring/graphql.decorator';

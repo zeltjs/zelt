@@ -1,4 +1,3 @@
-import { assertName, specifiedScalarTypes } from 'graphql';
 import type { GraphqlResolverClass } from '../../authoring/graphql.decorator';
 import { indexGqlScalars } from '../../authoring/scalar/main';
 import {
@@ -17,16 +16,14 @@ import { analyzeGraphqlModels } from './model/codegen';
 
 import type { ModelMethod, ModelResolverInput } from './model/resolver.types';
 import type { GenerateSdlOptions } from './options.types';
-import type { GraphqlOutputTypeInfo } from './output/codegen';
 import {
-  addGraphqlField,
   createGraphqlTypeContext,
   renderGraphqlDefinitions,
   resolveOutputField,
 } from './output/codegen';
+import type { GraphqlOutput } from './output/output.types';
 
 type MethodTypes = ReadonlyMap<string, MethodTypeNames>;
-type OperationKind = 'query' | 'mutation' | 'resolveField';
 
 type RootFields = {
   readonly query: Map<string, string>;
@@ -50,18 +47,11 @@ const addRootField = (
   fields: Map<string, string>,
   owner: string,
   fieldName: string,
-  type: GraphqlOutputTypeInfo,
-  typeNameHint: string | undefined,
+  type: GraphqlOutput,
   argsRendered: string,
   ctx: ReturnType<typeof createGraphqlTypeContext>,
 ): void => {
-  const ref = resolveOutputField(
-    ctx,
-    owner,
-    fieldName,
-    type,
-    typeNameHint ?? owner + fallbackTypeName(fieldName),
-  );
+  const ref = resolveOutputField(ctx, owner, fieldName, type, owner + fallbackTypeName(fieldName));
   const rendered = `${argsRendered}: ${renderOutputValue(ref.value)}`;
   const existing = fields.get(fieldName);
   if (existing && existing !== rendered) {
@@ -102,99 +92,6 @@ type AnalysisState = {
   readonly bindings: RuntimeBindings;
 };
 
-/**
- * @throws {Error} from main.ts:addRuntimeBinding
- */
-const registerRootMethod = (
-  state: AnalysisState,
-  resolverName: string,
-  methodName: string,
-  fieldName: string,
-  returnType: GraphqlOutputTypeInfo,
-  kind: 'query' | 'mutation',
-  names: MethodTypeNames | undefined,
-  argsRendered: string,
-): void => {
-  const fields = kind === 'query' ? state.roots.query : state.roots.mutation;
-  const rootTypeName = kind === 'query' ? 'Query' : 'Mutation';
-  addRootField(
-    fields,
-    rootTypeName,
-    fieldName,
-    returnType,
-    names?.returnTypeName,
-    argsRendered,
-    state.typeCtx,
-  );
-
-  addRuntimeBinding(state.bindings, rootTypeName, fieldName, {
-    resolver: resolverName,
-    method: methodName,
-  });
-};
-
-/**
- * @throws {Error} from codegen.ts:registerFieldMethod
- */
-const registerFieldMethod = (
-  state: AnalysisState,
-  resolverName: string,
-  methodName: string,
-  fieldName: string,
-  returnType: GraphqlOutputTypeInfo,
-  names: MethodTypeNames | undefined,
-): void => {
-  if (!names?.parentTypeName) {
-    throw new Error(`@ResolveField() ${resolverName}.${methodName} requires named parent type`);
-  }
-  const owner = addGraphqlField(
-    state.typeCtx,
-    names.parentTypeName,
-    fieldName,
-    returnType,
-    names.returnTypeName,
-  );
-  if (!owner) throw new Error(`Invalid @ResolveField name: ${fieldName}`);
-  addRuntimeBinding(state.bindings, owner, fieldName, {
-    resolver: resolverName,
-    method: methodName,
-  });
-};
-
-/**
- * @throws {Error} from codegen.ts:registerResolverMethod
- */
-const registerResolverMethod = (
-  state: AnalysisState,
-  resolverName: string,
-  methodName: string,
-  fieldName: string,
-  returnType: GraphqlOutputTypeInfo,
-  kind: OperationKind,
-  names: MethodTypeNames | undefined,
-  argsRendered: string,
-): void => {
-  if (kind === 'resolveField') {
-    if (argsRendered !== '') {
-      throw new Error(
-        `args() on @ResolveField() is not supported yet: ${resolverName}.${methodName}`,
-      );
-    }
-    registerFieldMethod(state, resolverName, methodName, fieldName, returnType, names);
-    return;
-  }
-  registerRootMethod(
-    state,
-    resolverName,
-    methodName,
-    fieldName,
-    returnType,
-    kind,
-    names,
-    argsRendered,
-  );
-};
-
 /** @throws {Error} */
 const renderMethodArgs = async (
   names: MethodTypeNames | undefined,
@@ -211,31 +108,25 @@ const renderMethodArgs = async (
   return renderGraphqlArgs(args);
 };
 
-/**
- * @throws {Error} from codegen.ts:registerResolverMethod
- */
-const registerAnalyzedMethod = async (
+/** @throws {Error} */
+const registerRootMethod = async (
   method: ModelMethod,
-  resolverName: string,
   state: AnalysisState,
   methodTypeNames: ReadonlyMap<string, MethodTypeNames>,
   options: GenerateSdlOptions,
 ): Promise<void> => {
-  if (method.kind === 'relation' || method.kind === 'resolveMultiField')
+  const { resolver: resolverName, kind, fieldName } = method;
+  if (kind === 'relation' || kind === 'resolveMultiField')
     throw new Error(`Unexpected model operation: ${resolverName}.${method.name}`);
   const names = methodTypeNames.get(method.name);
   if (!names?.returnType) throw new Error(`Missing output type: ${resolverName}.${method.name}`);
   const argsRendered = await renderMethodArgs(names, resolverName, method.name, options);
-  registerResolverMethod(
-    state,
-    resolverName,
-    method.name,
-    method.fieldName,
-    names.returnType,
-    method.kind,
-    names,
-    argsRendered,
-  );
+  const root = kind === 'query' ? 'Query' : 'Mutation';
+  addRootField(state.roots[kind], root, fieldName, names.returnType, argsRendered, state.typeCtx);
+  addRuntimeBinding(state.bindings, root, fieldName, {
+    resolver: resolverName,
+    method: method.name,
+  });
 };
 
 /** @throws {Error} */
@@ -256,7 +147,7 @@ const registerDirectMethods = async (
     const modelMethods = modelMethodsByResolver.get(input.resolver);
     for (const method of input.methods) {
       if (modelMethods?.has(method.name)) continue;
-      await registerAnalyzedMethod(method, input.resolver, state, names, options);
+      await registerRootMethod(method, state, names, options);
     }
   }
   return methodTypes;
@@ -268,29 +159,6 @@ type ModelRenderContext = {
   readonly options: GenerateSdlOptions;
   readonly state: AnalysisState;
 };
-/**
- * @throws {Error} from codegen.ts:assertModelNameAvailable
- */
-const assertModelNameAvailable = (name: string, state: AnalysisState): void => {
-  const { objects, enums, scalars, unions } = state.typeCtx;
-  assertName(name);
-  const reserved = [
-    'Query',
-    'Mutation',
-    'Subscription',
-    ...specifiedScalarTypes.map((type) => type.name),
-  ];
-  if (
-    reserved.includes(name) ||
-    objects.has(name) ||
-    enums.has(name) ||
-    scalars.has(name) ||
-    unions.has(name)
-  ) {
-    throw new Error(`Duplicate GraphQL type: ${name}`);
-  }
-};
-
 /**
  * @throws {Error} from codegen.ts:renderModelFields
  */
@@ -319,7 +187,6 @@ const renderModelDefinition = async (
   name: string,
   model: import('../../runtime/model.types').GraphqlModelDefinition,
 ): Promise<string> => {
-  assertModelNameAvailable(name, context.state);
   const lines = model.properties
     .filter((property) => !property.name.startsWith('$'))
     .map((property) => {
@@ -382,9 +249,6 @@ const renderModels = async (context: ModelRenderContext): Promise<string[]> => {
   for (const [name, model] of Object.entries(context.analysis.models)) {
     definitions.push(await renderModelDefinition(context, name, model));
   }
-  for (const name of Object.keys(context.analysis.models)) {
-    assertModelNameAvailable(name, context.state);
-  }
   await registerModelQueries(context);
   return definitions;
 };
@@ -396,7 +260,7 @@ export const generateGraphqlRuntimeForResolvers = async (
 ): Promise<GeneratedGraphqlRuntime> => {
   const inputs = await inspectResolvers(resolvers, options);
   const scalars = indexGqlScalars(options.scalars ?? []);
-  const typeCtx = createGraphqlTypeContext(new Set(), new Set(scalars.keys()));
+  const typeCtx = createGraphqlTypeContext(new Set(scalars.keys()));
   const analysis = analyzeGraphqlModels(inputs, typeCtx);
   const state: AnalysisState = {
     typeCtx,
@@ -416,7 +280,9 @@ export const generateGraphqlRuntimeForResolvers = async (
       ? { models: analysis.models, modelFields: analysis.fields }
       : {}),
     enumFields: buildRuntimeEnumFields(state.typeCtx),
-    scalars: Object.fromEntries([...scalars].filter(([name]) => state.typeCtx.scalars.has(name))),
+    scalars: Object.fromEntries(
+      [...scalars].filter(([name]) => state.typeCtx.definitions.get(name)?.kind === 'scalar'),
+    ),
     typeChecks: bindTypeChecks(inputs, typeCtx.unionMembers),
   };
 };

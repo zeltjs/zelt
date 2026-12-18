@@ -67,13 +67,16 @@ const identity = (value: unknown): string => {
   throw new Error('GraphQL model reference must have a string id');
 };
 
-const matchesScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
+const matchesPrimitive = (value: unknown, name: GraphqlModelScalar): boolean =>
   match(name)
     .with('ID', () => isModelId(value))
     .with('string', () => typeof value === 'string')
-    .with('number', () => typeof value === 'number' && Number.isFinite(value))
+    .with('number', () => typeof value === 'number')
     .with('boolean', () => typeof value === 'boolean')
     .exhaustive();
+
+const matchesOutputScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
+  matchesPrimitive(value, name) && (name !== 'number' || Number.isFinite(value));
 
 const matchesValue = (value: unknown, descriptor: GraphqlModelValue): boolean =>
   match(descriptor)
@@ -84,7 +87,8 @@ const matchesValue = (value: unknown, descriptor: GraphqlModelValue): boolean =>
     )
     .with({ kind: 'customScalar' }, () => value != null)
     .with({ kind: 'opaque' }, () => true)
-    .with({ kind: 'scalar' }, ({ name }) => matchesScalar(value, name))
+    .with({ kind: 'primitive' }, ({ name }) => matchesPrimitive(value, name))
+    .with({ kind: 'scalar' }, ({ name }) => matchesOutputScalar(value, name))
     .with({ kind: 'nullable' }, ({ inner }) => value === null || matchesValue(value, inner))
     .with({ kind: 'optional' }, ({ inner }) => value === undefined || matchesValue(value, inner))
     .with(

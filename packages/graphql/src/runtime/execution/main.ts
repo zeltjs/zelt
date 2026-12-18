@@ -13,6 +13,7 @@ import {
   GraphQLError,
   GraphQLObjectType,
   GraphQLScalarType,
+  GraphQLUnionType,
   getNamedType,
   isInterfaceType,
   isSpecifiedScalarType,
@@ -177,8 +178,7 @@ const createBoundFieldResolver = (
     if (modelField) {
       return context.models.resolveField(typeName, fieldName, parent, args);
     }
-    const isRoot = typeName === 'Query' || typeName === 'Mutation';
-    const result = await invoke(binding, isRoot ? [] : [parent], args, context.captured);
+    const result = await invoke(binding, [], args, context.captured);
     const value = await result.value;
     return enumMapping ? normalizeEnumValue(value, enumMapping) : value;
   };
@@ -320,15 +320,15 @@ const attachScalarSerializers = (
 };
 
 /** @throws {Error} */
-const attachTypeChecks = (
+const readTypeChecks = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
   invoke: InvokeResolver,
   capture: boolean,
-): void => {
+): ReadonlyMap<string, (value: unknown, context: OperationContext) => Promise<boolean>> => {
+  const checks = new Map<string, (value: unknown, context: OperationContext) => Promise<boolean>>();
   for (const [name, binding] of Object.entries(runtime.typeChecks ?? {})) {
-    const type = schema.getType(name);
-    if (!(type instanceof GraphQLObjectType))
+    if (!(schema.getType(name) instanceof GraphQLObjectType))
       throw new Error(`Missing GraphQL object for @IsTypeOf: ${name}`);
     /** @throws {Error} */
     const check = async (value: unknown, context: OperationContext) => {
@@ -338,7 +338,37 @@ const attachTypeChecks = (
         throw new Error(`@IsTypeOf for ${name} must return boolean`);
       return matched;
     };
-    type.isTypeOf = capture ? guardTypeCheck(check) : check;
+    checks.set(name, capture ? guardTypeCheck(check) : check);
+  }
+  return checks;
+};
+
+const typenameOf = (value: unknown): unknown =>
+  typeof value === 'object' && value !== null ? Reflect.get(value, '__typename') : undefined;
+
+/**
+ * A check tells union members apart; a field typed as the object itself is never re-checked.
+ * @throws {Error}
+ */
+const attachTypeChecks = (
+  schema: GraphQLSchema,
+  runtime: GeneratedGraphqlRuntime,
+  invoke: InvokeResolver,
+  capture: boolean,
+): void => {
+  const checks = readTypeChecks(schema, runtime, invoke, capture);
+  for (const type of Object.values(schema.getTypeMap())) {
+    if (!(type instanceof GraphQLUnionType)) continue;
+    const members = type.getTypes();
+    type.resolveType = async (value: unknown, context: OperationContext) => {
+      const tag = typenameOf(value);
+      if (typeof tag === 'string') return tag;
+      for (const member of members) {
+        const check = checks.get(member.name);
+        if (check && (await check(value, context))) return member.name;
+      }
+      return undefined;
+    };
   }
 };
 

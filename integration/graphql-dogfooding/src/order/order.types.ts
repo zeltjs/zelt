@@ -4,6 +4,7 @@ export type OrderPublicItems = {
   readonly productId: string;
   readonly quantity: number;
   readonly unitPriceCents: number;
+  readonly lineTotalCents: number;
 };
 
 export type OrderPublic = {

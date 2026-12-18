@@ -1,9 +1,9 @@
 import { match } from 'ts-pattern';
 import type { GraphqlModelResultShape } from '../../../../runtime/model.types';
 import type { ModelDeclaration } from '../declaration/main';
-import { isPublicName, readModelDeclaration } from '../declaration/main';
+import { readModelDeclaration } from '../declaration/main';
 import type { Reference } from '../reference/main';
-import { fitsShape, MISPLACED_MODEL_REF, readReference, readShape } from '../reference/main';
+import { fitsShape, readReference, readShape } from '../reference/main';
 import type { ModelMethod } from '../resolver.types';
 import type { ModelTypeReader } from '../typescript/main';
 import { typeText } from '../typescript/main';
@@ -46,7 +46,6 @@ const notAModelOperation = (method: ModelMethod, reader: ModelTypeReader): strin
 const readQuery = (method: ModelMethod, reader: ModelTypeReader): Read<ModelOperation> => {
   const reference = readReference(method.returnType, reader);
   if (reference.kind !== 'ok') return reference;
-  if (!isPublicName(method.fieldName)) return rejected('invalid GraphQL field name');
   if (!hasOnlyOptionalParameters(method.declaration, 0))
     return rejected('query parameters require defaults; use args(schema) for GraphQL arguments');
   return ok({ kind: 'query', method, reference: reference.value });
@@ -84,7 +83,6 @@ const declaredField = (
   parent: Parent,
   reader: ModelTypeReader,
 ): Result<Field> => {
-  if (!isPublicName(method.fieldName)) return rejected('invalid GraphQL field name');
   return andThen(readModelDeclaration(parent.ref.model, reader), (model) => {
     const symbol = model.properties.get(method.fieldName);
     if (!symbol)
@@ -144,12 +142,6 @@ export const readModelOperation = (
 ): Read<ModelOperation> =>
   match(method.kind)
     .with('mutation', () => absent)
-    .with('resolveField', () => {
-      const parent = parentType(method, reader);
-      if (!parent) return absent;
-      const reference = readReference(parent, reader);
-      return reference.kind === 'ok' ? rejected(MISPLACED_MODEL_REF) : reference;
-    })
     .with('query', () => readQuery(method, reader))
     .with('resolveMultiField', () => readProvider(method, reader))
     .with('relation', () => readRelation(method, reader))

@@ -11,7 +11,6 @@ import {
   graphqlError,
   Mutation,
   Query,
-  ResolveField,
   Resolver,
   readGraphqlArgs,
 } from '../../index';
@@ -176,11 +175,6 @@ const userResolver = (created: UserPublic[]) => {
       const user = { id: '2', name: 'Grace' };
       created.push(user);
       return user;
-    }
-
-    @ResolveField()
-    posts(_parent: UserPublic): readonly string[] {
-      return [];
     }
   }
 

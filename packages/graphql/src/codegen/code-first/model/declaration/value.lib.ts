@@ -1,24 +1,23 @@
 import type { GraphqlModelValue } from '../../../../runtime/model.types';
 import type { GraphqlTypeContext } from '../../output/codegen';
 import { resolveOutputField } from '../../output/codegen';
-import { getNamedTypeFromTsType, primitiveName, readOutput } from '../../output/main';
+import { primitiveName, readOutput } from '../../output/main';
 import type { ModelTypeReader } from '../typescript/main';
-import { arrayElement, withoutNullish } from '../typescript/main';
+import { arrayElement, isPromiseLike, withoutNullish } from '../typescript/main';
 import type { Result } from '../typescript/read.types';
-import { ok, rejected } from '../typescript/read.types';
+import { map, ok, rejected } from '../typescript/read.types';
 
 export const readModelValue = (
-  type: import('typescript').Type,
+  site: import('../../output/main').Site,
   reader: ModelTypeReader,
   ctx: GraphqlTypeContext,
   model: string,
   key: string,
 ): Result<GraphqlModelValue> => {
-  const output = readOutput(type, reader, ctx.outputTypes);
+  const output = readOutput(site, reader, ctx.outputTypes);
   if (output.kind === 'rejected') return output;
-  const hint = getNamedTypeFromTsType(type, reader.checker, reader.ts);
   try {
-    return ok(resolveOutputField(ctx, model, key, output.value, hint).value);
+    return ok(resolveOutputField(ctx, model, key, output.value).value);
   } catch (error) {
     return rejected(error instanceof Error ? error.message : String(error));
   }
@@ -29,17 +28,22 @@ export const readDependency = (
   type: import('typescript').Type,
   reader: ModelTypeReader,
   seen: ReadonlySet<import('typescript').Type> = new Set(),
-): GraphqlModelValue => {
+): Result<GraphqlModelValue> => {
+  if (isPromiseLike(type, reader))
+    return rejected('Promise is only allowed as the outer resolver return type');
   const split = withoutNullish(type, reader);
   const raw = split.type;
-  if (seen.has(raw)) return { kind: 'opaque' };
+  if (seen.has(raw)) return ok({ kind: 'opaque' });
   const name = primitiveName(reader.checker.getBaseTypeOfLiteralType(raw), reader);
   const item = arrayElement(raw, reader);
-  const base: GraphqlModelValue = name
-    ? { kind: 'scalar', name }
-    : item
-      ? { kind: 'array', item: readDependency(item, reader, new Set([...seen, raw])) }
-      : { kind: 'opaque' };
-  const inner: GraphqlModelValue = split.nullable ? { kind: 'nullable', inner: base } : base;
-  return split.undefinable ? { kind: 'optional', inner } : inner;
+  const base: Result<GraphqlModelValue> = item
+    ? map(readDependency(item, reader, new Set([...seen, raw])), (value) => ({
+        kind: 'array',
+        item: value,
+      }))
+    : ok(name ? { kind: 'primitive', name } : { kind: 'opaque' });
+  return map(base, (value) => {
+    const inner: GraphqlModelValue = split.nullable ? { kind: 'nullable', inner: value } : value;
+    return split.undefinable ? { kind: 'optional', inner } : inner;
+  });
 };

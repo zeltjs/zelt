@@ -7,7 +7,6 @@ import {
   Mutation,
   Query,
   Relation,
-  ResolveField,
   ResolveMultiField,
   Resolver,
 } from '../../index';
@@ -23,7 +22,6 @@ class Product {
   constructor(readonly id: string) {}
 }
 type Hit = Person | Product;
-type Item = Product;
 class Base {
   @Check<Person>()
   matchesPerson(value: unknown): boolean {
@@ -32,7 +30,7 @@ class Base {
 }
 @Resolver()
 class Checks extends Base {
-  @Check<Item>()
+  @Check<Product>()
   async matchesProduct(value: unknown): Promise<boolean> {
     return value instanceof Product;
   }
@@ -42,6 +40,10 @@ class Search {
   @Query()
   async search(): Promise<Hit[]> {
     return [new Product('p'), new Person('u')];
+  }
+  @Query()
+  person(): Person {
+    return { id: 'plain' };
   }
 }
 it('dispatches identical object shapes using inherited and async checks through a prebuilt', async () => {
@@ -66,6 +68,15 @@ it('dispatches identical object shapes using inherited and async checks through 
       ],
     },
   });
+});
+it('runs a type check only to tell union members apart', async () => {
+  const resolvers = [Search, Checks];
+  const execute = createGraphqlExecutor({
+    runtime: await generate(...resolvers),
+    resolvers,
+    resolveResolver: (r) => new r(),
+  });
+  expect(await execute({ query: '{person{id}}' })).toEqual({ data: { person: { id: 'plain' } } });
 });
 @Resolver()
 class MoreChecks {
@@ -147,13 +158,6 @@ class OverloadedMutation {
   }
 }
 @Resolver()
-class OverloadedField {
-  label(parent: Person): string;
-  @ResolveField() label(parent: Person): string {
-    return parent.id;
-  }
-}
-@Resolver()
 class OverloadedProvider {
   load(parent: Pick<Row, 'id'>): Pick<Row, 'status'>;
   @ResolveMultiField() load(_parent: Pick<Row, 'id'>): Pick<Row, 'status'> {
@@ -168,12 +172,11 @@ class OverloadedRelation {
   }
 }
 it.each([
-  [Clash, 'two members named LeftThing'],
+  [Clash, 'Duplicate GraphQL object type: LeftThing'],
   [RefSearch, 'unions containing ModelRef'],
   [BrokenModel, 'Promise is only allowed'],
   [BrokenList, 'Promise is only allowed'],
   [OverloadedMutation, 'overloaded @Mutation'],
-  [OverloadedField, 'overloaded @ResolveField'],
   [OverloadedProvider, 'overloaded @ResolveMultiField'],
   [OverloadedRelation, 'overloaded @Relation'],
 ] as const)('rejects %s at generation', async (resolver, reason) => {
@@ -242,4 +245,136 @@ it('does not fall back to a property match if no check succeeds', async () => {
   const result = await execute({ query: '{result{__typename}}' });
   expect(result.errors?.[0]?.path).toEqual(['result']);
   expect(result.data).toBeNull();
+});
+
+type Customer = Person;
+type Guest = Person;
+@Resolver()
+class PublicNames {
+  @Query() customer(): Customer | Right {
+    return new Person('c');
+  }
+  @Query() guest(): Guest | Right {
+    return new Person('g');
+  }
+  @Check<Customer>() customerCheck(value: unknown): boolean {
+    return value instanceof Person && value.id === 'c';
+  }
+  @Check<Guest>() guestCheck(value: unknown): boolean {
+    return value instanceof Person && value.id === 'g';
+  }
+}
+it('binds checks to public declarations even when the checker shares their underlying type', async () => {
+  const resolvers = [PublicNames];
+  const execute = createGraphqlExecutor({
+    runtime: await generate(...resolvers),
+    resolvers,
+    resolveResolver: () => new PublicNames(),
+  });
+  expect(await execute({ query: '{ customer { __typename } guest { __typename } }' })).toEqual({
+    data: { customer: { __typename: 'Customer' }, guest: { __typename: 'Guest' } },
+  });
+});
+
+type List<T> = readonly T[];
+type Page<T> = { nodes: List<T> };
+type One = 'only';
+type Members = Customer | Guest;
+type SearchResults = {
+  same: Customer | Guest | Right;
+  rev: Right | Guest | Customer;
+  pair: Members;
+  customers: List<Customer>;
+  guests: List<Guest>;
+  page: Page<Guest>;
+  one: List<One>;
+};
+@Resolver()
+class Directory extends PublicNames {
+  @Query() directory(): SearchResults {
+    const c = new Person('c');
+    const g = new Person('g');
+    return {
+      same: c,
+      rev: g,
+      pair: g,
+      customers: [c],
+      guests: [g],
+      page: { nodes: [g] },
+      one: ['only'],
+    };
+  }
+}
+it('keeps distinct declarations when the compiler collapses unions and generic arguments', async () => {
+  const resolvers = [Directory];
+  const runtime = await generate(...resolvers);
+  for (const field of [
+    'union SearchResultsSame = Customer | Guest | Right',
+    'union SearchResultsRev = Customer | Guest | Right',
+    'union Members = Customer | Guest',
+    'customers: [Customer!]!',
+    'guests: [Guest!]!',
+    'nodes: [Guest!]!',
+    'one: [One!]!',
+  ])
+    expect(runtime.schemaSdl).toContain(field);
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers,
+    resolveResolver: () => new Directory(),
+  });
+  expect(
+    await execute({ query: '{directory{same{__typename} rev{__typename} pair{__typename} one}}' }),
+  ).toEqual({
+    data: {
+      directory: {
+        same: { __typename: 'Customer' },
+        rev: { __typename: 'Guest' },
+        pair: { __typename: 'Guest' },
+        one: ['ONLY'],
+      },
+    },
+  });
+});
+
+@Resolver()
+class WrongOwner {
+  @Query() customer(): Customer | Right {
+    return new Person('c');
+  }
+  @Check<Guest>() guest(value: unknown): boolean {
+    return value instanceof Person;
+  }
+}
+it('never binds a check for an undeclared alias to a different union member', async () => {
+  await expect(generate(WrongOwner)).rejects.toThrow(/WrongOwner.guest.*union member/);
+});
+
+type Flag = 'on' | 'off';
+type State = Flag | 'unknown';
+type Expanded = Members | Right;
+@Resolver()
+class ExpandedDirectory extends PublicNames {
+  @Query() result(): Expanded {
+    return new Person('g');
+  }
+  @Query() state(): State {
+    return 'unknown';
+  }
+}
+it('composes union declarations without nesting unions in the SDL', async () => {
+  const { schemaSdl } = await generate(ExpandedDirectory);
+  expect(schemaSdl).toContain('union Expanded = Customer | Guest | Right');
+  expect(schemaSdl).toMatch(/enum State \{[^}]*UNKNOWN/);
+});
+type Foo_ = { __typename: 'Foo'; id: string };
+type Foo = Foo_ | Right;
+@Resolver()
+class SelfCollision {
+  @Query() foo(): Foo {
+    return { __typename: 'Foo', id: 'x' };
+  }
+}
+it('reserves the union name before registering its members', async () => {
+  await expect(generate(SelfCollision)).rejects.toThrow(/type name conflict: Foo/);
 });

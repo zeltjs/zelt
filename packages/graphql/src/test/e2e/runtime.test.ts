@@ -2,7 +2,7 @@ import type { ZeltPrebuilt } from '@zeltjs/core';
 import { createApp, http } from '@zeltjs/core';
 import { describe, expect, it } from 'vitest';
 import type { GeneratedGraphqlRuntime } from '../../index';
-import { computeGraphqlPrebuiltHash, graphql, Query, ResolveField, Resolver } from '../../index';
+import { computeGraphqlPrebuiltHash, graphql, Query, Resolver } from '../../index';
 
 const toGraphqlPrebuilt = async (
   path: string,
@@ -28,6 +28,7 @@ describe('graphql HTTP runtime', () => {
     const events: string[] = [];
     type ViewerPublic = {
       readonly id: string;
+      readonly posts: readonly string[];
     };
 
     @Resolver()
@@ -38,12 +39,7 @@ describe('graphql HTTP runtime', () => {
 
       @Query()
       viewer(): ViewerPublic {
-        return { id: 'viewer' };
-      }
-
-      @ResolveField()
-      posts(_parent: ViewerPublic): readonly string[] {
-        return ['first'];
+        return { id: 'viewer', posts: ['first'] };
       }
     }
 
@@ -60,9 +56,6 @@ type ViewerPublic {
       bindings: {
         Query: {
           viewer: { resolver: 'RuntimeViewerResolver', method: 'viewer' },
-        },
-        ViewerPublic: {
-          posts: { resolver: 'RuntimeViewerResolver', method: 'posts' },
         },
       },
     } satisfies GeneratedGraphqlRuntime;

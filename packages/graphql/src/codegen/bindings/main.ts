@@ -22,11 +22,3 @@ export const addRuntimeBinding = (
   }
   bindings[typeName] = { ...typeBindings, [fieldName]: binding };
 };
-
-/** Narrows metadata to the operation kinds the direct value pipeline executes. */
-export const readDirectOperationKind = (
-  kind: unknown,
-): 'query' | 'mutation' | 'resolveField' | undefined => {
-  if (kind === 'query' || kind === 'mutation' || kind === 'resolveField') return kind;
-  return undefined;
-};

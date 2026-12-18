@@ -1,14 +1,7 @@
 import { expect, it } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
 import type { GraphqlResolverClass, ModelRef } from '../../index';
-import {
-  createGraphqlExecutor,
-  Query,
-  Relation,
-  ResolveField,
-  ResolveMultiField,
-  Resolver,
-} from '../../index';
+import { createGraphqlExecutor, Query, Relation, ResolveMultiField, Resolver } from '../../index';
 import { tsconfig } from '../fixtures/tsconfig';
 
 type Account = { id: string; name: string };
@@ -36,9 +29,6 @@ class Accounts {
   @Query() summary(): Summary {
     return { name: 'Summary' };
   }
-  @ResolveField() greeting(parent: Summary): string {
-    return `Hello ${parent.name}`;
-  }
   @Query() result(): Search {
     return { __typename: 'Projected', title: 'Found' };
   }
@@ -62,7 +52,7 @@ it('resolves only explicit references and lets Pick select direct fields, includ
         account { id name }
         keyOnly { id }
         selected { name }
-        summary { name greeting }
+        summary { name }
         result { __typename ... on Projected { title } }
         nested { hit { __typename ... on Missing { reason } } }
       }`,
@@ -72,7 +62,7 @@ it('resolves only explicit references and lets Pick select direct fields, includ
       account: { id: '1', name: 'User 1' },
       keyOnly: { id: '2' },
       selected: { name: 'Selected' },
-      summary: { name: 'Summary', greeting: 'Hello Summary' },
+      summary: { name: 'Summary' },
       result: { __typename: 'Projected', title: 'Found' },
       nested: { hit: { __typename: 'Missing', reason: 'none' } },
     },

@@ -58,7 +58,10 @@ export const analyzeGraphqlModels = (
   const contract = resolveOwnership(operations, first);
   if (contract.kind === 'rejected') fail(contract.reason);
   const { models, fields } = contract.value;
-  for (const name of models.keys()) typeCtx.typeNames.set(name, 'model');
+  for (const name of models.keys()) {
+    if (typeCtx.definitions.has(name)) fail(`Duplicate GraphQL type: ${name}`);
+    typeCtx.definitions.set(name, { kind: 'model' });
+  }
   return {
     models: record(models, (plan) => {
       const definition = readModelDefinition(plan, first, typeCtx);

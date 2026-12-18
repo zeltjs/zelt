@@ -4,14 +4,7 @@ import type { GraphqlResolverClass } from '../../../authoring/graphql.decorator'
 const compareText = (left: string, right: string): number =>
   left < right ? -1 : Number(left > right);
 
-const operationKinds = new Set([
-  'isTypeOf',
-  'query',
-  'mutation',
-  'resolveField',
-  'resolveMultiField',
-  'relation',
-]);
+const operationKinds = new Set(['isTypeOf', 'query', 'mutation', 'resolveMultiField', 'relation']);
 
 const resolverDeclaration = (resolver: GraphqlResolverClass) => {
   // Use the same effective methods as codegen, including undecorated base classes.

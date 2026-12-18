@@ -31,6 +31,10 @@ const parseValue = (value: unknown, depth = 0): GraphqlModelValue | undefined =>
     .returnType<GraphqlModelValue | undefined>()
     .with({ kind: 'customScalar', name: P.string }, ({ name }) => ({ kind: 'customScalar', name }))
     .with({ kind: P.union('enum', 'object'), name: P.string }, ({ kind, name }) => ({ kind, name }))
+    .with({ kind: 'primitive', name: P.union('string', 'number', 'boolean') }, ({ name }) => ({
+      kind: 'primitive',
+      name,
+    }))
     .with({ kind: 'opaque' }, () => ({ kind: 'opaque' }))
     .with({ kind: 'scalar', name: P.union('ID', 'string', 'number', 'boolean') }, ({ name }) => ({
       kind: 'scalar',
@@ -57,9 +61,9 @@ const parseProperty = (value: unknown): GraphqlModelProperty | undefined => {
     return undefined;
   }
   const propertyValue = parseValue(entry['value']);
-  return propertyValue
-    ? { name: entry['name'], optional: entry['optional'], value: propertyValue }
-    : undefined;
+  if (!propertyValue) return undefined;
+  if (!entry['name'].startsWith('$') && !isPublicValue(propertyValue)) return undefined;
+  return { name: entry['name'], optional: entry['optional'], value: propertyValue };
 };
 
 const parseProperties = (value: unknown): readonly GraphqlModelProperty[] | undefined => {
@@ -182,7 +186,7 @@ const parseField = (value: unknown): GraphqlModelField | undefined => {
 
 const isPublicValue = (value: GraphqlModelValue): boolean =>
   match(value)
-    .with({ kind: 'opaque' }, () => false)
+    .with({ kind: P.union('primitive', 'opaque') }, () => false)
     .with({ kind: 'customScalar' }, () => true)
     .with({ kind: P.union('enum', 'object') }, () => true)
     .with({ kind: 'scalar' }, () => true)

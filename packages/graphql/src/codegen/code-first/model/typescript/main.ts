@@ -2,17 +2,38 @@ type TS = typeof import('typescript');
 type Type = import('typescript').Type;
 type Checker = import('typescript').TypeChecker;
 
-/** Reads resolver signatures through the type checker only; type annotations are never parsed. */
 export type ModelTypeReader = { readonly checker: Checker; readonly ts: TS };
 
 const LIB_FILE = /[\\/]typescript[\\/]lib[\\/]lib\..*\.d\.ts$/;
 
+const isLibDeclared = (symbol: import('typescript').Symbol): boolean =>
+  Boolean(symbol.declarations?.some((d) => LIB_FILE.test(d.getSourceFile().fileName)));
+
 export const isLibSymbol = (
   symbol: import('typescript').Symbol | undefined,
   name: string,
-): boolean =>
-  symbol?.name === name &&
-  Boolean(symbol.declarations?.some((d) => LIB_FILE.test(d.getSourceFile().fileName)));
+): boolean => symbol?.name === name && isLibDeclared(symbol);
+
+const ANONYMOUS_SYMBOLS = new Set(['__type', '__object']);
+
+export const userName = (symbol: import('typescript').Symbol | undefined): string | undefined =>
+  symbol && !ANONYMOUS_SYMBOLS.has(symbol.name) && !isLibDeclared(symbol) ? symbol.name : undefined;
+
+/**
+ * The name the user declared for a type: its alias, else its interface, class or enum.
+ * Names from the TypeScript lib (`Array`, `Pick`, `Omit`, `Readonly`) and anonymous symbols
+ * are not declarations of the user's type.
+ */
+export const declaredName = (type: Type): string | undefined =>
+  userName(type.aliasSymbol) ?? userName(type.getSymbol());
+
+/** The symbol of a built-in lib type such as `Date` or `Map`. */
+export const builtInName = (type: Type): string | undefined => {
+  const symbol = type.getSymbol();
+  return symbol && !ANONYMOUS_SYMBOLS.has(symbol.name) && isLibDeclared(symbol)
+    ? symbol.name
+    : undefined;
+};
 
 export const typeText = (type: Type, reader: ModelTypeReader): string =>
   reader.checker.typeToString(type);
@@ -64,14 +85,37 @@ export const mapEntry = (
   return key && value ? [key, value] : undefined;
 };
 
-export const isPublicProperty = (
-  property: import('typescript').Symbol,
+/**
+ * A member is exposed when it is public data: a property or a getter.
+ * Methods, setter-only accessors, symbol-keyed members and members hidden by `private`,
+ * `protected` or `#` are behavior or internals, not fields.
+ */
+export const isOutputMember = (
+  member: import('typescript').Symbol,
   { ts }: ModelTypeReader,
 ): boolean => {
+  if (member.name.startsWith('__@')) return false;
+  if (!(member.flags & (ts.SymbolFlags.Property | ts.SymbolFlags.GetAccessor))) return false;
   const hidden = ts.ModifierFlags.Private | ts.ModifierFlags.Protected;
-  return !property.declarations?.some(
-    (declaration) =>
+  return !member.declarations?.some((declaration) => {
+    const name = ts.getNameOfDeclaration(declaration);
+    return (
       Boolean(ts.getCombinedModifierFlags(declaration) & hidden) ||
-      (ts.isPropertyDeclaration(declaration) && ts.isPrivateIdentifier(declaration.name)),
-  );
+      (name !== undefined && ts.isPrivateIdentifier(name))
+    );
+  });
+};
+
+export const memberAnnotation = (
+  symbol: import('typescript').Symbol,
+  { ts }: ModelTypeReader,
+): import('typescript').TypeNode | undefined => {
+  const node = symbol.declarations?.[0];
+  if (!node) return undefined;
+  return ts.isPropertySignature(node) ||
+    ts.isPropertyDeclaration(node) ||
+    ts.isGetAccessorDeclaration(node) ||
+    ts.isParameter(node)
+    ? node.type
+    : undefined;
 };

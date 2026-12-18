@@ -1,6 +1,14 @@
 import { getClassMetadata } from '@zeltjs/decorator-metadata';
 import { describe, expect, it } from 'vitest';
-import { getResolverMetadata, Mutation, Query, ResolveField, Resolver } from './graphql.decorator';
+import {
+  getResolverMetadata,
+  Mutation,
+  Query,
+  ResolveMultiField,
+  Resolver,
+} from './graphql.decorator';
+
+type User = { id: string; posts: readonly string[] };
 
 @Resolver()
 class UserResolver {
@@ -10,8 +18,8 @@ class UserResolver {
   @Mutation() createUser() {
     return { id: '2' };
   }
-  @ResolveField() posts() {
-    return [];
+  @ResolveMultiField() posts(_parent: Pick<User, 'id'>): Pick<User, 'posts'> {
+    return { posts: [] };
   }
 }
 describe('GraphQL resolver decorators', () => {
@@ -31,7 +39,7 @@ describe('GraphQL resolver decorators', () => {
         }),
         expect.objectContaining({
           name: 'posts',
-          props: expect.arrayContaining([{ kind: 'resolveField' }]),
+          props: expect.arrayContaining([{ kind: 'resolveMultiField' }]),
         }),
       ]),
     );
