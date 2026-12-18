@@ -769,7 +769,7 @@ describe('model code generation', () => {
   it('serves direct @Query and @Mutation beside model operations in one resolver class', async () => {
     const runtime = await generate([MixedOperationsResolver]);
     expect(runtime.schemaSdl).toContain('member: Member!');
-    expect(runtime.schemaSdl).toContain('health: HealthPayload!');
+    expect(runtime.schemaSdl).toContain('health: QueryHealthPayload!');
     expect(runtime.schemaSdl).toContain('type Mutation {\n  rename: String!\n}');
     expect(runtime.schemaSdl).toContain('type Member {\n  id: ID!\n  name: String!\n}');
   });

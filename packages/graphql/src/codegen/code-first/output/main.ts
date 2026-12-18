@@ -1,6 +1,11 @@
 import { MISPLACED_MODEL_REF, readReferenceTarget } from '../model/reference/main';
 import type { ModelTypeReader } from '../model/typescript/main';
-import { arrayElement, isLibSymbol, isPromiseLike } from '../model/typescript/main';
+import {
+  arrayElement,
+  isLibSymbol,
+  isPromiseLike,
+  isPublicProperty,
+} from '../model/typescript/main';
 import type { Result } from '../model/typescript/read.types';
 import { map, ok, rejected } from '../model/typescript/read.types';
 import type { ScalarBrand } from '../scalar/main';
@@ -8,6 +13,8 @@ import { readScalarBrand } from '../scalar/main';
 import type { GraphqlOutputTypeInfo } from './codegen';
 
 type Type = import('typescript').Type;
+export type OutputCache = Map<object, GraphqlOutputTypeInfo>;
+type OutputReader = ModelTypeReader & { readonly cache: OutputCache };
 
 const NULL: GraphqlOutputTypeInfo = { kind: 'primitive', type: 'null' };
 const ANONYMOUS_SYMBOLS = new Set(['__type', '__object']);
@@ -33,28 +40,35 @@ const withNullish = (
   inner: GraphqlOutputTypeInfo,
   members: readonly Type[],
   reader: ModelTypeReader,
+  alias: string | undefined,
 ): GraphqlOutputTypeInfo => {
   const types = inner.kind === 'union' ? [...inner.types] : [inner];
   if (members.some((t) => t.flags & reader.ts.TypeFlags.Null)) types.push(NULL);
   if (members.some((t) => t.flags & reader.ts.TypeFlags.Undefined))
     types.push({ kind: 'primitive', type: 'undefined' });
-  return inner.kind === 'union' ? { ...inner, types } : { kind: 'union', types };
+  const name = alias ?? (inner.kind === 'union' ? inner.name : undefined);
+  return { kind: 'union', types, ...(name && { name }) };
 };
 
 // A primitive carrying a non-GraphQL brand (`string & { __brand: 'UserId' }`) is still that primitive.
-const primitive = (type: Type, reader: ModelTypeReader): GraphqlOutputTypeInfo | undefined => {
+export const primitiveName = (
+  type: Type,
+  reader: ModelTypeReader,
+): 'string' | 'number' | 'boolean' | undefined => {
   const { TypeFlags } = reader.ts;
   const intersection = type.isIntersection();
   const members = intersection ? type.types : [type];
   const stringFlags = intersection ? TypeFlags.StringLike : TypeFlags.String;
   const numberFlags = intersection ? TypeFlags.NumberLike : TypeFlags.Number;
-  if (members.some((member) => Boolean(member.flags & stringFlags)))
-    return { kind: 'primitive', type: 'string' };
-  if (members.some((member) => Boolean(member.flags & numberFlags)))
-    return { kind: 'primitive', type: 'number' };
-  if (members.some((member) => Boolean(member.flags & TypeFlags.Boolean)))
-    return { kind: 'primitive', type: 'boolean' };
-  return literal(type, reader);
+  if (members.some((member) => Boolean(member.flags & stringFlags))) return 'string';
+  if (members.some((member) => Boolean(member.flags & numberFlags))) return 'number';
+  if (members.some((member) => Boolean(member.flags & TypeFlags.Boolean))) return 'boolean';
+  return undefined;
+};
+
+const primitive = (type: Type, reader: ModelTypeReader): GraphqlOutputTypeInfo | undefined => {
+  const name = primitiveName(type, reader);
+  return name ? { kind: 'primitive', type: name } : literal(type, reader);
 };
 
 const literal = (type: Type, reader: ModelTypeReader): GraphqlOutputTypeInfo | undefined => {
@@ -74,8 +88,16 @@ const literal = (type: Type, reader: ModelTypeReader): GraphqlOutputTypeInfo | u
 export const readOutput = (
   type: Type,
   reader: ModelTypeReader,
-  path: ReadonlySet<Type> = new Set(),
+  cache: OutputCache,
+): Result<GraphqlOutputTypeInfo> => readType(type, { ...reader, cache }, new Set());
+
+const readType = (
+  type: Type,
+  reader: OutputReader,
+  path: ReadonlySet<Type>,
 ): Result<GraphqlOutputTypeInfo> => {
+  const cached = reader.cache.get(type);
+  if (cached) return ok(cached);
   if (path.has(type)) return rejected(`recursive output type ${reader.checker.typeToString(type)}`);
   const next = new Set([...path, type]);
   if (isPromiseLike(type, reader))
@@ -88,21 +110,18 @@ export const readOutput = (
 const readNullable = (
   type: Type,
   members: readonly Type[],
-  reader: ModelTypeReader,
+  reader: OutputReader,
   path: ReadonlySet<Type>,
 ): Result<GraphqlOutputTypeInfo> => {
   if (members.every((member) => isNullish(member, reader))) return ok(NULL);
-  const inner = readOutput(reader.checker.getNonNullableType(type), reader, path);
-  // Removing null builds a new union type without the alias that named it (`type Pet = Cat | Dog | null`).
-  // A generic alias (`Maybe<Pet>`) wraps the union rather than naming it.
   const alias = type.aliasTypeArguments?.length ? undefined : type.aliasSymbol?.name;
+  const inner = readType(reader.checker.getNonNullableType(type), reader, path);
   return map(inner, (value) =>
     withNullish(
-      (value.kind === 'graphqlNamedUnion' || value.kind === 'union') && alias
-        ? { ...value, name: alias }
-        : value,
+      value.kind === 'graphqlNamedUnion' && alias ? { ...value, name: alias } : value,
       members,
       reader,
+      alias,
     ),
   );
 };
@@ -114,7 +133,7 @@ const toScalar = (brand: ScalarBrand): GraphqlOutputTypeInfo => ({
 
 const readValue = (
   type: Type,
-  reader: ModelTypeReader,
+  reader: OutputReader,
   path: ReadonlySet<Type>,
 ): Result<GraphqlOutputTypeInfo> => {
   const reference = readReferenceTarget(type, reader);
@@ -127,9 +146,9 @@ const readValue = (
   if (type.isUnion()) return readUnion(type, type.types, reader, path);
   const element = arrayElement(type, reader);
   if (element) {
-    return map(readOutput(element, reader, path), (items) => ({ kind: 'array', items }));
+    return map(readType(element, reader, path), (items) => ({ kind: 'array', items }));
   }
-  return readObject(type, reader, path);
+  return readObject(type, reader);
 };
 
 const byName = (left: { readonly name: string }, right: { readonly name: string }): number =>
@@ -140,12 +159,12 @@ const byName = (left: { readonly name: string }, right: { readonly name: string 
 const readUnion = (
   type: Type,
   members: readonly Type[],
-  reader: ModelTypeReader,
+  reader: OutputReader,
   path: ReadonlySet<Type>,
 ): Result<GraphqlOutputTypeInfo> => {
   const read = all(
     members.map((member) =>
-      map(readOutput(member, reader, path), (value) => ({
+      map(readType(member, reader, path), (value) => ({
         source: member,
         name: typeName(member, reader),
         type: value,
@@ -171,31 +190,35 @@ const isObjectLike = (type: Type, reader: ModelTypeReader): boolean => {
   return Boolean(type.flags & TypeFlags.Object);
 };
 
-const readObject = (
-  type: Type,
-  reader: ModelTypeReader,
-  path: ReadonlySet<Type>,
-): Result<GraphqlOutputTypeInfo> => {
+const readObject = (type: Type, reader: OutputReader): Result<GraphqlOutputTypeInfo> => {
   const { checker, ts } = reader;
   // Symbol-keyed members (`__@iterator@12`) are not GraphQL fields.
   const symbols = checker
     .getPropertiesOfType(type)
-    .filter((symbol) => !symbol.name.startsWith('__@'));
+    .filter((symbol) => !symbol.name.startsWith('__@') && isPublicProperty(symbol, reader));
   if (!isObjectLike(type, reader) || symbols.length === 0) {
     return rejected(`unsupported output type ${checker.typeToString(type)}`);
   }
-  const properties = all(
-    symbols.map((symbol) => {
-      const value = readOutput(checker.getTypeOfSymbol(symbol), reader, path);
-      if (value.kind === 'rejected') return rejected(`${symbol.name}: ${value.reason}`);
-      return ok({
-        name: symbol.name,
-        type: value.value,
-        optional: Boolean(symbol.flags & ts.SymbolFlags.Optional),
-      });
-    }),
-  );
-  return map(properties, (values) => ({ kind: 'object', source: type, properties: values }));
+  const properties: { name: string; type: GraphqlOutputTypeInfo; optional: boolean }[] = [];
+  const name = getOwnTypeName(type);
+  const object: GraphqlOutputTypeInfo = {
+    kind: 'object',
+    source: type,
+    properties,
+    ...(name && { name }),
+  };
+  // Back-edges and sibling fields must refer to the same definition while it is being read.
+  reader.cache.set(type, object);
+  for (const symbol of symbols) {
+    const value = readType(checker.getTypeOfSymbol(symbol), reader, new Set());
+    if (value.kind === 'rejected') return rejected(`${symbol.name}: ${value.reason}`);
+    properties.push({
+      name: symbol.name,
+      type: value.value,
+      optional: Boolean(symbol.flags & ts.SymbolFlags.Optional),
+    });
+  }
+  return ok(object);
 };
 
 const isNullishTsType = (type: Type, ts: typeof import('typescript')): boolean => {
@@ -217,14 +240,8 @@ const getNamedTypeFromUnion = (
   return undefined;
 };
 
-const getOwnTypeName = (type: Type): string | undefined => {
-  if (isLibSymbol(type.aliasSymbol, 'Pick')) return undefined;
-  const aliasName = type.aliasSymbol?.getName();
-  if (aliasName) return aliasName;
-
-  const symbolName = type.getSymbol()?.getName();
-  return symbolName && symbolName !== '__type' ? symbolName : undefined;
-};
+const getOwnTypeName = (type: Type): string | undefined =>
+  isLibSymbol(type.aliasSymbol, 'Pick') ? undefined : ownName(type);
 
 export const getNamedTypeFromTsType = (
   type: Type,

@@ -60,7 +60,7 @@ const addRootField = (
     owner,
     fieldName,
     type,
-    typeNameHint ?? fallbackTypeName(fieldName),
+    typeNameHint ?? owner + fallbackTypeName(fieldName),
   );
   const rendered = `${argsRendered}: ${renderOutputValue(ref.value)}`;
   const existing = fields.get(fieldName);
@@ -147,8 +147,15 @@ const registerFieldMethod = (
   if (!names?.parentTypeName) {
     throw new Error(`@ResolveField() ${resolverName}.${methodName} requires named parent type`);
   }
-  addGraphqlField(state.typeCtx, names.parentTypeName, fieldName, returnType, names.returnTypeName);
-  addRuntimeBinding(state.bindings, names.parentTypeName, fieldName, {
+  const owner = addGraphqlField(
+    state.typeCtx,
+    names.parentTypeName,
+    fieldName,
+    returnType,
+    names.returnTypeName,
+  );
+  if (!owner) throw new Error(`Invalid @ResolveField name: ${fieldName}`);
+  addRuntimeBinding(state.bindings, owner, fieldName, {
     resolver: resolverName,
     method: methodName,
   });
@@ -240,7 +247,11 @@ const registerDirectMethods = async (
 ): Promise<ReadonlyMap<string, MethodTypes>> => {
   const methodTypes = new Map<string, MethodTypes>();
   for (const input of inputs) {
-    const names = readMethodTypes(input, modelMethodsByResolver.get(input.resolver));
+    const names = readMethodTypes(
+      input,
+      modelMethodsByResolver.get(input.resolver),
+      state.typeCtx.outputTypes,
+    );
     methodTypes.set(input.resolver, names);
     const modelMethods = modelMethodsByResolver.get(input.resolver);
     for (const method of input.methods) {

@@ -39,7 +39,7 @@ export const readTypeCheck = (
 ): Result<Type> => {
   const types = targets(node, reader);
   const [target] = types;
-  if (types.length !== 1 || !target || !(target.flags & reader.ts.TypeFlags.Object))
+  if (types.length !== 1 || !target)
     return rejected('@IsTypeOf requires one concrete named object type');
   if (!acceptsUnknown(signature, reader))
     return rejected('@IsTypeOf requires one unknown parameter');
@@ -72,7 +72,9 @@ export const bindTypeChecks = (
   for (const { target, resolver, method } of inputs.flatMap((input) => input.typeChecks)) {
     const name = names.get(target);
     if (!name)
-      throw new Error(`${resolver}.${method}: @IsTypeOf target must be a concrete union member`);
+      throw new Error(
+        `${resolver}.${method}: @IsTypeOf requires a concrete named object type used as a union member`,
+      );
     if (checks.has(name)) throw new Error(`Duplicate @IsTypeOf for ${name}`);
     checks.set(name, { resolver, method });
   }

@@ -80,7 +80,7 @@ const buildInspectOptions = (
   options: GenerateSdlOptions,
 ): Parameters<typeof getTypeMetadata>[1] => ({
   ...(options.tsconfig ? { tsconfig: options.tsconfig } : {}),
-  expandStrategy: 'always',
+  expandStrategy: 'all-named',
 });
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
@@ -115,11 +115,15 @@ export const inspectResolvers = async (
 export const readMethodTypes = (
   input: ModelResolverInput,
   models: ReadonlySet<string> | undefined,
+  cache: import('../output/main').OutputCache,
 ) => {
   const result = new Map<string, MethodTypeNames>();
   for (const method of input.methods) {
     if (method.kind === 'relation' || method.kind === 'resolveMultiField') continue;
-    result.set(method.name, getMethodTypeNames(method, input, models?.has(method.name) ?? false));
+    result.set(
+      method.name,
+      getMethodTypeNames(method, input, models?.has(method.name) ?? false, cache),
+    );
   }
   return result;
 };

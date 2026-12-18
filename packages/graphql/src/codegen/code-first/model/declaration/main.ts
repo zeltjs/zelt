@@ -4,10 +4,10 @@ import type {
   GraphqlProvider,
 } from '../../../../runtime/model.types';
 import type { ModelTypeReader } from '../typescript/main';
-import { typeText } from '../typescript/main';
+import { isPublicProperty, typeText } from '../typescript/main';
 import type { Result } from '../typescript/read.types';
 import { ok, rejected } from '../typescript/read.types';
-import { readModelValue } from './value.lib';
+import { readDependency, readModelValue } from './value.lib';
 
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
@@ -40,7 +40,10 @@ export const readModelDeclaration = (
     return rejected(`model must be a named object type; got ${typeText(type, reader)}`);
   if (!isPublicName(name)) return rejected(`invalid GraphQL model name ${name}`);
   const properties = new Map(
-    reader.checker.getPropertiesOfType(type).map((symbol) => [symbol.name, symbol]),
+    reader.checker
+      .getPropertiesOfType(type)
+      .filter((symbol) => isPublicProperty(symbol, reader))
+      .map((symbol) => [symbol.name, symbol]),
   );
   return ok({ name, type, properties });
 };
@@ -55,15 +58,10 @@ const readModelProperty = (
   const symbol = model.properties.get(name);
   if (!symbol) return rejected(`${model.name} has no property ${name}`);
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
-  if (name.startsWith('$')) return ok({ name, optional, value: { kind: 'opaque' } });
+  const type = reader.checker.getTypeOfSymbol(symbol);
+  if (name.startsWith('$')) return ok({ name, optional, value: readDependency(type, reader) });
   if (!isPublicName(name)) return rejected(`invalid public property ${name}`);
-  const result = readModelValue(
-    reader.checker.getTypeOfSymbol(symbol),
-    reader,
-    ctx,
-    model.name,
-    name,
-  );
+  const result = readModelValue(type, reader, ctx, model.name, name);
   if (result.kind === 'rejected')
     return rejected(`unsupported public property ${model.name}.${name}: ${result.reason}`);
   return ok({ name, optional, value: result.value });

@@ -199,8 +199,10 @@ graphql({ path: '/graphql', resolvers: [Slots], scalars: [millis] });
 ```
 
 Batch methods receive an array of Picks including `id` and return a Map keyed
-by parent ID. Each value is a Pick, or a reference to the target model for
-`@Relation()`. Every requested key must be present. Both modes allow an async
+by parent ID. A provider returns a Pick for each parent. A relation returns
+`ModelRef<T>` for one target or `readonly ModelRef<T>[]` for many. Nullable
+relations can return `null`, and nullable elements can be `null` too.
+Every requested key must be present. Both modes allow an async
 method. Dependencies resolve on demand and results are shared per method and
 ID within one operation. Missing suppliers, duplicates and dependency cycles
 fail generation.
@@ -224,6 +226,17 @@ The generated module stores data only. Codecs come from the live endpoint.
 The [GraphQL guide](https://zeltjs.com/docs/graphql) defines the model contract,
 nullability, batching behavior, and source examples. Legacy resolvers without
 a provider retain their direct-value behavior. Model providers are code-first only.
+
+## Output type names
+
+Codegen reuses a named object wherever it occurs, including recursive fields.
+Anonymous root objects use the operation and field name. For example, a
+`status` query and a `status` mutation produce `QueryStatusPayload` and
+`MutationStatusPayload`. Regenerate client types and check fragments that
+used earlier names. Give distinct generic specializations explicit aliases, such as
+`UserPage = Page<User>` and `ProductPage = Page<Product>`, to avoid a collision on `Page`.
+Each object needs a public field after field resolvers
+are registered. Distinct enum values must remain unique after normalization.
 
 ## Code-first object unions
 
@@ -257,7 +270,8 @@ class Search {
 The method may live on any resolver registered on the endpoint. Its type
 argument identifies one concrete union member. It takes one `unknown` and
 returns `boolean` or `Promise<boolean>`. Define at most one check per object
-type. GraphQL.js can call it more than once, including after selecting a
+type. If a member declares `__typename`, the property must be required even
+when a check is registered. GraphQL.js can call it more than once, including after selecting a
 tagged value, so keep checks pure and mutually exclusive.
 
 Regenerate prebuilt files after migrating from field-based inference. A

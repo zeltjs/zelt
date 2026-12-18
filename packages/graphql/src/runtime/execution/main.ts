@@ -13,6 +13,8 @@ import {
   GraphQLError,
   GraphQLObjectType,
   GraphQLScalarType,
+  getNamedType,
+  isInterfaceType,
   isSpecifiedScalarType,
   parse,
   specifiedRules,
@@ -287,14 +289,25 @@ const registeredCodec = (runtime: GeneratedGraphqlRuntime, name: string) => {
     throw new Error(`GraphQL scalar ${name} has no codec; add it to graphql({ scalars })`);
   return scalar.codec;
 };
+const outputScalars = (schema: GraphQLSchema): Set<GraphQLScalarType> => {
+  const scalars = new Set<GraphQLScalarType>();
+  for (const owner of Object.values(schema.getTypeMap())) {
+    if (!(owner instanceof GraphQLObjectType) && !isInterfaceType(owner)) continue;
+    for (const field of Object.values(owner.getFields())) {
+      const type = getNamedType(field.type);
+      if (type instanceof GraphQLScalarType && !isSpecifiedScalarType(type)) scalars.add(type);
+    }
+  }
+  return scalars;
+};
+
 /** @throws {Error} */
 const attachScalarSerializers = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
   captureCallbackErrors: boolean,
 ): void => {
-  for (const type of Object.values(schema.getTypeMap())) {
-    if (!(type instanceof GraphQLScalarType) || isSpecifiedScalarType(type)) continue;
+  for (const type of outputScalars(schema)) {
     const codec = registeredCodec(runtime, type.name);
     const { serialize } = codec;
     if (typeof serialize !== 'function')

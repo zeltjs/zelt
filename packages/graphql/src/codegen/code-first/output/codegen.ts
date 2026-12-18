@@ -49,6 +49,7 @@ type GraphqlTypedPropertyInfo = Omit<TypedPropertyInfo, 'type'> & {
 };
 
 type GraphqlObjectTypeInfo = {
+  readonly name?: string;
   readonly source?: object;
   kind: 'object';
   readonly properties: readonly GraphqlTypedPropertyInfo[];
@@ -97,6 +98,8 @@ export type GraphqlTypeContext = {
   /** Scalar names registered with `graphql({ scalars })`; a branded type must use one of them. */
   readonly registeredScalars: ReadonlySet<string>;
   readonly unions: Map<string, GraphqlUnionDefinition>;
+  readonly outputTypes: Map<object, GraphqlOutputTypeInfo>;
+  readonly objectNames: Map<object, string>;
   readonly objectSources: Map<string, object>;
   readonly unionMembers: Map<string, GraphqlNamedUnionMember>;
   readonly enumFields: Map<string, Map<string, Readonly<Record<string, string>>>>;
@@ -133,6 +136,8 @@ export const createGraphqlTypeContext = (
   scalars: new Map(),
   registeredScalars,
   unions: new Map(),
+  outputTypes: new Map(),
+  objectNames: new Map(),
   objectSources: new Map(),
   unionMembers: new Map(),
   enumFields: new Map(),
@@ -205,6 +210,10 @@ const ensureEnum = (
 ): GraphqlTypeRef => {
   const enumName = claimTypeName(ctx, 'enum', nameHint ?? 'GraphqlEnum');
   const enumValues = values.map(toEnumValue);
+  if (new Set(enumValues).size !== enumValues.length)
+    throw new Error(
+      `Duplicate GraphQL enum value in ${enumName} after normalization: ${enumValues.join(', ')}`,
+    );
   const existing = ctx.enums.get(enumName);
   if (existing) {
     const existingSet = new Set(existing.values);
@@ -287,11 +296,15 @@ const convertObject = (
   ctx: GraphqlTypeContext,
   nameHint: string | undefined,
 ): GraphqlTypeRef => {
-  if (!nameHint) {
+  const registered = type.source && ctx.objectNames.get(type.source);
+  if (registered) return { value: { kind: 'object', name: registered } };
+  const declared = type.name ?? nameHint;
+  if (!declared) {
     throw new Error('Anonymous object GraphQL output requires a name hint');
   }
 
-  const object = ensureObject(ctx, nameHint);
+  const object = ensureObject(ctx, declared);
+  const ref: GraphqlTypeRef = { value: { kind: 'object', name: object.name } };
   if (type.source) registerObjectSource(ctx, object.name, type.source);
   for (const prop of type.properties) {
     addGraphqlField(
@@ -306,7 +319,7 @@ const convertObject = (
     );
   }
 
-  return { value: { kind: 'object', name: object.name } };
+  return ref;
 };
 
 // GraphQL has one nullable marker, while provider validation distinguishes null from undefined.
@@ -350,6 +363,7 @@ const registerObjectSource = (ctx: GraphqlTypeContext, name: string, source: obj
   const existing = ctx.objectSources.get(name);
   if (existing && existing !== source) throw new Error(`Duplicate GraphQL object type: ${name}`);
   ctx.objectSources.set(name, source);
+  ctx.objectNames.set(source, name);
 };
 
 /** @throws {Error} */
@@ -362,7 +376,6 @@ const registerMembers = (
   for (const member of members) {
     const name = toGraphqlTypeName(member.name);
     if (names.has(name)) throw new Error(`union ${union} has two members named ${name}`);
-    registerObjectSource(ctx, name, member.source);
     names.add(name);
   }
   for (const member of members) {
@@ -454,15 +467,16 @@ export const addGraphqlField = (
   type: GraphqlOutputTypeInfo,
   typeNameHint?: string,
   options: { readonly nullable?: boolean } = {},
-): void => {
-  if (isInternalProperty(fieldName)) return;
+): string | undefined => {
+  if (isInternalProperty(fieldName)) return undefined;
   if (!GRAPHQL_NAME_PATTERN.test(fieldName)) {
     throw new Error(`Invalid GraphQL field name: ${objectName}.${fieldName}`);
   }
   const object = ensureObject(ctx, objectName);
-  const ref = resolveOutputField(ctx, objectName, fieldName, type, typeNameHint);
+  const ref = resolveOutputField(ctx, object.name, fieldName, type, typeNameHint);
   const value = options.nullable ? wrapNullish(ref, true, false).value : ref.value;
   addFieldDefinition(object, fieldName, renderOutputValue(value));
+  return object.name;
 };
 
 /** @throws {Error} */
@@ -495,6 +509,10 @@ const printUnion = (definition: GraphqlUnionDefinition): string =>
 
 /** @throws {Error} */
 export const renderGraphqlDefinitions = (ctx: GraphqlTypeContext): readonly string[] => {
+  for (const object of ctx.objects.values()) {
+    if (object.fields.size === 0)
+      throw new Error(`GraphQL object ${object.name} requires at least one public field`);
+  }
   for (const name of ctx.referencedTypes) {
     if (!ctx.objects.has(name) && !ctx.enums.has(name) && !ctx.scalars.has(name)) {
       throw new Error(`Unregistered GraphQL type referenced: ${name}`);

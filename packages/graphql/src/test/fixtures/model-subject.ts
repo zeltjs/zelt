@@ -23,8 +23,8 @@ type Subject = {
 };
 
 /** @throws {Error} */
-export const read = (form: string): Subject => {
-  const text = `${PRELUDE}\nexport type Subject = { subject: ${form} };\nexport type ThingType = Thing;`;
+export const read = (form: string, declarations = ''): Subject => {
+  const text = `${PRELUDE}\n${declarations}\nexport type Subject = { subject: ${form} };\nexport type ThingType = Thing;`;
   const options: ts.CompilerOptions = {
     strict: true,
     noEmit: true,

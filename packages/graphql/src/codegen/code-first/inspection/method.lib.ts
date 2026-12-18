@@ -8,6 +8,7 @@ export const getMethodTypeNames = (
   { declaration: node, name: methodName, signature, returnType: tsReturnType }: ModelMethod,
   { checker, ts }: ModelResolverInput,
   model: boolean,
+  cache: import('../output/main').OutputCache,
 ): MethodTypeNames => {
   const argsSchemaRef = extractGraphqlArgsRef(node, node.getSourceFile(), ts);
   if (model)
@@ -19,7 +20,7 @@ export const getMethodTypeNames = (
     };
 
   const firstParam = signature.getParameters()[0];
-  const result = readOutput(tsReturnType, { checker, ts });
+  const result = readOutput(tsReturnType, { checker, ts }, cache);
   if (result.kind === 'rejected') throw new Error(`${methodName}: ${result.reason}`);
   return {
     argsSchemaRef,

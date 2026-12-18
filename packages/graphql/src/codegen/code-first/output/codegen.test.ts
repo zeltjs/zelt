@@ -1,12 +1,14 @@
 import type { TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
-
+import { read } from '../../../test/fixtures/model-subject';
 import {
   addGraphqlField,
   convertTypeInfoToGraphqlRef,
   createGraphqlTypeContext,
+  renderGraphqlDefinitions,
   typeInfoToGraphqlType,
 } from './codegen';
+import { readOutput } from './main';
 
 describe('typeInfoToGraphqlType', () => {
   it('converts nullable arrays and string literal unions', () => {
@@ -196,4 +198,17 @@ describe('typeInfoToGraphqlType internal error paths', () => {
     addGraphqlField(ctx, 'User', 'name', stringType);
     expect(() => addGraphqlField(ctx, 'User', 'name', numberType)).toThrow(/duplicate.*field/i);
   });
+});
+
+it('emits one definition per named type in a shared output graph', () => {
+  const declarations = ['type L0 = { value: string };'];
+  for (let i = 1; i <= 22; i++) declarations.push(`type L${i} = {left:L${i - 1};right:L${i - 1}};`);
+  const { type, reader } = read('L22', declarations.join('\n'));
+  const ctx = createGraphqlTypeContext();
+  const output = readOutput(type, reader, ctx.outputTypes);
+  if (output.kind === 'rejected') throw new Error(output.reason);
+  convertTypeInfoToGraphqlRef(output.value, ctx, 'L22');
+  const definitions = renderGraphqlDefinitions(ctx);
+  expect(definitions).toHaveLength(23);
+  expect(definitions).toContain('type L22 {\n  left: L21!\n  right: L21!\n}');
 });

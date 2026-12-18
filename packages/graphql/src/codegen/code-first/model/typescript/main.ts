@@ -63,3 +63,15 @@ export const mapEntry = (
   const [value, key] = callback ? parameterTypes(callback, reader) : [];
   return key && value ? [key, value] : undefined;
 };
+
+export const isPublicProperty = (
+  property: import('typescript').Symbol,
+  { ts }: ModelTypeReader,
+): boolean => {
+  const hidden = ts.ModifierFlags.Private | ts.ModifierFlags.Protected;
+  return !property.declarations?.some(
+    (declaration) =>
+      Boolean(ts.getCombinedModifierFlags(declaration) & hidden) ||
+      (ts.isPropertyDeclaration(declaration) && ts.isPrivateIdentifier(declaration.name)),
+  );
+};
