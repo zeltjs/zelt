@@ -57,6 +57,7 @@ const buildSdlIndex = (schemaSdl: string): SchemaFirstSdlIndex => {
  * @throws {Error} from codegen.ts:rejectModelOperation
  */
 const rejectModelOperation = (kind: unknown): void => {
+  if (kind === 'isTypeOf') throw new Error('Schema-first does not support @IsTypeOf()');
   if (kind === 'relation') throw new Error('Schema-first does not support @Relation()');
   if (kind === 'resolveMultiField')
     throw new Error('Schema-first does not support @ResolveMultiField()');

@@ -67,6 +67,7 @@ Application code may use these APIs directly:
 - `ResolveField`
 - `ResolveMultiField`
 - `Relation`
+- `IsTypeOf`
 - `args()`
 - `gqlScalar()`
 - `GqlOutput`
@@ -206,7 +207,7 @@ fail generation.
 For migration, replace model `@ResolveField()` methods with
 `@ResolveMultiField()` and return an object even for one field. Replace full
 model results with an explicit Pick. Direct value and schema-first resolvers
-still support `@ResolveField()`. Code-first queries cannot be overloaded.
+still support `@ResolveField()`.
 Replace `gqlScalar<T>(name, codec)` with `gqlScalar(name, codec)` and annotate
 the serializer parameter with `T`. Register each codec in `graphql({ scalars })`
 and regenerate prebuilt files. This replaces `scalarResolver` and `scalarRefs`. The same scalar markers apply to direct outputs.
@@ -215,6 +216,46 @@ The generated module stores data only. Codecs come from the live endpoint.
 The [GraphQL guide](https://zeltjs.com/docs/graphql) defines the model contract,
 nullability, batching behavior, and source examples. Legacy resolvers without
 a provider retain their direct-value behavior. Model providers are code-first only.
+
+## Code-first object unions
+
+Declare the union once in TypeScript. Each member needs either a required
+`__typename` literal matching its generated GraphQL name or a registered
+`@IsTypeOf<T>()` method. A tag is runtime metadata and stays out of the SDL.
+
+```ts
+import { IsTypeOf, Query, Resolver } from '@zeltjs/graphql';
+
+class Person {
+  constructor(readonly id: string) {}
+}
+type Product = { __typename: 'Product'; id: string };
+type Hit = Person | Product;
+
+@Resolver()
+class Search {
+  @Query()
+  search(): Hit[] {
+    return [new Person('1'), { __typename: 'Product', id: '2' }];
+  }
+
+  @IsTypeOf<Person>()
+  isPerson(value: unknown): boolean {
+    return value instanceof Person;
+  }
+}
+```
+
+The method may live on any resolver registered on the endpoint. Its type
+argument identifies one concrete union member. It takes one `unknown` and
+returns `boolean` or `Promise<boolean>`. Define at most one check per object
+type. GraphQL.js can call it more than once, including after selecting a
+tagged value, so keep checks pure and mutually exclusive.
+
+Regenerate prebuilt files after migrating from field-based inference. A
+union of `Pick<Model, 'id'>` references is unsupported. Code-first GraphQL
+methods cannot be overloaded. Only the method's outer return value may
+be asynchronous. Resolve promises inside objects and lists before returning.
 
 ## HTTP transport and dependencies
 

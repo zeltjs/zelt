@@ -26,7 +26,7 @@ const parameterProblem = (method: ModelMethod): string | undefined => {
 };
 
 export const parentType = (method: ModelMethod, reader: ModelTypeReader) => {
-  const parameter = method.signature?.getParameters()[0];
+  const parameter = method.signature.getParameters()[0];
   return parameter ? reader.checker.getTypeOfSymbol(parameter) : undefined;
 };
 

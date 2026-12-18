@@ -10,7 +10,7 @@ import type { GeneratedGraphqlRuntime } from '../../runtime/prebuilt/manifest.ty
 import { addRuntimeBinding } from '../bindings/main';
 import { renderGraphqlArgs } from './arguments/codegen';
 import { resolveGraphqlArgs } from './arguments/main';
-import { inspectResolvers, readMethodTypes } from './inspection/main';
+import { bindTypeChecks, inspectResolvers, readMethodTypes } from './inspection/main';
 import type { MethodTypeNames } from './inspection/method.types';
 import type { ModelAnalysis } from './model/codegen';
 import { analyzeGraphqlModels } from './model/codegen';
@@ -39,8 +39,6 @@ type RuntimeBindings = Record<
 >;
 
 type RuntimeEnumFields = Record<string, Record<string, Readonly<Record<string, string>>>>;
-
-type RuntimeUnionFields = Record<string, Record<string, string[]>>;
 
 const fallbackTypeName = (fieldName: string): string =>
   `${fieldName.slice(0, 1).toUpperCase()}${fieldName.slice(1)}Payload`;
@@ -96,18 +94,6 @@ const buildRuntimeEnumFields = (
     enumFields[typeName] = Object.fromEntries(fields.entries());
   }
   return enumFields;
-};
-
-const buildRuntimeUnions = (
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): RuntimeUnionFields => {
-  const unions: RuntimeUnionFields = {};
-  for (const [typeName, fields] of ctx.unionFields.entries()) {
-    unions[typeName] = Object.fromEntries(
-      [...fields.entries()].map(([memberName, memberFields]) => [memberName, [...memberFields]]),
-    );
-  }
-  return unions;
 };
 
 type AnalysisState = {
@@ -420,6 +406,6 @@ export const generateGraphqlRuntimeForResolvers = async (
       : {}),
     enumFields: buildRuntimeEnumFields(state.typeCtx),
     scalars: Object.fromEntries([...scalars].filter(([name]) => state.typeCtx.scalars.has(name))),
-    unions: buildRuntimeUnions(state.typeCtx),
+    typeChecks: bindTypeChecks(inputs, typeCtx.unionMembers),
   };
 };

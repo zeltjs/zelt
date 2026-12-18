@@ -12,7 +12,7 @@ export type GeneratedGraphqlRuntime = {
   readonly modelFields?: GraphqlModelFields;
   readonly enumFields?: Record<string, Record<string, Readonly<Record<string, string>>>>;
   readonly scalars?: Record<string, AnyGqlScalar>;
-  readonly unions?: Record<string, Record<string, readonly string[]>>;
+  readonly typeChecks?: Record<string, GeneratedGraphqlBinding>;
 };
 
 export type GraphqlRuntimeManifest = GeneratedGraphqlRuntime;

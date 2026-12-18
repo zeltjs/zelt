@@ -5,6 +5,7 @@ const compareText = (left: string, right: string): number =>
   left < right ? -1 : Number(left > right);
 
 const operationKinds = new Set([
+  'isTypeOf',
   'query',
   'mutation',
   'resolveField',

@@ -88,30 +88,6 @@ const parseRuntimeScalars = (
   return output;
 };
 
-const parseStringArray = (value: unknown): readonly string[] | undefined => {
-  if (!Array.isArray(value)) return undefined;
-  return value.every((entry) => typeof entry === 'string') ? value : undefined;
-};
-
-const parseRuntimeUnions = (
-  value: unknown,
-): NonNullable<GeneratedGraphqlRuntime['unions']> | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const output: NonNullable<GeneratedGraphqlRuntime['unions']> = {};
-  for (const [typeName, membersValue] of Object.entries(record)) {
-    const members = toObject(membersValue);
-    if (!members) return undefined;
-    output[typeName] = {};
-    for (const [memberName, fieldsValue] of Object.entries(members)) {
-      const fields = parseStringArray(fieldsValue);
-      if (!fields) return undefined;
-      output[typeName][memberName] = fields;
-    }
-  }
-  return output;
-};
-
 const parseGeneratedGraphqlRuntimeBase = (
   record: object,
 ): Pick<GeneratedGraphqlRuntime, 'bindings' | 'schemaSdl'> | undefined => {
@@ -142,14 +118,21 @@ const addOptionalRuntimeScalars = (
   return scalars ? { ...runtime, scalars } : undefined;
 };
 
-const addOptionalRuntimeUnions = (
+const addTypeChecks = (
   runtime: GeneratedGraphqlRuntime,
   record: object,
 ): GeneratedGraphqlRuntime | undefined => {
-  const unionsValue = readProperty(record, 'unions');
-  if (unionsValue === undefined) return runtime;
-  const unions = parseRuntimeUnions(unionsValue);
-  return unions ? { ...runtime, unions } : undefined;
+  const raw = readProperty(record, 'typeChecks');
+  if (raw === undefined) return runtime;
+  const checks = toObject(raw);
+  if (!checks) return undefined;
+  const entries: [string, GeneratedGraphqlBinding][] = [];
+  for (const [name, value] of Object.entries(checks)) {
+    const binding = parseGeneratedGraphqlBinding(value);
+    if (!binding) return undefined;
+    entries.push([name, binding]);
+  }
+  return { ...runtime, typeChecks: Object.fromEntries(entries) };
 };
 
 const addOptionalRuntimeModels = (
@@ -172,9 +155,9 @@ const parseGeneratedGraphqlRuntime = (value: unknown): GeneratedGraphqlRuntime |
   if (!withEnumFields) return undefined;
   const withScalars = addOptionalRuntimeScalars(withEnumFields, record);
   if (!withScalars) return undefined;
-  const withUnions = addOptionalRuntimeUnions(withScalars, record);
-  if (!withUnions) return undefined;
-  return addOptionalRuntimeModels(withUnions, record);
+  const withChecks = addTypeChecks(withScalars, record);
+  if (!withChecks) return undefined;
+  return addOptionalRuntimeModels(withChecks, record);
 };
 
 export const parseGraphqlPrebuiltEntry = (value: unknown): GraphqlPrebuiltEntry | undefined => {

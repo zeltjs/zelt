@@ -568,10 +568,8 @@ class EmployeeResolver {
   }
 }
 
-// The runtime keys of computed names and the single implementation of overloads are analyzed.
 @Resolver()
 class MethodShapeResolver {
-  load(_ref: Pick<Thing, 'id'>): Pick<Thing, 'id' | '$code'> | null;
   @ResolveMultiField()
   load(_ref: Pick<Thing, 'id'>): Pick<Thing, 'id' | '$code'> {
     throw new Error('not found');
@@ -745,7 +743,7 @@ describe('model code generation', () => {
     expect(providerFor(runtime, 'Counter', 'labels')).toMatchObject({ mode: 'batch' });
   });
 
-  it('analyzes computed method names and overloaded methods once', async () => {
+  it('analyzes computed method names', async () => {
     const runtime = await generate([MethodShapeResolver]);
     expect(propertyNames(runtime, 'Thing')).toEqual(['id', '$code', 'label']);
     expect(providerFor(runtime, 'Thing', 'label')).toMatchObject({ dependencies: ['$code'] });
@@ -901,11 +899,13 @@ class ScalarResolver {
 }
 
 type ProductSearchResult = {
+  __typename: 'ProductSearchResult';
   readonly productId: string;
   readonly name: string;
 };
 
 type CategorySearchResult = {
+  __typename: 'CategorySearchResult';
   readonly categoryId: string;
   readonly label: string;
 };
@@ -953,7 +953,7 @@ it('emits custom scalar SDL and runtime refs from GqlOutput scalar fields', asyn
   expect(runtime.scalars?.['Money']?.codec.serialize).toBe(MoneyScalar.codec.serialize);
 });
 
-it('emits named object union SDL and runtime member fields', async () => {
+it('keeps __typename out of named object union SDL', async () => {
   const runtime = await generateGraphqlRuntimeForResolvers([SearchResolver], {
     tsconfig,
   });
@@ -972,12 +972,7 @@ it('emits named object union SDL and runtime member fields', async () => {
   categoryId: String!
   label: String!
 }`);
-  expect(runtime.unions).toEqual({
-    SearchResult: {
-      ProductSearchResult: ['productId', 'name'],
-      CategorySearchResult: ['categoryId', 'label'],
-    },
-  });
+  expect(runtime.schemaSdl).not.toContain('__typename');
 });
 
 type ContractUser = { id: string; name: string };

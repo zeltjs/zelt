@@ -99,7 +99,7 @@ const inspectResolver = async (
     resolver: resolver.name,
     checker: found.checker,
     ts: found.ts,
-    methods: readOperations(resolver.name, result.value, found.classNode, found),
+    ...readOperations(resolver.name, result.value, found.classNode, found),
   };
 };
 
@@ -119,8 +119,8 @@ export const readMethodTypes = (
   const result = new Map<string, MethodTypeNames>();
   for (const method of input.methods) {
     if (method.kind === 'relation' || method.kind === 'resolveMultiField') continue;
-    const names = getMethodTypeNames(method, input, models?.has(method.name) ?? false);
-    if (names) result.set(method.name, names);
+    result.set(method.name, getMethodTypeNames(method, input, models?.has(method.name) ?? false));
   }
   return result;
 };
+export { bindTypeChecks } from './type-check.lib';

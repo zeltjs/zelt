@@ -6,7 +6,7 @@ import type { Reference } from '../reference/main';
 import { fitsShape, readReference, readShape } from '../reference/main';
 import type { ModelMethod } from '../resolver.types';
 import type { ModelTypeReader } from '../typescript/main';
-import { awaited, typeText } from '../typescript/main';
+import { typeText } from '../typescript/main';
 import type { Read, Result } from '../typescript/read.types';
 import { absent, andThen, ok, rejected } from '../typescript/read.types';
 import type { Parent } from './parent.lib';
@@ -34,12 +34,6 @@ export type ModelOperation =
       readonly shape: GraphqlModelResultShape;
     };
 
-const returnType = (method: ModelMethod, reader: ModelTypeReader): Result<Type> => {
-  const { signature } = method;
-  if (!signature) return rejected('cannot read the method signature');
-  return ok(awaited(reader.checker.getReturnTypeOfSignature(signature), reader));
-};
-
 const parameterText = (method: ModelMethod, reader: ModelTypeReader): string => {
   const parameter = parentType(method, reader);
   return parameter ? typeText(parameter, reader) : 'nothing';
@@ -54,11 +48,7 @@ export const notAModelOperation = (method: ModelMethod, reader: ModelTypeReader)
  * any other return type is absent and served as a direct value.
  */
 const readQuery = (method: ModelMethod, reader: ModelTypeReader): Read<ModelOperation> => {
-  if (reader.checker.isImplementationOfOverload(method.declaration))
-    return rejected('overloaded @Query methods are not supported');
-  const returned = returnType(method, reader);
-  if (returned.kind !== 'ok') return returned;
-  const reference = readReference(returned.value, reader);
+  const reference = readReference(method.returnType, reader);
   if (reference.kind !== 'ok') return reference;
   if (!isPublicName(method.fieldName)) return rejected('invalid GraphQL field name');
   if (!hasOnlyOptionalParameters(method.declaration, 0))
@@ -75,8 +65,7 @@ const perParentResult = (
   method: ModelMethod,
   parent: Parent,
   reader: ModelTypeReader,
-): Result<Type> =>
-  andThen(returnType(method, reader), (returned) => readPerParent(returned, parent, reader));
+): Result<Type> => readPerParent(method.returnType, parent, reader);
 
 /**
  * `@ResolveMultiField`: supplies selected properties from declared dependencies.

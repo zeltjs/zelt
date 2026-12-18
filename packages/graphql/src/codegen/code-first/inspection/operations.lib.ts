@@ -1,10 +1,13 @@
 import { hasGraphqlArgsCall } from '../arguments/main';
-import type { ModelMethod } from '../model/resolver.types';
+import type { ModelMethod, TypeCheckBinding } from '../model/resolver.types';
 import type { ModelTypeReader } from '../model/typescript/main';
+import { awaited } from '../model/typescript/main';
+import { readTypeCheck } from './type-check.lib';
 
 type Method = import('typescript').MethodDeclaration;
 
 const OPERATION_KINDS = [
+  'isTypeOf',
   'query',
   'mutation',
   'resolveField',
@@ -16,18 +19,20 @@ type OperationKind = (typeof OPERATION_KINDS)[number];
 const operationKind = (value: unknown): OperationKind | undefined =>
   OPERATION_KINDS.find((kind) => kind === value);
 
+/** @throws {Error} */
 const decoration = (
   props: readonly object[],
 ): { readonly kind: OperationKind; readonly fieldName: unknown } | undefined => {
-  for (const prop of props) {
+  const operations = props.flatMap((prop) => {
     const kind = operationKind(Reflect.get(prop, 'kind'));
-    if (kind) return { kind, fieldName: Reflect.get(prop, 'fieldName') };
-  }
-  return undefined;
+    const fieldName: unknown = Reflect.get(prop, 'fieldName');
+    return kind ? [{ kind, fieldName }] : [];
+  });
+  if (operations.length > 1)
+    throw new Error('Only one GraphQL operation decorator is allowed per method');
+  return operations[0];
 };
 
-// Runtime methods are looked up by their property key, so computed names and overloads map to
-// the one implementation that runs; overload signatures carry no body.
 const implementationOf = (
   method: import('typescript').Symbol,
   reader: ModelTypeReader,
@@ -36,27 +41,57 @@ const implementationOf = (
   return methods.find((method) => method.body !== undefined) ?? methods[0];
 };
 
-/** The resolver's decorated methods, driven by the runtime metadata rather than the syntax. */
+/** @throws {Error} */
+const operationSignature = (
+  method: import('typescript').Symbol,
+  declaration: Method,
+  kind: OperationKind,
+  reader: ModelTypeReader,
+) => {
+  if (reader.checker.isImplementationOfOverload(declaration)) {
+    const decorator = kind[0]?.toUpperCase() + kind.slice(1);
+    throw new Error(`overloaded @${decorator} methods are not supported: ${method.name}`);
+  }
+  return reader.checker.getTypeOfSymbol(method).getCallSignatures()[0];
+};
+
+/** @throws {Error} */
+const inspectMethod = (
+  instance: import('typescript').Type,
+  name: string,
+  kind: OperationKind,
+  reader: ModelTypeReader,
+) => {
+  const method = reader.checker.getPropertyOfType(instance, name);
+  const declaration = method && implementationOf(method, reader);
+  if (!method || !declaration) throw new Error(`Cannot inspect GraphQL method ${name}`);
+  const signature = operationSignature(method, declaration, kind, reader);
+  if (!signature) throw new Error(`Cannot read GraphQL signature for ${name}`);
+  return { declaration, signature, returnType: awaited(signature.getReturnType(), reader) };
+};
+
+/** @throws {Error} */
 export const readOperations = (
   resolver: string,
   metadata: import('@zeltjs/decorator-metadata/inspect').ClassMetadata,
   classNode: import('typescript').ClassDeclaration,
   reader: ModelTypeReader,
-): readonly ModelMethod[] => {
+) => {
+  const typeChecks: TypeCheckBinding[] = [];
   const instance = reader.checker.getTypeAtLocation(classNode);
-  return metadata.methods.flatMap(({ name, props }) => {
+  const methods = metadata.methods.flatMap(({ name, props }): ModelMethod[] => {
     // Symbol-keyed methods have no GraphQL field name to resolve.
     if (typeof name !== 'string') return [];
     const decorated = decoration(props);
-    const method = reader.checker.getPropertyOfType(instance, name);
-    if (!decorated || !method) return [];
-    const declaration = implementationOf(method, reader);
-    if (!declaration) return [];
-    // Instance signatures carry type arguments substituted by the concrete resolver.
-    const signature = reader.checker.isImplementationOfOverload(declaration)
-      ? reader.checker.getSignatureFromDeclaration(declaration)
-      : reader.checker.getTypeOfSymbol(method).getCallSignatures()[0];
+    if (!decorated) return [];
     const { kind, fieldName } = decorated;
+    const inspected = inspectMethod(instance, name, kind, reader);
+    if (kind === 'isTypeOf') {
+      const result = readTypeCheck(inspected, reader);
+      if (result.kind === 'rejected') throw new Error(`${resolver}.${name}: ${result.reason}`);
+      typeChecks.push({ target: result.value, resolver, method: name });
+      return [];
+    }
     const field = typeof fieldName === 'string' ? fieldName : name;
     return [
       {
@@ -64,10 +99,14 @@ export const readOperations = (
         name,
         kind,
         fieldName: field,
-        signature,
-        declaration,
-        hasArgs: hasGraphqlArgsCall(declaration, declaration.getSourceFile(), reader.ts),
+        ...inspected,
+        hasArgs: hasGraphqlArgsCall(
+          inspected.declaration,
+          inspected.declaration.getSourceFile(),
+          reader.ts,
+        ),
       },
     ];
   });
+  return { methods, typeChecks };
 };

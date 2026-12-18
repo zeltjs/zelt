@@ -13,7 +13,6 @@ import {
   GraphQLError,
   GraphQLObjectType,
   GraphQLScalarType,
-  GraphQLUnionType,
   isSpecifiedScalarType,
   parse,
   specifiedRules,
@@ -25,13 +24,13 @@ import {
   runWithGraphqlArgs,
 } from '../../authoring/arguments/main';
 import type { GraphqlResolverClass } from '../../authoring/graphql.decorator';
-import type { GraphqlCallbackGuard, GraphqlInvocationTracker } from '../execution.errors';
+import type { GraphqlInvocationTracker } from '../execution.errors';
 import {
   createGraphqlInvocationTracker,
   guardGraphqlFieldResolver,
   guardGraphqlScalarOutput,
   guardGraphqlSchemaFields,
-  selectGraphqlCallbackGuard,
+  guardTypeCheck,
 } from '../execution.errors';
 import type { GraphqlModelField, GraphqlModels } from '../model.types';
 import { buildRuntimeSchema } from '../prebuilt/main';
@@ -307,36 +306,26 @@ const attachScalarSerializers = (
   }
 };
 
-const hasAllFields = (value: object, fields: readonly string[]): boolean => {
-  const keys = new Set(Object.keys(value));
-  return fields.every((field) => keys.has(field));
-};
-
-const attachUnionResolvers = (
+/** @throws {Error} */
+const attachTypeChecks = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
-  guard: GraphqlCallbackGuard,
+  invoke: InvokeResolver,
+  capture: boolean,
 ): void => {
-  for (const [typeName, members] of Object.entries(runtime.unions ?? {})) {
-    const type = schema.getType(typeName);
-    if (!(type instanceof GraphQLUnionType)) continue;
-    /** @throws {Error} if the value matches no union member or more than one. */
-    const resolveType = (value: unknown) => {
-      const record = toObject(value);
-      if (!record) {
-        throw new Error(`GraphQL union ${typeName} value must be an object`);
-      }
-      const matches = Object.entries(members).filter(([, fields]) => hasAllFields(record, fields));
-      if (matches.length !== 1) {
-        throw new Error(
-          `GraphQL union ${typeName} could not resolve exactly one member for value fields: ${Object.keys(
-            record,
-          ).join(', ')}`,
-        );
-      }
-      return matches[0]?.[0];
+  for (const [name, binding] of Object.entries(runtime.typeChecks ?? {})) {
+    const type = schema.getType(name);
+    if (!(type instanceof GraphQLObjectType))
+      throw new Error(`Missing GraphQL object for @IsTypeOf: ${name}`);
+    /** @throws {Error} */
+    const check = async (value: unknown, context: OperationContext) => {
+      const result = await invoke(binding, [value], {}, context.captured);
+      const matched = await result.value;
+      if (typeof matched !== 'boolean')
+        throw new Error(`@IsTypeOf for ${name} must return boolean`);
+      return matched;
     };
-    type.resolveType = guard(resolveType);
+    type.isTypeOf = capture ? guardTypeCheck(check) : check;
   }
 };
 
@@ -377,9 +366,9 @@ const attachRuntimeCallbacks = (
 } => {
   const captureCallbackErrors = internal.captureCallbackErrors === true;
   const invocations = createGraphqlInvocationTracker(captureCallbackErrors);
-  const guard = selectGraphqlCallbackGuard(captureCallbackErrors);
+
   attachScalarSerializers(schema, runtime, captureCallbackErrors);
-  attachUnionResolvers(schema, runtime, guard);
+  attachTypeChecks(schema, runtime, invoke, captureCallbackErrors);
   attachBindingResolvers(schema, runtime, invoke);
   attachModelPropertyResolvers(schema, runtime);
   attachEnumFieldResolvers(schema, runtime);

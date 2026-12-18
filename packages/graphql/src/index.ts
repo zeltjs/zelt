@@ -22,6 +22,7 @@ export type {
   GraphqlResolverMetadata,
 } from './authoring/graphql.decorator';
 export {
+  IsTypeOf,
   Mutation,
   Query,
   Relation,

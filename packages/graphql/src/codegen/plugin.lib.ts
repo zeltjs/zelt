@@ -95,7 +95,7 @@ const toSerializableRuntime = (
   ...(runtime.models !== undefined && { models: runtime.models }),
   ...(runtime.modelFields !== undefined && { modelFields: runtime.modelFields }),
   ...(runtime.enumFields !== undefined && { enumFields: runtime.enumFields }),
-  ...(runtime.unions !== undefined && { unions: runtime.unions }),
+  ...(runtime.typeChecks !== undefined && { typeChecks: runtime.typeChecks }),
 });
 
 const GRAPHQL_GENERATED_TS_HEADER = `// ${GENERATED_FILE_HEADER_MARKER}`;

@@ -10,7 +10,7 @@ export type PickRef = { readonly model: Type; readonly keys: readonly string[] }
 
 // Every instance of lib `Pick` keeps the mapped type declared inside `Pick` as its symbol,
 // whatever alias names it, so Pick-ness does not depend on how the reference is written.
-const isPickInstance = (type: Type, reader: ModelTypeReader): boolean =>
+export const isPickInstance = (type: Type, reader: ModelTypeReader): boolean =>
   Boolean(
     type.getSymbol()?.declarations?.some((declaration) => {
       const { parent } = declaration;

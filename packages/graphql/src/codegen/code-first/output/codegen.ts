@@ -49,11 +49,13 @@ type GraphqlTypedPropertyInfo = Omit<TypedPropertyInfo, 'type'> & {
 };
 
 type GraphqlObjectTypeInfo = {
+  readonly source?: object;
   kind: 'object';
   readonly properties: readonly GraphqlTypedPropertyInfo[];
 };
 
 export type GraphqlNamedUnionMember = {
+  readonly source: object;
   readonly name: string;
   readonly type: GraphqlOutputTypeInfo;
 };
@@ -95,7 +97,8 @@ export type GraphqlTypeContext = {
   /** Scalar names registered with `graphql({ scalars })`; a branded type must use one of them. */
   readonly registeredScalars: ReadonlySet<string>;
   readonly unions: Map<string, GraphqlUnionDefinition>;
-  readonly unionFields: Map<string, Map<string, readonly string[]>>;
+  readonly objectSources: Map<string, object>;
+  readonly unionMembers: Map<string, GraphqlNamedUnionMember>;
   readonly enumFields: Map<string, Map<string, Readonly<Record<string, string>>>>;
   readonly referencedTypes: Set<string>;
 };
@@ -130,7 +133,8 @@ export const createGraphqlTypeContext = (
   scalars: new Map(),
   registeredScalars,
   unions: new Map(),
-  unionFields: new Map(),
+  objectSources: new Map(),
+  unionMembers: new Map(),
   enumFields: new Map(),
   referencedTypes: new Set(),
 });
@@ -139,7 +143,8 @@ const scalarRef = (name: GraphqlModelScalar): GraphqlTypeRef => ({
   value: { kind: 'scalar', name },
 });
 
-const isInternalBrandProperty = (name: string): boolean => name.startsWith('__@');
+const isInternalProperty = (name: string): boolean =>
+  name.startsWith('__@') || name === '__typename';
 
 const toPascalCase = (value: string): string => {
   const parts = value.match(/[A-Za-z0-9]+/g) ?? [];
@@ -287,6 +292,7 @@ const convertObject = (
   }
 
   const object = ensureObject(ctx, nameHint);
+  if (type.source) registerObjectSource(ctx, object.name, type.source);
   for (const prop of type.properties) {
     addGraphqlField(
       ctx,
@@ -340,27 +346,42 @@ const convertUnion = (
 };
 
 /** @throws {Error} */
+const registerObjectSource = (ctx: GraphqlTypeContext, name: string, source: object) => {
+  const existing = ctx.objectSources.get(name);
+  if (existing && existing !== source) throw new Error(`Duplicate GraphQL object type: ${name}`);
+  ctx.objectSources.set(name, source);
+};
+
+/** @throws {Error} */
+const registerMembers = (
+  ctx: GraphqlTypeContext,
+  union: string,
+  members: readonly GraphqlNamedUnionMember[],
+): string[] => {
+  const names = new Set<string>();
+  for (const member of members) {
+    const name = toGraphqlTypeName(member.name);
+    if (names.has(name)) throw new Error(`union ${union} has two members named ${name}`);
+    registerObjectSource(ctx, name, member.source);
+    names.add(name);
+  }
+  for (const member of members) {
+    const name = toGraphqlTypeName(member.name);
+    ctx.unionMembers.set(name, member);
+    const ref = convertTypeInfoToGraphqlRef(member.type, ctx, name);
+    if (ref.value.kind !== 'object' || ref.value.name !== name)
+      throw new Error(`GraphQL union member must be a named object type: ${union}.${name}`);
+  }
+  return [...names];
+};
+
+/** @throws {Error} */
 const ensureNamedUnion = (
   type: GraphqlNamedUnionTypeInfo,
   ctx: GraphqlTypeContext,
 ): GraphqlTypeRef => {
   const unionName = claimTypeName(ctx, 'union', type.name);
-  const members = type.members.map((member) => {
-    const objectName = toGraphqlTypeName(member.name);
-    const ref = convertTypeInfoToGraphqlRef(member.type, ctx, objectName);
-    if (ref.value.kind !== 'object' || ref.value.name !== objectName) {
-      throw new Error(
-        `GraphQL union member must be a named object type: ${unionName}.${objectName}`,
-      );
-    }
-    const object = ctx.objects.get(objectName);
-    if (!object) {
-      throw new Error(`GraphQL union member object was not registered: ${objectName}`);
-    }
-    return { name: objectName, fields: [...object.fields.keys()] };
-  });
-
-  const memberNames = members.map((member) => member.name);
+  const memberNames = registerMembers(ctx, unionName, type.members);
   const existing = ctx.unions.get(unionName);
   if (existing) {
     const existingSet = new Set(existing.members);
@@ -371,7 +392,7 @@ const ensureNamedUnion = (
     }
   }
   ctx.unions.set(unionName, { name: unionName, members: memberNames });
-  ctx.unionFields.set(unionName, new Map(members.map((member) => [member.name, member.fields])));
+
   return wrapNullish({ value: { kind: 'object', name: unionName } }, type.nullable, false);
 };
 
@@ -434,7 +455,7 @@ export const addGraphqlField = (
   typeNameHint?: string,
   options: { readonly nullable?: boolean } = {},
 ): void => {
-  if (isInternalBrandProperty(fieldName)) return;
+  if (isInternalProperty(fieldName)) return;
   if (!GRAPHQL_NAME_PATTERN.test(fieldName)) {
     throw new Error(`Invalid GraphQL field name: ${objectName}.${fieldName}`);
   }
