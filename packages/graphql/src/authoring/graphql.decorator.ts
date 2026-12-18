@@ -62,4 +62,12 @@ export const Mutation = createGraphqlOperationDecorator('mutation');
 export const ResolveField = createGraphqlOperationDecorator('resolveField');
 
 export const Relation = createGraphqlOperationDecorator('relation');
-export const ResolveMultiField = createGraphqlOperationDecorator('resolveMultiField');
+export const ResolveMultiField = (): MethodDecoratorFn =>
+  createGraphqlOperationDecorator('resolveMultiField')();
+
+// Type arguments are erased at runtime. Codegen reads the marker from the decorator expression.
+type TypeCheck<T> = MethodDecoratorFn & { readonly __zeltGraphqlIsTypeOf?: T };
+export const TYPE_CHECK_MARKER: keyof TypeCheck<object> = '__zeltGraphqlIsTypeOf';
+/** @throws {E} */
+export const IsTypeOf = <T extends object>(): TypeCheck<T> =>
+  createMethodDecorator({ kind: 'isTypeOf' } as const);

@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { MODEL_REF_MARKER } from '../../authoring/model-ref.types';
 
 // Each unit reads one user-written form. The fixtures write the form as the type of a property,
 // as resolver signatures do, so an alias around the form itself never sneaks in.
@@ -6,6 +7,8 @@ const PRELUDE = `
 type ID<T extends string = string> = T & { __zeltGraphqlScalar?: 'ID' };
 type Thing = { readonly id: ID; readonly label: string; readonly $code: string };
 type Other = { readonly id: string };
+type ModelRef<T extends { readonly id: string }> = { readonly id: T['id']; readonly ${MODEL_REF_MARKER}?: T };
+type ModelAlias = ModelRef<Thing>;
 type ThingRef = Pick<Thing, 'id'>;
 type Identity<T> = T;
 type RefOf<Model extends { readonly id: string }> = Pick<Model, 'id'>;
@@ -20,8 +23,8 @@ type Subject = {
 };
 
 /** @throws {Error} */
-export const read = (form: string): Subject => {
-  const text = `${PRELUDE}\nexport type Subject = { subject: ${form} };\nexport type ThingType = Thing;`;
+export const read = (form: string, declarations = ''): Subject => {
+  const text = `${PRELUDE}\n${declarations}\nexport type Subject = { subject: ${form} };\nexport type ThingType = Thing;`;
   const options: ts.CompilerOptions = {
     strict: true,
     noEmit: true,

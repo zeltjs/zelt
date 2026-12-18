@@ -4,7 +4,7 @@ import type { GraphqlModelBinding, GraphqlModelFields, GraphqlModels } from '../
 import {
   renderGraphqlModelProperty,
   renderGraphqlModelResult,
-  renderGraphqlModelValue,
+  renderOutputValue,
 } from '../model.types';
 import { parseGraphqlModelManifest } from './model-manifest.lib';
 
@@ -72,7 +72,7 @@ const validateFieldBindings = (
       throw new Error(`GraphQL model field binding missing: ${name}.${field}`);
     const expected =
       definition.kind === 'computed'
-        ? renderGraphqlModelValue(definition.value)
+        ? renderOutputValue(definition.value)
         : renderGraphqlModelResult(definition.target, definition.shape);
     if (String(schemaField.type) !== expected) {
       throw new Error(`GraphQL model reference type mismatch: ${name}.${field}`);

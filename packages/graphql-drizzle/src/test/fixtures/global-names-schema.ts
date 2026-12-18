@@ -25,6 +25,9 @@ export const error = sqliteTable('error', { id: text().primaryKey() }).meta({
 export const symbol = sqliteTable('symbol', { id: text().primaryKey() }).meta({
   graphqlName: 'Symbol',
 });
+export const modelRef = sqliteTable('model_ref', { id: text().primaryKey() }).meta({
+  graphqlName: 'ModelRef',
+});
 export const globalThisTable = sqliteTable('global_this', { id: text().primaryKey() }).meta({
   graphqlName: 'globalThis',
 });

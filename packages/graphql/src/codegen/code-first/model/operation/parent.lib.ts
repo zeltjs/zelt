@@ -25,10 +25,14 @@ const parameterProblem = (method: ModelMethod): string | undefined => {
     : 'additional parameters require defaults';
 };
 
+export const parentType = (method: ModelMethod, reader: ModelTypeReader) => {
+  const parameter = method.signature.getParameters()[0];
+  return parameter ? reader.checker.getTypeOfSymbol(parameter) : undefined;
+};
+
 export const readParent = (method: ModelMethod, reader: ModelTypeReader): Read<Parent> => {
-  const [parameter] = method.declaration.parameters;
-  if (!parameter) return absent;
-  const type = reader.checker.getTypeAtLocation(parameter);
+  const type = parentType(method, reader);
+  if (!type) return absent;
   const element = arrayElement(type, reader);
   const pick = readPick(element ?? type, reader);
   if (pick.kind !== 'ok') return pick;

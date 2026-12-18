@@ -65,8 +65,10 @@ Application code may use these APIs directly:
 - `Query`
 - `Mutation`
 - `ResolveField`
+- `ModelRef`
 - `ResolveMultiField`
 - `Relation`
+- `IsTypeOf`
 - `args()`
 - `gqlScalar()`
 - `GqlOutput`
@@ -122,7 +124,7 @@ conversion helpers are available from `@zeltjs/graphql/codegen`.
 
 ## Direct query data
 
-A `@Query()` that does not return `Pick<Model, 'id'>` returns values directly,
+A `@Query()` that does not return `ModelRef<Model>` returns values directly,
 without model IDs or field providers:
 
 ```ts
@@ -141,7 +143,7 @@ Code-first generates the output type from the return type. Supported scalar,
 object, array, nullable, and Promise return types follow the existing output
 rules. `args(schema)` and an explicit field name (`@Query('health')`) work as
 for any query. A returned `id` is ordinary data and does not trigger model
-resolution; only `Pick<Model, 'id'>` (or an array or nullable form of it) does.
+resolution; only `ModelRef<Model>` (or an array or nullable form of it) does.
 Direct queries, `@Mutation()`, and model operations may share a resolver class.
 In schema-first mode it binds a root Query field in the supplied SDL.
 
@@ -155,42 +157,127 @@ To keep `ID!`, import `ID` from `@zeltjs/graphql` and declare `id: ID`.
 Regenerate prebuilt output and check client operations and schema compatibility
 when migrating an existing endpoint.
 
-Declare public fields and private resolution properties in a named model.
-`@ResolveField()` and `@Relation()` resolve declared fields; `@ResolveMultiField()`
-may supply several properties together. It is optional when fields need only the ID. Queries
-and `@Relation()` methods return `Pick<Model, 'id'>`; the runtime
-hydrates data for those IDs through an operation-local DataLoader. All three
-method kinds use the same contract: a single parent returns its result,
-and an array of parents returns a Map from parent ID to each result. Both
-forms may return a value or a Promise for the whole result. Batch parent
-Picks must include `id`. `@ResolveField()` may be async and may perform I/O,
-just like a relation or provider. Single-parent I/O can cause N+1; choosing
-that form is permitted and does not produce a build warning.
+Declare public fields and private `$` properties on the model. Each property
+other than `id` has exactly one supplier. Use `@ResolveMultiField()` for one or
+more properties. The input Pick declares dependencies and the result Pick
+declares outputs. Each provider must supply at least one property besides
+`id`. A returned `id` must match the requested row. Methods can have any name
+and may depend on other methods.
 
-Properties beginning with `$` remain available to providers and dependent
-methods but are excluded from the GraphQL schema. A provider returns the
-model or a `Pick<Model, keys>` of its supplied properties (including `id`), directly for one ID
-or in a Map keyed by the requested IDs for a batch. Missing targets are
-explicit null values; malformed Maps are errors. Map values are results,
-not individual Promises. The provider return type assigns its public fields to
-that provider: returning `Model` assigns all public fields, while returning
-`Pick<Model, keys>` assigns only those keys. A field must have exactly one
-supplier, so exclude fields resolved by `@ResolveField()` or `@Relation()` from
-the provider Pick; supplying the same field twice is a build error.
-Write `Pick<Model, keys>` directly; a `Pick` reached through another type alias
-or a custom generic is reported as a build error.
-Single providers still cache by model and ID
-within an operation, but distinct IDs invoke them individually.
+Model fields and direct outputs use the same GraphQL type conversion. For
+example, `type Status = 'active' | 'on_hold'` produces one `Status` enum with
+`ACTIVE` and `ON_HOLD` values, including in nullable lists. A relation uses
+a target ID reference to resolve the related model.
 
-Regenerate prebuilt output after upgrading: provider and computed-field
-metadata now record their invocation mode, and computed metadata records
-the per-parent result type. Incomplete older model metadata is rejected.
+Named string unions on nested properties now use the TypeScript alias for the
+enum name. For example, `ProductPublic.status: ProductStatus` now exposes
+`ProductStatus` where earlier schemas used `ProductPublicStatus`. Regenerate
+client types and update operations that reference those enum names. Inline
+unions still derive their names from the containing type and field.
+
+```ts
+const millis = gqlScalar('EpochMillis', { serialize: (value: number) => value });
+type Slot = { id: ID; $date: Date; startAt: GqlOutput<typeof millis> };
+
+@Resolver()
+class Slots {
+  @Query()
+  slot(): ModelRef<Slot> { return { id: '1' }; }
+
+  @ResolveMultiField()
+  load(row: Pick<Slot, 'id'>): Pick<Slot, '$date'> {
+    return { $date: new Date(Number(row.id)) };
+  }
+
+  @ResolveMultiField()
+  time(row: Pick<Slot, '$date'>): Pick<Slot, 'startAt'> {
+    return { startAt: row.$date.getTime() };
+  }
+}
+
+graphql({ path: '/graphql', resolvers: [Slots], scalars: [millis] });
+```
+
+Batch methods receive an array of Picks including `id` and return a Map keyed
+by parent ID. A provider returns a Pick for each parent. A relation returns
+`ModelRef<T>` for one target or `readonly ModelRef<T>[]` for many. Nullable
+relations can return `null`, and nullable elements can be `null` too.
+Every requested key must be present. Both modes allow an async
+method. Dependencies resolve on demand and results are shared per method and
+ID within one operation. Missing suppliers, duplicates and dependency cycles
+fail generation.
+
+For migration, change `@Query()` and `@Relation()` return types from
+`Pick<User, 'id'>` to `ModelRef<User>` wherever the result should start model
+resolution. Both carry `{ id }` at runtime. A query returning a plain Pick
+now exposes exactly the selected properties. Keep Pick for provider inputs,
+provider outputs and relation inputs. Regenerate Drizzle resolvers and prebuilt
+files after upgrading.
+
+Replace model `@ResolveField()` methods with
+`@ResolveMultiField()` and return an object even for one field. Replace full
+model results with an explicit Pick. Direct value and schema-first resolvers
+still support `@ResolveField()`.
+Replace `gqlScalar<T>(name, codec)` with `gqlScalar(name, codec)` and annotate
+the serializer parameter with `T`. Register each codec in `graphql({ scalars })`
+and regenerate prebuilt files. This replaces `scalarResolver` and `scalarRefs`. The same scalar markers apply to direct outputs.
+The generated module stores data only. Codecs come from the live endpoint.
 
 The [GraphQL guide](https://zeltjs.com/docs/graphql) defines the model contract,
 nullability, batching behavior, and source examples. Legacy resolvers without
-a provider retain their direct-value behavior. Model providers are code-first
-only; dynamic column projection and computed-field dependencies are outside
-this initial scope.
+a provider retain their direct-value behavior. Model providers are code-first only.
+
+## Output type names
+
+Codegen reuses a named object wherever it occurs, including recursive fields.
+Anonymous root objects use the operation and field name. For example, a
+`status` query and a `status` mutation produce `QueryStatusPayload` and
+`MutationStatusPayload`. Regenerate client types and check fragments that
+used earlier names. Give distinct generic specializations explicit aliases, such as
+`UserPage = Page<User>` and `ProductPage = Page<Product>`, to avoid a collision on `Page`.
+Each object needs a public field after field resolvers
+are registered. Distinct enum values must remain unique after normalization.
+
+## Code-first object unions
+
+Declare the union once in TypeScript. Each member needs either a required
+`__typename` literal matching its generated GraphQL name or a registered
+`@IsTypeOf<T>()` method. A tag is runtime metadata and stays out of the SDL.
+
+```ts
+import { IsTypeOf, Query, Resolver } from '@zeltjs/graphql';
+
+class Person {
+  constructor(readonly id: string) {}
+}
+type Product = { __typename: 'Product'; id: string };
+type Hit = Person | Product;
+
+@Resolver()
+class Search {
+  @Query()
+  search(): Hit[] {
+    return [new Person('1'), { __typename: 'Product', id: '2' }];
+  }
+
+  @IsTypeOf<Person>()
+  isPerson(value: unknown): boolean {
+    return value instanceof Person;
+  }
+}
+```
+
+The method may live on any resolver registered on the endpoint. Its type
+argument identifies one concrete union member. It takes one `unknown` and
+returns `boolean` or `Promise<boolean>`. Define at most one check per object
+type. If a member declares `__typename`, the property must be required even
+when a check is registered. GraphQL.js can call it more than once, including after selecting a
+tagged value, so keep checks pure and mutually exclusive.
+
+Regenerate prebuilt files after migrating from field-based inference. A
+union of `ModelRef<Model>` references is unsupported. Code-first GraphQL
+methods cannot be overloaded. Only the method's outer return value may
+be asynchronous. Resolve promises inside objects and lists before returning.
 
 ## HTTP transport and dependencies
 
@@ -535,8 +622,10 @@ to embed type fingerprints.
 - Output type support is intentionally narrow.
 - Complex GraphQL interfaces are limited.
 - Code-first supports custom scalar codecs and named unions experimentally.
-- Field names default to method names. Explicit names are supported through
-  decorators where available.
+- Model field providers use their output Pick for field names. Queries,
+  mutations, relations and direct fields default to the method name.
+- Named union members are sorted by name. Distinct members that resolve to
+  the same GraphQL name are rejected.
 - Field args use Standard Schema runtime validation and require a schema adapter
   for SDL generation.
 

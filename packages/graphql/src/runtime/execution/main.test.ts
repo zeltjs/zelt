@@ -244,13 +244,21 @@ enum StockStatus {
   });
 });
 
-const RuntimeMoneyScalar = gqlScalar<{ readonly cents: number }>('Money', {
-  serialize: (value) => value.cents,
+const RuntimeMoneyScalar = gqlScalar('Money', {
+  serialize: (value: { readonly cents: number }) => value.cents,
 });
 
 type RuntimeSearchResult =
-  | { readonly productId: string; readonly name: string }
-  | { readonly categoryId: string; readonly label: string };
+  | {
+      __typename: 'ProductSearchResult';
+      readonly productId: string;
+      readonly name: string;
+    }
+  | {
+      __typename: 'CategorySearchResult';
+      readonly categoryId: string;
+      readonly label: string;
+    };
 
 describe('executeGraphqlRequest scalar and union output', () => {
   it('serializes custom scalar values through the registered scalar codec', async () => {
@@ -293,7 +301,7 @@ type PricePublic {
     expect(result).toEqual({ data: { price: { amount: 1299 } } });
   });
 
-  it('resolves named object unions from object field sets without requiring __typename', async () => {
+  it('resolves union members from explicit __typename values', async () => {
     const unionRuntime = {
       schemaSdl: `type Query {
   search: [SearchResult!]!
@@ -316,12 +324,6 @@ type CategorySearchResult {
           search: { resolver: 'UnionRuntimeResolver', method: 'search' },
         },
       },
-      unions: {
-        SearchResult: {
-          ProductSearchResult: ['productId', 'name'],
-          CategorySearchResult: ['categoryId', 'label'],
-        },
-      },
     } satisfies GeneratedGraphqlRuntime;
 
     @Resolver()
@@ -329,8 +331,8 @@ type CategorySearchResult {
       @Query()
       search(): readonly RuntimeSearchResult[] {
         return [
-          { productId: 'p1', name: 'Keyboard' },
-          { categoryId: 'c1', label: 'Accessories' },
+          { __typename: 'ProductSearchResult', productId: 'p1', name: 'Keyboard' },
+          { __typename: 'CategorySearchResult', categoryId: 'c1', label: 'Accessories' },
         ];
       }
     }

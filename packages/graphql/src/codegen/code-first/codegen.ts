@@ -1,31 +1,28 @@
-import type { MethodInfo } from '@zeltjs/decorator-metadata/inspect';
 import { assertName, specifiedScalarTypes } from 'graphql';
-import type {
-  GraphqlOperationMetadata,
-  GraphqlResolverClass,
-} from '../../authoring/graphql.decorator';
+import type { GraphqlResolverClass } from '../../authoring/graphql.decorator';
+import { indexGqlScalars } from '../../authoring/scalar/main';
 import {
   renderGraphqlModelProperty,
   renderGraphqlModelResult,
-  renderGraphqlModelValue,
+  renderOutputValue,
 } from '../../runtime/model.types';
 import type { GeneratedGraphqlRuntime } from '../../runtime/prebuilt/manifest.types';
-import { addRuntimeBinding, readDirectOperationKind } from '../bindings/main';
+import { addRuntimeBinding } from '../bindings/main';
 import { renderGraphqlArgs } from './arguments/codegen';
 import { resolveGraphqlArgs } from './arguments/main';
-import { inspectResolvers, readMethodTypes } from './inspection/main';
+import { bindTypeChecks, inspectResolvers, readMethodTypes } from './inspection/main';
 import type { MethodTypeNames } from './inspection/method.types';
 import type { ModelAnalysis } from './model/codegen';
 import { analyzeGraphqlModels } from './model/codegen';
-import type { ModelResolverInput } from './model/resolver.types';
+
+import type { ModelMethod, ModelResolverInput } from './model/resolver.types';
 import type { GenerateSdlOptions } from './options.types';
 import type { GraphqlOutputTypeInfo } from './output/codegen';
 import {
-  addEnumFieldMappingForType,
   addGraphqlField,
-  convertTypeInfoToGraphqlRef,
   createGraphqlTypeContext,
   renderGraphqlDefinitions,
+  resolveOutputField,
 } from './output/codegen';
 
 type MethodTypes = ReadonlyMap<string, MethodTypeNames>;
@@ -43,25 +40,6 @@ type RuntimeBindings = Record<
 
 type RuntimeEnumFields = Record<string, Record<string, Readonly<Record<string, string>>>>;
 
-type RuntimeUnionFields = Record<string, Record<string, string[]>>;
-
-const getOperationMetadata = (method: MethodInfo): GraphqlOperationMetadata | undefined => {
-  for (const prop of method.props) {
-    const kind = readDirectOperationKind(Reflect.get(prop, 'kind'));
-    if (kind) {
-      const fieldName: unknown = Reflect.get(prop, 'fieldName');
-      return {
-        kind,
-        ...(typeof fieldName === 'string' ? { fieldName } : {}),
-      };
-    }
-  }
-  return undefined;
-};
-
-const renderType = (ref: { readonly type: string; readonly nullable: boolean }): string =>
-  ref.nullable ? ref.type : `${ref.type}!`;
-
 const fallbackTypeName = (fieldName: string): string =>
   `${fieldName.slice(0, 1).toUpperCase()}${fieldName.slice(1)}Payload`;
 
@@ -70,14 +48,21 @@ const fallbackTypeName = (fieldName: string): string =>
  */
 const addRootField = (
   fields: Map<string, string>,
+  owner: string,
   fieldName: string,
   type: GraphqlOutputTypeInfo,
   typeNameHint: string | undefined,
   argsRendered: string,
   ctx: ReturnType<typeof createGraphqlTypeContext>,
 ): void => {
-  const ref = convertTypeInfoToGraphqlRef(type, ctx, typeNameHint ?? fallbackTypeName(fieldName));
-  const rendered = `${argsRendered}: ${renderType(ref)}`;
+  const ref = resolveOutputField(
+    ctx,
+    owner,
+    fieldName,
+    type,
+    typeNameHint ?? owner + fallbackTypeName(fieldName),
+  );
+  const rendered = `${argsRendered}: ${renderOutputValue(ref.value)}`;
   const existing = fields.get(fieldName);
   if (existing && existing !== rendered) {
     throw new Error(`Duplicate GraphQL root field with incompatible type: ${fieldName}`);
@@ -111,38 +96,6 @@ const buildRuntimeEnumFields = (
   return enumFields;
 };
 
-const buildRuntimeScalarRefs = (
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): NonNullable<GeneratedGraphqlRuntime['scalarRefs']> => {
-  const scalarRefs: NonNullable<GeneratedGraphqlRuntime['scalarRefs']> = {};
-  for (const [typeName, definition] of ctx.scalars.entries()) {
-    scalarRefs[typeName] = definition.ref;
-  }
-  return scalarRefs;
-};
-
-const buildRuntimeScalars = (
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): NonNullable<GeneratedGraphqlRuntime['scalars']> => {
-  const scalars: NonNullable<GeneratedGraphqlRuntime['scalars']> = {};
-  for (const [typeName, definition] of ctx.scalars.entries()) {
-    scalars[typeName] = definition.scalar;
-  }
-  return scalars;
-};
-
-const buildRuntimeUnions = (
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): RuntimeUnionFields => {
-  const unions: RuntimeUnionFields = {};
-  for (const [typeName, fields] of ctx.unionFields.entries()) {
-    unions[typeName] = Object.fromEntries(
-      [...fields.entries()].map(([memberName, memberFields]) => [memberName, [...memberFields]]),
-    );
-  }
-  return unions;
-};
-
 type AnalysisState = {
   readonly typeCtx: ReturnType<typeof createGraphqlTypeContext>;
   readonly roots: RootFields;
@@ -164,8 +117,16 @@ const registerRootMethod = (
 ): void => {
   const fields = kind === 'query' ? state.roots.query : state.roots.mutation;
   const rootTypeName = kind === 'query' ? 'Query' : 'Mutation';
-  addRootField(fields, fieldName, returnType, names?.returnTypeName, argsRendered, state.typeCtx);
-  addEnumFieldMappingForType(state.typeCtx, rootTypeName, fieldName, returnType);
+  addRootField(
+    fields,
+    rootTypeName,
+    fieldName,
+    returnType,
+    names?.returnTypeName,
+    argsRendered,
+    state.typeCtx,
+  );
+
   addRuntimeBinding(state.bindings, rootTypeName, fieldName, {
     resolver: resolverName,
     method: methodName,
@@ -186,8 +147,15 @@ const registerFieldMethod = (
   if (!names?.parentTypeName) {
     throw new Error(`@ResolveField() ${resolverName}.${methodName} requires named parent type`);
   }
-  addGraphqlField(state.typeCtx, names.parentTypeName, fieldName, returnType, names.returnTypeName);
-  addRuntimeBinding(state.bindings, names.parentTypeName, fieldName, {
+  const owner = addGraphqlField(
+    state.typeCtx,
+    names.parentTypeName,
+    fieldName,
+    returnType,
+    names.returnTypeName,
+  );
+  if (!owner) throw new Error(`Invalid @ResolveField name: ${fieldName}`);
+  addRuntimeBinding(state.bindings, owner, fieldName, {
     resolver: resolverName,
     method: methodName,
   });
@@ -244,50 +212,27 @@ const renderMethodArgs = async (
 };
 
 /**
- * @throws {Error} from codegen.ts:getDirectOperationMetadata
- */
-const getDirectOperationMetadata = (method: MethodInfo, resolverName: string) => {
-  const hasModelOperation = method.props.some((prop) => {
-    const kind: unknown = Reflect.get(prop, 'kind');
-    return kind === 'relation' || kind === 'resolveMultiField';
-  });
-  if (hasModelOperation) {
-    throw new Error(`Unexpected model operation: ${resolverName}.${String(method.name)}`);
-  }
-  const operation = getOperationMetadata(method);
-  if (!operation) return undefined;
-  if (
-    operation.kind !== 'query' &&
-    operation.kind !== 'mutation' &&
-    operation.kind !== 'resolveField'
-  ) {
-    throw new Error(`Unexpected model operation: ${resolverName}.${String(method.name)}`);
-  }
-  return { ...operation, kind: operation.kind };
-};
-
-/**
  * @throws {Error} from codegen.ts:registerResolverMethod
  */
 const registerAnalyzedMethod = async (
-  method: MethodInfo,
+  method: ModelMethod,
   resolverName: string,
   state: AnalysisState,
   methodTypeNames: ReadonlyMap<string, MethodTypeNames>,
   options: GenerateSdlOptions,
 ): Promise<void> => {
-  if (typeof method.name !== 'string') return;
-  const operation = getDirectOperationMetadata(method, resolverName);
-  if (!operation) return;
+  if (method.kind === 'relation' || method.kind === 'resolveMultiField')
+    throw new Error(`Unexpected model operation: ${resolverName}.${method.name}`);
   const names = methodTypeNames.get(method.name);
+  if (!names?.returnType) throw new Error(`Missing output type: ${resolverName}.${method.name}`);
   const argsRendered = await renderMethodArgs(names, resolverName, method.name, options);
   registerResolverMethod(
     state,
     resolverName,
     method.name,
-    operation.fieldName ?? method.name,
-    names?.returnType ?? method.returnType,
-    operation.kind,
+    method.fieldName,
+    names.returnType,
+    method.kind,
     names,
     argsRendered,
   );
@@ -302,11 +247,15 @@ const registerDirectMethods = async (
 ): Promise<ReadonlyMap<string, MethodTypes>> => {
   const methodTypes = new Map<string, MethodTypes>();
   for (const input of inputs) {
-    const names = await readMethodTypes(input, options);
+    const names = readMethodTypes(
+      input,
+      modelMethodsByResolver.get(input.resolver),
+      state.typeCtx.outputTypes,
+    );
     methodTypes.set(input.resolver, names);
     const modelMethods = modelMethodsByResolver.get(input.resolver);
-    for (const method of input.metadata.methods) {
-      if (typeof method.name === 'string' && modelMethods?.has(method.name)) continue;
+    for (const method of input.methods) {
+      if (modelMethods?.has(method.name)) continue;
       await registerAnalyzedMethod(method, input.resolver, state, names, options);
     }
   }
@@ -352,7 +301,7 @@ const renderModelFields = (context: ModelRenderContext, name: string): string[] 
     const binding = analysis.bindings[name]?.[fieldName];
     if (!binding) throw new Error(`Missing binding ${name}.${fieldName}`);
     if (field.kind === 'computed') {
-      lines.push(`  ${fieldName}: ${renderGraphqlModelValue(field.value)}`);
+      lines.push(`  ${fieldName}: ${renderOutputValue(field.value)}`);
     } else if (field.kind === 'relation') {
       lines.push(`  ${fieldName}: ${renderGraphqlModelResult(field.target, field.shape)}`);
     }
@@ -373,7 +322,9 @@ const renderModelDefinition = async (
   assertModelNameAvailable(name, context.state);
   const lines = model.properties
     .filter((property) => !property.name.startsWith('$'))
-    .map((property) => `  ${property.name}: ${renderGraphqlModelProperty(property)}`);
+    .map((property) => {
+      return `  ${property.name}: ${renderGraphqlModelProperty(property)}`;
+    });
   lines.push(...renderModelFields(context, name));
   return `type ${name} {\n${lines.join('\n')}\n}`;
 };
@@ -444,9 +395,11 @@ export const generateGraphqlRuntimeForResolvers = async (
   options: GenerateSdlOptions = {},
 ): Promise<GeneratedGraphqlRuntime> => {
   const inputs = await inspectResolvers(resolvers, options);
-  const analysis = analyzeGraphqlModels(inputs);
+  const scalars = indexGqlScalars(options.scalars ?? []);
+  const typeCtx = createGraphqlTypeContext(new Set(), new Set(scalars.keys()));
+  const analysis = analyzeGraphqlModels(inputs, typeCtx);
   const state: AnalysisState = {
-    typeCtx: createGraphqlTypeContext(new Set(Object.keys(analysis.models))),
+    typeCtx,
     roots: { query: new Map(), mutation: new Map() },
     bindings: {},
   };
@@ -463,8 +416,7 @@ export const generateGraphqlRuntimeForResolvers = async (
       ? { models: analysis.models, modelFields: analysis.fields }
       : {}),
     enumFields: buildRuntimeEnumFields(state.typeCtx),
-    scalarRefs: buildRuntimeScalarRefs(state.typeCtx),
-    scalars: buildRuntimeScalars(state.typeCtx),
-    unions: buildRuntimeUnions(state.typeCtx),
+    scalars: Object.fromEntries([...scalars].filter(([name]) => state.typeCtx.scalars.has(name))),
+    typeChecks: bindTypeChecks(inputs, typeCtx.unionMembers),
   };
 };

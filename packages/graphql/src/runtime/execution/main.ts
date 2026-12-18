@@ -13,7 +13,9 @@ import {
   GraphQLError,
   GraphQLObjectType,
   GraphQLScalarType,
-  GraphQLUnionType,
+  getNamedType,
+  isInterfaceType,
+  isSpecifiedScalarType,
   parse,
   specifiedRules,
   validate,
@@ -24,13 +26,13 @@ import {
   runWithGraphqlArgs,
 } from '../../authoring/arguments/main';
 import type { GraphqlResolverClass } from '../../authoring/graphql.decorator';
-import type { GraphqlCallbackGuard, GraphqlInvocationTracker } from '../execution.errors';
+import type { GraphqlInvocationTracker } from '../execution.errors';
 import {
   createGraphqlInvocationTracker,
   guardGraphqlFieldResolver,
   guardGraphqlScalarOutput,
   guardGraphqlSchemaFields,
-  selectGraphqlCallbackGuard,
+  guardTypeCheck,
 } from '../execution.errors';
 import type { GraphqlModelField, GraphqlModels } from '../model.types';
 import { buildRuntimeSchema } from '../prebuilt/main';
@@ -151,7 +153,7 @@ const normalizeEnumScalar = (value: unknown, mapping: Readonly<Record<string, st
 
 const normalizeEnumValue = (value: unknown, mapping: Readonly<Record<string, string>>): unknown =>
   Array.isArray(value)
-    ? value.map((element: unknown) => normalizeEnumScalar(element, mapping))
+    ? value.map((element: unknown) => normalizeEnumValue(element, mapping))
     : normalizeEnumScalar(value, mapping);
 
 type BoundFieldResolver = (
@@ -280,54 +282,63 @@ const attachEnumFieldResolvers = (
   }
 };
 
+/** @throws {Error} */
+const registeredCodec = (runtime: GeneratedGraphqlRuntime, name: string) => {
+  const scalar = readOwnEntry(runtime.scalars, name);
+  if (scalar?.name !== name)
+    throw new Error(`GraphQL scalar ${name} has no codec; add it to graphql({ scalars })`);
+  return scalar.codec;
+};
+const outputScalars = (schema: GraphQLSchema): Set<GraphQLScalarType> => {
+  const scalars = new Set<GraphQLScalarType>();
+  for (const owner of Object.values(schema.getTypeMap())) {
+    if (!(owner instanceof GraphQLObjectType) && !isInterfaceType(owner)) continue;
+    for (const field of Object.values(owner.getFields())) {
+      const type = getNamedType(field.type);
+      if (type instanceof GraphQLScalarType && !isSpecifiedScalarType(type)) scalars.add(type);
+    }
+  }
+  return scalars;
+};
+
+/** @throws {Error} */
 const attachScalarSerializers = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
   captureCallbackErrors: boolean,
 ): void => {
-  for (const [typeName, scalar] of Object.entries(runtime.scalars ?? {})) {
-    const type = schema.getType(typeName);
-    if (!(type instanceof GraphQLScalarType)) continue;
-    const serialize = scalar.codec.serialize;
-    if (typeof serialize !== 'function') continue;
-    const coerceOutput = (value: unknown): unknown =>
-      Reflect.apply(serialize, scalar.codec, [value]);
+  for (const type of outputScalars(schema)) {
+    const codec = registeredCodec(runtime, type.name);
+    const { serialize } = codec;
+    if (typeof serialize !== 'function')
+      throw new Error(`GraphQL scalar ${type.name} has no serialize`);
+    const coerceOutput = (value: unknown): unknown => Reflect.apply(serialize, codec, [value]);
     type.coerceOutputValue = captureCallbackErrors
       ? guardGraphqlScalarOutput(coerceOutput)
       : coerceOutput;
   }
 };
 
-const hasAllFields = (value: object, fields: readonly string[]): boolean => {
-  const keys = new Set(Object.keys(value));
-  return fields.every((field) => keys.has(field));
-};
-
-const attachUnionResolvers = (
+/** @throws {Error} */
+const attachTypeChecks = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
-  guard: GraphqlCallbackGuard,
+  invoke: InvokeResolver,
+  capture: boolean,
 ): void => {
-  for (const [typeName, members] of Object.entries(runtime.unions ?? {})) {
-    const type = schema.getType(typeName);
-    if (!(type instanceof GraphQLUnionType)) continue;
-    /** @throws {Error} if the value matches no union member or more than one. */
-    const resolveType = (value: unknown) => {
-      const record = toObject(value);
-      if (!record) {
-        throw new Error(`GraphQL union ${typeName} value must be an object`);
-      }
-      const matches = Object.entries(members).filter(([, fields]) => hasAllFields(record, fields));
-      if (matches.length !== 1) {
-        throw new Error(
-          `GraphQL union ${typeName} could not resolve exactly one member for value fields: ${Object.keys(
-            record,
-          ).join(', ')}`,
-        );
-      }
-      return matches[0]?.[0];
+  for (const [name, binding] of Object.entries(runtime.typeChecks ?? {})) {
+    const type = schema.getType(name);
+    if (!(type instanceof GraphQLObjectType))
+      throw new Error(`Missing GraphQL object for @IsTypeOf: ${name}`);
+    /** @throws {Error} */
+    const check = async (value: unknown, context: OperationContext) => {
+      const result = await invoke(binding, [value], {}, context.captured);
+      const matched = await result.value;
+      if (typeof matched !== 'boolean')
+        throw new Error(`@IsTypeOf for ${name} must return boolean`);
+      return matched;
     };
-    type.resolveType = guard(resolveType);
+    type.isTypeOf = capture ? guardTypeCheck(check) : check;
   }
 };
 
@@ -356,6 +367,7 @@ const enrichValidationErrors = (result: ExecutionResult): ExecutionResult => {
   return { ...result, errors: result.errors.map(enrichValidationError) };
 };
 
+/** @throws {Error} */
 const attachRuntimeCallbacks = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
@@ -367,9 +379,9 @@ const attachRuntimeCallbacks = (
 } => {
   const captureCallbackErrors = internal.captureCallbackErrors === true;
   const invocations = createGraphqlInvocationTracker(captureCallbackErrors);
-  const guard = selectGraphqlCallbackGuard(captureCallbackErrors);
+
   attachScalarSerializers(schema, runtime, captureCallbackErrors);
-  attachUnionResolvers(schema, runtime, guard);
+  attachTypeChecks(schema, runtime, invoke, captureCallbackErrors);
   attachBindingResolvers(schema, runtime, invoke);
   attachModelPropertyResolvers(schema, runtime);
   attachEnumFieldResolvers(schema, runtime);

@@ -47,6 +47,8 @@ const renderInterface = (model: Model): string => {
   return `type ${row} = ${rowSource(model)};\n\nexport interface ${model.name} {\n${[...columns, ...relations].join('\n')}\n}`;
 };
 
+const hasValues = (model: Model) => model.columns.some((column) => column.property !== 'id');
+const needsDatabase = (model: Model) => hasValues(model) || model.relations.length > 0;
 const renderValues = (model: Model): string => {
   const table = tableRef(model);
   const pk = column(table, model.primaryKey);
@@ -70,10 +72,10 @@ ${selection}
   }`;
 };
 
-const renderRequired = (model: Model, relation: ModelRelation, targetPick: string): string => {
+const renderRequired = (model: Model, relation: ModelRelation, targetRef: string): string => {
   return relation.kind === 'one' && !relation.nullable
     ? `
-    const required = new globalThis.Map<${model.name}['id'], ${targetPick}>();
+    const required = new globalThis.Map<${model.name}['id'], ${targetRef}>();
     for (const { id } of refs) {
       const value = result.get(id);
       if (!value) throw new globalThis.Error(${quote(`${model.name}.${relation.key}: missing target for `)} + globalThis.String(id));
@@ -90,12 +92,12 @@ const renderRelation = (model: Model, relation: ModelRelation): string => {
   const joins = relation.joins
     .map((join) => `$eq(${column(source, join.source)}, ${column('target', join.target)})`)
     .join(', ');
-  const targetPick = `globalThis.Pick<${relation.target}, 'id'>`;
-  const resultType = relation.kind === 'many' ? `${targetPick}[]` : `${targetPick} | null`;
+  const targetRef = `$ModelRef<${relation.target}>`;
+  const resultType = relation.kind === 'many' ? `${targetRef}[]` : `${targetRef} | null`;
   const returnType =
     relation.kind === 'many'
-      ? `readonly ${targetPick}[]`
-      : `${targetPick}${relation.nullable ? ' | null' : ''}`;
+      ? `readonly ${targetRef}[]`
+      : `${targetRef}${relation.nullable ? ' | null' : ''}`;
   // A one relation holds at most one target per parent; a second match is a broken schema
   // contract, not a choice between targets.
   const accumulate =
@@ -104,7 +106,7 @@ const renderRelation = (model: Model, relation: ModelRelation): string => {
       : `      if (result.get(row.parentId)) throw new globalThis.Error(${quote(`${model.name}.${relation.key}: more than one target for `)} + globalThis.String(row.parentId));
       result.set(row.parentId, { id: row.targetId });`;
   const order = relation.kind === 'many' ? `\n      .orderBy($asc(${targetId}))` : '';
-  const required = renderRequired(model, relation, targetPick);
+  const required = renderRequired(model, relation, targetRef);
   return `  @$Relation(${quote(relation.key)})
   async ${propertyName(`$drizzleRelation_${relation.key}`)}(refs: readonly globalThis.Pick<${model.name}, 'id'>[]): globalThis.Promise<globalThis.ReadonlyMap<${model.name}['id'], ${returnType}>> {
     if (refs.length === 0) return new globalThis.Map();
@@ -128,18 +130,24 @@ export type RenderOptions = {
   readonly header: string;
 };
 
-export const renderModels = (models: readonly Model[], options: RenderOptions): string => {
-  if (models.length === 0) return `${options.header}\nexport {};\n`;
+const renderImports = (models: readonly Model[], options: RenderOptions): string[] => {
   const dialects = [
     ...new Set(models.filter((model) => model.relations.length > 0).map((model) => model.dialect)),
   ];
   const ordered = models.some((model) =>
     model.relations.some((relation) => relation.kind === 'many'),
   );
-  const imports = [
+  const values = models.some(hasValues);
+  if (!models.some(needsDatabase))
+    return [
+      options.header,
+      "import type { ID } from '@zeltjs/graphql';",
+      `import * as $schema from ${quote(options.schemaImport)};`,
+    ];
+  return [
     options.header,
     `import { inject as $inject } from '@zeltjs/core';`,
-    `import { ${models.some((model) => model.relations.length > 0) ? 'Relation as $Relation, ' : ''}ResolveMultiField as $ResolveMultiField, type ID } from '@zeltjs/graphql';`,
+    `import { ${dialects.length > 0 ? 'Relation as $Relation, type ModelRef as $ModelRef, ' : ''}${values ? 'ResolveMultiField as $ResolveMultiField, ' : ''}type ID } from '@zeltjs/graphql';`,
     `import { ${dialects.length > 0 ? 'and as $and, ' : ''}${ordered ? 'asc as $asc, ' : ''}${dialects.length > 0 ? 'eq as $eq, ' : ''}inArray as $inArray } from 'drizzle-orm';`,
     ...dialects.map(
       (dialect) =>
@@ -148,14 +156,18 @@ export const renderModels = (models: readonly Model[], options: RenderOptions): 
     `import * as $schema from ${quote(options.schemaImport)};`,
     `import { ${options.databaseExport} as $Database } from ${quote(options.databaseImport)};`,
   ];
+};
+export const renderModels = (models: readonly Model[], options: RenderOptions): string => {
+  if (models.length === 0) return `${options.header}\nexport {};\n`;
+  const imports = renderImports(models, options);
   // Internal bindings carry `$`, which GraphQL type names cannot, so no model can shadow them;
   // globals are read through `globalThis` because a model may take a global's name.
   const classes = models.map(
     (model) => `export abstract class ${resolverClassName(model.name)} {
   static readonly [$zeltDrizzleModel] = ${quote(modelIdentity(options.source, model.name))};
-  readonly #database = $inject($Database);
+${needsDatabase(model) ? '  readonly #database = $inject($Database);' : ''}
 
-${renderValues(model)}${model.relations.map((relation) => `\n\n${renderRelation(model, relation)}`).join('')}
+${hasValues(model) ? renderValues(model) : ''}${model.relations.map((relation) => `\n\n${renderRelation(model, relation)}`).join('')}
 }`,
   );
   return `${imports.join('\n')}\n\nconst $zeltDrizzleModel = ${generatedModelKeyExpression};\n\n${models.map(renderInterface).join('\n\n')}\n\n${classes.join('\n\n')}\n`;

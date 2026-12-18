@@ -2,14 +2,13 @@ import type { ZeltPrebuilt } from '@zeltjs/core';
 import { createApp, http, request } from '@zeltjs/core';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
-import type { GeneratedGraphqlRuntime } from '../../index';
+import type { GeneratedGraphqlRuntime, ModelRef } from '../../index';
 import {
   computeGraphqlPrebuiltHash,
   createGraphqlExecutor,
   graphql,
   Query,
   Relation,
-  ResolveField,
   ResolveMultiField,
   Resolver,
 } from '../../index';
@@ -48,31 +47,31 @@ class Accounts {
   }
 
   @Query('toString')
-  objectLabel(): Pick<Account, 'id'> {
+  objectLabel(): ModelRef<Account> {
     return { id: 'a' };
   }
 
-  @ResolveField('constructor')
-  typeLabel(account: Pick<Account, 'first'>): string {
-    return account.first;
+  @ResolveMultiField()
+  typeLabel(account: Pick<Account, 'first'>): Pick<Account, 'constructor'> {
+    return { constructor: account.first };
   }
   @Query()
-  accounts(): readonly Pick<Account, 'id'>[] {
+  accounts(): readonly ModelRef<Account>[] {
     return [{ id: 'a' }, { id: 'b' }, { id: 'a' }];
   }
 
   @Query()
-  missing(): Pick<Account, 'id'> | null {
+  missing(): ModelRef<Account> | null {
     return null;
   }
 
   @Query()
-  missingStrict(): Pick<Account, 'id'> {
+  missingStrict(): ModelRef<Account> {
     return { id: 'absent' };
   }
 
   @Query()
-  unavailable(): Pick<Account, 'id'> | null {
+  unavailable(): ModelRef<Account> | null {
     return { id: 'unavailable' };
   }
 
@@ -92,18 +91,20 @@ class Accounts {
     );
   }
 
-  @ResolveField()
-  async name(account: Pick<Account, 'first' | 'last' | '$identity'>): Promise<string> {
+  @ResolveMultiField()
+  async name(
+    account: Pick<Account, 'first' | 'last' | '$identity'>,
+  ): Promise<Pick<Account, 'name'>> {
     await Promise.resolve();
     expect(Object.keys(account).sort()).toEqual(['$identity', 'first', 'last']);
-    return `${account.first} ${account.last}:${account.$identity}`;
+    return { name: `${account.first} ${account.last}:${account.$identity}` };
   }
 
-  @ResolveField()
+  @ResolveMultiField()
   async labels(
     accounts: readonly Pick<Account, 'id' | 'first' | '$identity'>[],
     req = request(),
-  ): Promise<ReadonlyMap<Account['id'], readonly string[] | null>> {
+  ): Promise<ReadonlyMap<Account['id'], Pick<Account, 'labels'>>> {
     await Promise.resolve();
     const identity = req.header('X-Identity');
     if (identity === undefined) throw new Error('Identity header required by test field');
@@ -113,7 +114,7 @@ class Accounts {
         .reverse()
         .map((account) => [
           account.id,
-          account.id === 'b' ? null : [account.first, account.$identity, identity],
+          { labels: account.id === 'b' ? null : [account.first, account.$identity, identity] },
         ]),
     );
   }
@@ -122,7 +123,7 @@ class Accounts {
   publicEntries(
     accounts: readonly Pick<Account, 'id'>[],
     req = request(),
-  ): ReadonlyMap<Account['id'], readonly Pick<Entry, 'id'>[]> {
+  ): ReadonlyMap<Account['id'], readonly ModelRef<Entry>[]> {
     const identity = req.header('X-Identity');
     if (identity === undefined) throw new Error('Identity header required by test relation');
     calls.push({ method: 'publicEntries', ids: accounts.map((account) => account.id), identity });
@@ -146,7 +147,7 @@ class Entries {
   }
 
   @Relation()
-  author(entry: Pick<Entry, '$author'>): Pick<Account, 'id'> {
+  author(entry: Pick<Entry, '$author'>): ModelRef<Account> {
     expect(Object.keys(entry)).toEqual(['$author']);
     return { id: entry.$author };
   }
@@ -155,12 +156,12 @@ class Entries {
 @Resolver()
 class Scores {
   @Query()
-  scores(): readonly Pick<Score, 'id'>[] {
+  scores(): readonly ModelRef<Score>[] {
     return [{ id: 'a' }, { id: 'bb' }, { id: 'a' }];
   }
 
   @ResolveMultiField()
-  async load(ref: Pick<Score, 'id'>, req = request()): Promise<Score> {
+  async load(ref: Pick<Score, 'id'>, req = request()): Promise<Pick<Score, 'id' | 'value'>> {
     await Promise.resolve();
     const identity = req.header('X-Identity');
     if (identity === undefined) throw new Error('Identity header required by test provider');
@@ -343,11 +344,14 @@ describe.each(['sync', 'async'] as const)('generated model endpoint (%s)', (mode
           })),
         },
       });
-      expect(calls).toEqual([
-        { method: 'accounts', ids: ['a', 'b'], identity: 'one' },
-        { method: 'publicEntries', ids: ['a', 'b'], identity: 'one' },
-        { method: 'entries', ids: ['entry-a', 'entry-b'], identity: 'one' },
-      ]);
+      expect(calls).toHaveLength(3);
+      expect(calls).toEqual(
+        expect.arrayContaining([
+          { method: 'accounts', ids: ['a', 'b'], identity: 'one' },
+          { method: 'publicEntries', ids: ['a', 'b'], identity: 'one' },
+          { method: 'entries', ids: ['entry-a', 'entry-b'], identity: 'one' },
+        ]),
+      );
       expect(generated.schemaSdl).not.toContain('$');
       expect(generated.schemaSdl).toContain('author: Account!');
     } finally {

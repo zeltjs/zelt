@@ -42,6 +42,16 @@ const internalBindings = (statement: ts.Statement, file: ts.SourceFile): readonl
 };
 
 describe('schema generation', () => {
+  it('keeps identity-only models without generating an empty provider', () => {
+    const result = readSchema({ tokens: sqliteTable('tokens', { id: text().primaryKey() }) });
+    if (result.kind !== 'success') throw new Error(result.message);
+    const code = renderModels(result.models, options);
+    expect(code).toContain('readonly id: ID<');
+    expect(code).not.toContain('$ResolveMultiField');
+    expect(code).not.toContain('ModelRef');
+    expect(code).not.toContain('#database');
+  });
+
   it('emits inferred column types, generic IDs, hidden fields, and abstract batch resolvers', () => {
     const result = readSchema(schema);
     expect(result.kind).toBe('success');
@@ -53,6 +63,10 @@ describe('schema generation', () => {
     expect(code).toContain('readonly posts: readonly Post[]');
     expect(code).toContain('readonly author: User;');
     expect(code).toContain('readonly reviewer: User | null;');
+    expect(code).toContain('type ModelRef as $ModelRef');
+    expect(code).toContain("globalThis.ReadonlyMap<User['id'], readonly $ModelRef<Post>[]>");
+    expect(code).toContain("globalThis.ReadonlyMap<Post['id'], $ModelRef<User>>");
+    expect(code).toContain("globalThis.ReadonlyMap<Post['id'], $ModelRef<User> | null>");
     expect(code).toContain('async $drizzleRelation_posts(');
     expect(code).toContain('async $drizzleRelation_author(');
     expect(code).toContain('async $drizzleRelation_reviewer(');

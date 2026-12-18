@@ -406,8 +406,8 @@ describe('GraphQL HTTP protocol', () => {
                 Mutation: { createUser: { resolver: 'UserResolver', method: 'createUser' } },
               },
               scalars: {
-                JSON: gqlScalar<boolean>('JSON', {
-                  serialize: (value) =>
+                JSON: gqlScalar('JSON', {
+                  serialize: (value: boolean) =>
                     value
                       ? {
                           label: 'ok',

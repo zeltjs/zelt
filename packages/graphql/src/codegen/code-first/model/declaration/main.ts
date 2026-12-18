@@ -1,9 +1,13 @@
-import type { GraphqlModelProperty, GraphqlModelValue } from '../../../../runtime/model.types';
+import type {
+  GraphqlModelDefinition,
+  GraphqlModelProperty,
+  GraphqlProvider,
+} from '../../../../runtime/model.types';
 import type { ModelTypeReader } from '../typescript/main';
-import { typeText } from '../typescript/main';
+import { isPublicProperty, typeText } from '../typescript/main';
 import type { Result } from '../typescript/read.types';
-import { andThen, ok, rejected } from '../typescript/read.types';
-import { isPublicValue, readModelValue } from './value.lib';
+import { ok, rejected } from '../typescript/read.types';
+import { readDependency, readModelValue } from './value.lib';
 
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
@@ -36,51 +40,61 @@ export const readModelDeclaration = (
     return rejected(`model must be a named object type; got ${typeText(type, reader)}`);
   if (!isPublicName(name)) return rejected(`invalid GraphQL model name ${name}`);
   const properties = new Map(
-    reader.checker.getPropertiesOfType(type).map((symbol) => [symbol.name, symbol]),
+    reader.checker
+      .getPropertiesOfType(type)
+      .filter((symbol) => isPublicProperty(symbol, reader))
+      .map((symbol) => [symbol.name, symbol]),
   );
   return ok({ name, type, properties });
 };
 
 /** A property is public unless its name starts with `$`; public ones must have a GraphQL value. */
-export const readModelProperty = (
+const readModelProperty = (
   model: ModelDeclaration,
   name: string,
   reader: ModelTypeReader,
+  ctx: import('../../output/codegen').GraphqlTypeContext,
 ): Result<GraphqlModelProperty> => {
   const symbol = model.properties.get(name);
   if (!symbol) return rejected(`${model.name} has no property ${name}`);
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
-  const value = readModelValue(reader.checker.getTypeOfSymbol(symbol), reader);
-  if (name.startsWith('$')) return ok({ name, optional, value });
+  const type = reader.checker.getTypeOfSymbol(symbol);
+  if (name.startsWith('$')) return ok({ name, optional, value: readDependency(type, reader) });
   if (!isPublicName(name)) return rejected(`invalid public property ${name}`);
-  if (!isPublicValue(value)) return rejected(`unsupported public property ${model.name}.${name}`);
-  return ok({ name, optional, value });
+  const result = readModelValue(type, reader, ctx, model.name, name);
+  if (result.kind === 'rejected')
+    return rejected(`unsupported public property ${model.name}.${name}: ${result.reason}`);
+  return ok({ name, optional, value: result.value });
 };
 
-export const isScalarId = (property: GraphqlModelProperty): boolean =>
+const isScalarId = (property: GraphqlModelProperty): boolean =>
   property.name === 'id' &&
   !property.optional &&
   property.value.kind === 'scalar' &&
   (property.value.name === 'ID' || property.value.name === 'string');
-/** A computed field returns a value assignable to the property it resolves. */
-export const computedValue = (
-  field: { readonly model: ModelDeclaration; readonly symbol: Symbol },
-  result: Type,
+
+export const readModelDefinition = (
+  plan: ModelPlan,
   reader: ModelTypeReader,
-): Result<GraphqlModelValue> => {
-  const declared = reader.checker.getTypeOfSymbol(field.symbol);
-  const name = `${field.model.name}.${field.symbol.name}`;
-  if (!isPublicValue(readModelValue(declared, reader)))
-    return rejected(`${name} is not a scalar field; resolve model references with @Relation`);
-  if (!reader.checker.isTypeAssignableTo(result, declared))
-    return rejected(
-      `returns ${typeText(result, reader)}, which is not assignable to ${name}: ${typeText(declared, reader)}`,
-    );
-  return andThen(readModelProperty(field.model, field.symbol.name, reader), (property) =>
-    ok(
-      property.optional && property.value.kind !== 'optional'
-        ? { kind: 'optional', inner: property.value }
-        : property.value,
-    ),
+  ctx: import('../../output/codegen').GraphqlTypeContext,
+): Result<GraphqlModelDefinition> => {
+  const properties: GraphqlModelProperty[] = [];
+  for (const key of plan.keys) {
+    const property = readModelProperty(plan.declaration, key, reader, ctx);
+    if (property.kind === 'rejected') return property;
+    properties.push(property.value);
+  }
+  if (!properties.some(isScalarId))
+    return rejected(`model ${plan.declaration.name} requires a non-null scalar id`);
+  return ok(
+    plan.providers.length === 0
+      ? { kind: 'identity', properties }
+      : { kind: 'grouped', properties, providers: plan.providers },
   );
+};
+
+export type ModelPlan = {
+  readonly declaration: ModelDeclaration;
+  readonly keys: readonly string[];
+  readonly providers: readonly GraphqlProvider[];
 };

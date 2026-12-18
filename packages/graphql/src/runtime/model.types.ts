@@ -1,5 +1,12 @@
 import { match } from 'ts-pattern';
-export type GraphqlModelScalar = 'ID' | 'string' | 'number' | 'boolean';
+
+const scalarNames = {
+  ID: 'ID',
+  string: 'String',
+  number: 'Float',
+  boolean: 'Boolean',
+} as const;
+export type GraphqlModelScalar = keyof typeof scalarNames;
 
 export type GraphqlModelBinding = {
   readonly resolver: string;
@@ -7,6 +14,8 @@ export type GraphqlModelBinding = {
 };
 
 export type GraphqlModelValue =
+  | { kind: 'enum' | 'object'; readonly name: string }
+  | { kind: 'customScalar'; readonly name: string }
   | { kind: 'scalar'; readonly name: GraphqlModelScalar }
   | { kind: 'array'; readonly item: GraphqlModelValue }
   | { kind: 'nullable'; readonly inner: GraphqlModelValue }
@@ -19,11 +28,18 @@ export type GraphqlModelProperty = {
   readonly value: GraphqlModelValue;
 };
 
-/**
- * `properties` are the values a reference is hydrated with. An identity model has no provider,
- * so only its `id` is known and every other field is resolved from that id.
- */
+export type GraphqlProvider = {
+  readonly provider: GraphqlModelBinding;
+  readonly dependencies: readonly string[];
+  readonly outputs: readonly string[];
+  readonly mode: 'single' | 'batch';
+};
 export type GraphqlModelDefinition =
+  | {
+      kind: 'grouped';
+      readonly providers: readonly GraphqlProvider[];
+      readonly properties: readonly GraphqlModelProperty[];
+    }
   | {
       kind: 'identity';
       readonly properties: readonly GraphqlModelProperty[];
@@ -70,15 +86,13 @@ const nullableType = (type: string, nullable: boolean): string =>
 /**
  * @throws {Error} from model.types.ts:anonymous_L20
  */
-export const renderGraphqlModelValue = (value: GraphqlModelValue): string =>
+export const renderOutputValue = (value: GraphqlModelValue): string =>
   match(value)
-    .with(
-      { kind: 'scalar' },
-      ({ name }) => `${{ ID: 'ID', string: 'String', number: 'Float', boolean: 'Boolean' }[name]}!`,
-    )
-    .with({ kind: 'array' }, ({ item }) => `[${renderGraphqlModelValue(item)}]!`)
-    .with({ kind: 'nullable' }, ({ inner }) => nullableType(renderGraphqlModelValue(inner), true))
-    .with({ kind: 'optional' }, ({ inner }) => nullableType(renderGraphqlModelValue(inner), true))
+    .with({ kind: 'scalar' }, ({ name }) => `${scalarNames[name]}!`)
+    .with({ kind: 'enum' }, { kind: 'object' }, { kind: 'customScalar' }, ({ name }) => `${name}!`)
+    .with({ kind: 'array' }, ({ item }) => `[${renderOutputValue(item)}]!`)
+    .with({ kind: 'nullable' }, ({ inner }) => nullableType(renderOutputValue(inner), true))
+    .with({ kind: 'optional' }, ({ inner }) => nullableType(renderOutputValue(inner), true))
     .with({ kind: 'opaque' }, () => {
       throw new Error('Opaque model data cannot be exposed in GraphQL');
     })
@@ -88,7 +102,7 @@ export const renderGraphqlModelValue = (value: GraphqlModelValue): string =>
  * @throws {Error} from model.types.ts:anonymous_L20
  */
 export const renderGraphqlModelProperty = (property: GraphqlModelProperty): string =>
-  nullableType(renderGraphqlModelValue(property.value), property.optional);
+  nullableType(renderOutputValue(property.value), property.optional);
 
 export const renderGraphqlModelResult = (
   target: string,
