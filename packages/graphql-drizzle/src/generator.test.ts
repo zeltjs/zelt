@@ -48,6 +48,7 @@ describe('schema generation', () => {
     const code = renderModels(result.models, options);
     expect(code).toContain('readonly id: ID<');
     expect(code).not.toContain('$ResolveMultiField');
+    expect(code).not.toContain('ModelRef');
     expect(code).not.toContain('#database');
   });
 
@@ -62,6 +63,10 @@ describe('schema generation', () => {
     expect(code).toContain('readonly posts: readonly Post[]');
     expect(code).toContain('readonly author: User;');
     expect(code).toContain('readonly reviewer: User | null;');
+    expect(code).toContain('type ModelRef as $ModelRef');
+    expect(code).toContain("globalThis.ReadonlyMap<User['id'], readonly $ModelRef<Post>[]>");
+    expect(code).toContain("globalThis.ReadonlyMap<Post['id'], $ModelRef<User>>");
+    expect(code).toContain("globalThis.ReadonlyMap<Post['id'], $ModelRef<User> | null>");
     expect(code).toContain('async $drizzleRelation_posts(');
     expect(code).toContain('async $drizzleRelation_author(');
     expect(code).toContain('async $drizzleRelation_reviewer(');

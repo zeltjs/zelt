@@ -27,7 +27,7 @@ export type User = {
 };
 
 // @filename: user.resolver.ts
-import { args, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import { args, type ModelRef, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import * as v from 'valibot';
 import type { User } from './models';
 
@@ -37,7 +37,7 @@ export const GetUserInput = v.object({ id: v.string() });
 export class UserResolver {
   // 1. Query returns only the target ID
   @Query()
-  user(input = args(GetUserInput)): Pick<User, 'id'> {
+  user(input = args(GetUserInput)): ModelRef<User> {
     return { id: input.id };
   }
 
@@ -70,7 +70,7 @@ export const app = createApp([
 
 ## Code-first {#code-first}
 
-In Zelt's Code-first, **a `@Query` that resolves a model returns only target IDs (`Pick<Model, 'id'>`)**. From this foundation, target selection and field resolution progress step by step.
+In Zelt's Code-first, **a `@Query` that resolves a model returns only target IDs (`ModelRef<Model>`)**. From this foundation, target selection and field resolution progress step by step.
 
 The model type declares public fields and private properties used during resolution. The GraphQL type consists of the TypeScript model properties excluding keys starting with `$`. `@ResolveMultiField` and `@Relation` define how declared model fields are resolved.
 
@@ -108,7 +108,7 @@ export type User = {
 
 // @filename: user.resolver.ts
 // ---cut---
-import { args, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import { args, type ModelRef, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import * as v from 'valibot';
 import type { User } from './models';
 
@@ -118,7 +118,7 @@ export const GetUserInput = v.object({ id: v.string() });
 export class UserResolver {
   // 1. Query returns only the target ID
   @Query()
-  user(input = args(GetUserInput)): Pick<User, 'id'> {
+  user(input = args(GetUserInput)): ModelRef<User> {
     return { id: input.id };
   }
 
@@ -186,7 +186,7 @@ export type User = {
 // @filename: user.resolver.ts
 // ---cut---
 import {
-  args, Query, ResolveMultiField, Resolver,
+  args, type ModelRef, Query, ResolveMultiField, Resolver,
 } from '@zeltjs/graphql';
 import * as v from 'valibot';
 import type { User } from './models';
@@ -202,12 +202,12 @@ const USERS_STORE = new Map<string, Pick<User, 'id' | 'firstName' | 'lastName' |
 @Resolver()
 export class UserResolver {
   @Query()
-  user(input = args(GetUserInput)): Pick<User, 'id'> {
+  user(input = args(GetUserInput)): ModelRef<User> {
     return { id: input.id };
   }
 
   @Query()
-  users(input = args(GetUsersInput)): readonly Pick<User, 'id'>[] {
+  users(input = args(GetUsersInput)): readonly ModelRef<User>[] {
     return input.ids.map(id => ({ id }));
   }
 
@@ -262,7 +262,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    Query["@Query user(id: 'u1')"] -->|1. Returns ID object| UserID["Pick&lt;User, 'id'&gt;<br/>{ id: 'u1' }"]
+    Query["@Query user(id: 'u1')"] -->|1. Returns ID object| UserID["ModelRef&lt;User&gt;<br/>{ id: 'u1' }"]
     UserID -->|2. Batch-hydrates source data from ID| UserSource["User Source Data (@ResolveMultiField)<br/>id, firstName, lastName, $familyNameFirst"]
 
     UserSource -->|Automatically exposed| FieldFirst["firstName / lastName"]
@@ -328,7 +328,7 @@ export type Post = {
 
 // @filename: post.resolver.ts
 // ---cut---
-import { Relation, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import { type ModelRef, Relation, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import type { Post, User } from './models';
 
 export const POSTS = new Map<string, Pick<Post, 'id' | 'title' | '$authorId'>>([
@@ -349,7 +349,7 @@ export class PostResolver {
   }
 
   @Relation()
-  author(post: Pick<Post, '$authorId'>): Pick<User, 'id'> {
+  author(post: Pick<Post, '$authorId'>): ModelRef<User> {
     return { id: post.$authorId };
   }
 }
@@ -378,7 +378,7 @@ export type Post = {
 };
 
 // @filename: post.resolver.ts
-import { Relation, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import { type ModelRef, Relation, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import type { Post, User } from './models';
 
 export const POSTS = new Map<string, Pick<Post, 'id' | 'title' | '$authorId'>>([
@@ -399,7 +399,7 @@ export class PostResolver {
   }
 
   @Relation()
-  author(post: Pick<Post, '$authorId'>): Pick<User, 'id'> {
+  author(post: Pick<Post, '$authorId'>): ModelRef<User> {
     return { id: post.$authorId };
   }
 }
@@ -409,7 +409,7 @@ import type { Post } from './models';
 import { Relation } from '@zeltjs/graphql';
 import { POSTS } from './post.resolver';
 import {
-  args, Query, ResolveMultiField, Resolver,
+  args, type ModelRef, Query, ResolveMultiField, Resolver,
 } from '@zeltjs/graphql';
 import * as v from 'valibot';
 import type { User } from './models';
@@ -425,12 +425,12 @@ const USERS_STORE = new Map<string, Pick<User, 'id' | 'firstName' | 'lastName' |
 @Resolver()
 export class UserResolver {
   @Query()
-  user(input = args(GetUserInput)): Pick<User, 'id'> {
+  user(input = args(GetUserInput)): ModelRef<User> {
     return { id: input.id };
   }
 
   @Query()
-  users(input = args(GetUsersInput)): readonly Pick<User, 'id'>[] {
+  users(input = args(GetUsersInput)): readonly ModelRef<User>[] {
     return input.ids.map(id => ({ id }));
   }
 
@@ -460,7 +460,7 @@ export class UserResolver {
   @Relation()
   posts(
     parents: readonly Pick<User, 'id'>[],
-  ): ReadonlyMap<User['id'], readonly Pick<Post, 'id'>[]> {
+  ): ReadonlyMap<User['id'], readonly ModelRef<Post>[]> {
     return new Map(parents.map(parent => [
       parent.id,
       [...POSTS.values()]
@@ -495,7 +495,7 @@ export type Post = {
 };
 
 // @filename: src/post.resolver.ts
-import { Relation, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import { type ModelRef, Relation, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import type { Post, User } from './models';
 
 export const POSTS = new Map<string, Pick<Post, 'id' | 'title' | '$authorId'>>([
@@ -516,7 +516,7 @@ export class PostResolver {
   }
 
   @Relation()
-  author(post: Pick<Post, '$authorId'>): Pick<User, 'id'> {
+  author(post: Pick<Post, '$authorId'>): ModelRef<User> {
     return { id: post.$authorId };
   }
 }
@@ -526,7 +526,7 @@ import type { Post } from './models';
 import { Relation } from '@zeltjs/graphql';
 import { POSTS } from './post.resolver';
 import {
-  args, Query, ResolveMultiField, Resolver,
+  args, type ModelRef, Query, ResolveMultiField, Resolver,
 } from '@zeltjs/graphql';
 import * as v from 'valibot';
 import type { User } from './models';
@@ -542,12 +542,12 @@ const USERS_STORE = new Map<string, Pick<User, 'id' | 'firstName' | 'lastName' |
 @Resolver()
 export class UserResolver {
   @Query()
-  user(input = args(GetUserInput)): Pick<User, 'id'> {
+  user(input = args(GetUserInput)): ModelRef<User> {
     return { id: input.id };
   }
 
   @Query()
-  users(input = args(GetUsersInput)): readonly Pick<User, 'id'>[] {
+  users(input = args(GetUsersInput)): readonly ModelRef<User>[] {
     return input.ids.map(id => ({ id }));
   }
 
@@ -576,7 +576,7 @@ export class UserResolver {
   @Relation()
   posts(
     parents: readonly Pick<User, 'id'>[],
-  ): ReadonlyMap<User['id'], readonly Pick<Post, 'id'>[]> {
+  ): ReadonlyMap<User['id'], readonly ModelRef<Post>[]> {
     return new Map(parents.map(parent => [
       parent.id,
       [...POSTS.values()]
@@ -658,7 +658,7 @@ export type User = {
 
 // @filename: user.resolver.ts
 import {
-  args, Query, ResolveMultiField, Resolver,
+  args, type ModelRef, Query, ResolveMultiField, Resolver,
 } from '@zeltjs/graphql';
 import * as v from 'valibot';
 import type { User } from './models';
@@ -674,12 +674,12 @@ const USERS_STORE = new Map<string, Pick<User, 'id' | 'firstName' | 'lastName' |
 @Resolver()
 export class UserResolver {
   @Query()
-  user(input = args(GetUserInput)): Pick<User, 'id'> {
+  user(input = args(GetUserInput)): ModelRef<User> {
     return { id: input.id };
   }
 
   @Query()
-  users(input = args(GetUsersInput)): readonly Pick<User, 'id'>[] {
+  users(input = args(GetUsersInput)): readonly ModelRef<User>[] {
     return input.ids.map(id => ({ id }));
   }
 
@@ -712,8 +712,10 @@ Single-item mode deduplicates identical IDs within an operation, but distinct ID
 
 ## Runtime Rules, Caching, and Contracts {#runtime-contract}
 
+A query returning `ModelRef<User>` starts field resolution for that user. A query returning `Pick<User, 'id'>` exposes only the ID. Both return `{ id }` at runtime. When migrating, change model query and relation results to `ModelRef`. Keep `Pick` for parent inputs and the properties supplied by `@ResolveMultiField`.
+
 Each model property other than `id` has one supplier. Any number of `@ResolveMultiField()` methods may serve the same model. The input `Pick` selects dependencies and the output `Pick` selects the fields supplied, even for one field. Batch inputs include `id` and the output Map uses the parent ID as its key. A relation returns the related model’s ID.
-- **ID Objects**: Query and Relation methods return objects containing IDs (`Pick<Model, 'id'>`), e.g. `{ id: input.id }`.
+- **ID Objects**: Query and Relation methods return objects containing IDs (`ModelRef<Model>`), e.g. `{ id: input.id }`.
 - **On-demand execution**: Zelt calls only the resolvers of the fields a client requests. The properties a resolver declares with `Pick<Model, ...>` are resolved first by the `@ResolveMultiField` that resolves them. A resolver that is neither requested nor depended on is not called. A dependency cycle is a build error.
 - **Deduplication**: Batch methods receive deduplicated arrays of IDs.
 - **IDs and existence**: An ID returned by a Query or Relation means the model exists. `@ResolveMultiField` cannot return `null` for an ID; when no data exists for an ID, throw. Only the Query or Relation that selects IDs decides `null`, through its own return type.
@@ -868,7 +870,7 @@ export type User = {
 };
 
 // @filename: user.resolver.ts
-import { args, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import { args, type ModelRef, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import * as v from 'valibot';
 import type { User } from './models';
 
@@ -878,7 +880,7 @@ export const GetUserInput = v.object({ id: v.string() });
 export class UserResolver {
   // 1. Query returns only the target ID
   @Query()
-  user(input = args(GetUserInput)): Pick<User, 'id'> {
+  user(input = args(GetUserInput)): ModelRef<User> {
     return { id: input.id };
   }
 
@@ -962,7 +964,7 @@ export type User = {
 };
 
 // @filename: src/user.resolver.ts
-import { args, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import { args, type ModelRef, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import * as v from 'valibot';
 import type { User } from './models';
 
@@ -972,7 +974,7 @@ export const GetUserInput = v.object({ id: v.string() });
 export class UserResolver {
   // 1. Query returns only the target ID
   @Query()
-  user(input = args(GetUserInput)): Pick<User, 'id'> {
+  user(input = args(GetUserInput)): ModelRef<User> {
     return { id: input.id };
   }
 
@@ -1041,7 +1043,7 @@ to allow multiple root mutation fields on that endpoint.
 
 ## Queries without model resolution
 
-A `@Query()` that does not return `Pick<Model, 'id'>` publishes the returned value directly. No `id` or model definition is required.
+A `@Query()` that does not return `ModelRef<Model>` publishes the returned value directly. No `id` or model definition is required.
 
 ```ts
 import { Query, Resolver } from '@zeltjs/graphql';
@@ -1055,4 +1057,4 @@ export class StatusResolver {
 }
 ```
 
-The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@Query('fieldName')` for an explicit field name. An `id` property remains ordinary data; only `Pick<Model, 'id'>` (or an array or nullable form of it) is resolved as a model. Direct data queries, mutations, and model queries can share a resolver class.
+The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@Query('fieldName')` for an explicit field name. An `id` property remains ordinary data; only `ModelRef<Model>` (or an array or nullable form of it) is resolved as a model. Direct data queries, mutations, and model queries can share a resolver class.

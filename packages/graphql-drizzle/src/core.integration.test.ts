@@ -40,7 +40,7 @@ beforeAll(async () => {
     resolversFile,
     `
 import { inject } from '@zeltjs/core';
-import { gqlScalar, type GqlOutput, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import { gqlScalar, type GqlOutput, type ModelRef, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import { asc } from 'drizzle-orm';
 import * as v from 'valibot';
 import { DrizzleService } from '${relative(directory, resolve(__dirname, 'test/fixtures/database.service'))}';
@@ -63,9 +63,9 @@ declare module './generated' {
 export class UserResolver extends GeneratedUserResolver {
   readonly #db = inject(DrizzleService);
   @Query()
-  async users(): Promise<readonly Pick<User, 'id'>[]> { return this.#db.client.select({ id: users.id }).from(users).orderBy(asc(users.id)); }
+  async users(): Promise<readonly ModelRef<User>[]> { return this.#db.client.select({ id: users.id }).from(users).orderBy(asc(users.id)); }
   @Query()
-  missing(): Pick<User, 'id'> { return { id: v.parse(v.pipe(v.string(), v.brand('UserId')), 'missing') }; }
+  missing(): ModelRef<User> { return { id: v.parse(v.pipe(v.string(), v.brand('UserId')), 'missing') }; }
   @ResolveMultiField()
   displayName(user: Pick<User, 'firstName' | 'lastName'>): Pick<User, 'displayName'> { return { displayName: user.firstName + ' ' + user.lastName }; }
   @ResolveMultiField()

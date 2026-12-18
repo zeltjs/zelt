@@ -1,6 +1,6 @@
-import { isPickInstance } from '../model/selection/main';
+import { MISPLACED_MODEL_REF, readReferenceTarget } from '../model/reference/main';
 import type { ModelTypeReader } from '../model/typescript/main';
-import { arrayElement, isPromiseLike } from '../model/typescript/main';
+import { arrayElement, isLibSymbol, isPromiseLike } from '../model/typescript/main';
 import type { Result } from '../model/typescript/read.types';
 import { map, ok, rejected } from '../model/typescript/read.types';
 import type { ScalarBrand } from '../scalar/main';
@@ -54,7 +54,7 @@ const primitive = (type: Type, reader: ModelTypeReader): GraphqlOutputTypeInfo |
     return { kind: 'primitive', type: 'number' };
   if (members.some((member) => Boolean(member.flags & TypeFlags.Boolean)))
     return { kind: 'primitive', type: 'boolean' };
-  return undefined;
+  return literal(type, reader);
 };
 
 const literal = (type: Type, reader: ModelTypeReader): GraphqlOutputTypeInfo | undefined => {
@@ -117,9 +117,12 @@ const readValue = (
   reader: ModelTypeReader,
   path: ReadonlySet<Type>,
 ): Result<GraphqlOutputTypeInfo> => {
+  const reference = readReferenceTarget(type, reader);
+  if (reference.kind === 'rejected') return reference;
+  if (reference.kind === 'ok') return rejected(MISPLACED_MODEL_REF);
   const brand = readScalarBrand(type, reader);
   if (brand.kind !== 'absent') return map(brand, toScalar);
-  const flat = primitive(type, reader) ?? literal(type, reader);
+  const flat = primitive(type, reader);
   if (flat) return ok(flat);
   if (type.isUnion()) return readUnion(type, type.types, reader, path);
   const element = arrayElement(type, reader);
@@ -140,8 +143,6 @@ const readUnion = (
   reader: ModelTypeReader,
   path: ReadonlySet<Type>,
 ): Result<GraphqlOutputTypeInfo> => {
-  if (members.some((member) => isPickInstance(member, reader)))
-    return rejected('unions containing Pick model references are not supported');
   const read = all(
     members.map((member) =>
       map(readOutput(member, reader, path), (value) => ({
@@ -217,6 +218,7 @@ const getNamedTypeFromUnion = (
 };
 
 const getOwnTypeName = (type: Type): string | undefined => {
+  if (isLibSymbol(type.aliasSymbol, 'Pick')) return undefined;
   const aliasName = type.aliasSymbol?.getName();
   if (aliasName) return aliasName;
 

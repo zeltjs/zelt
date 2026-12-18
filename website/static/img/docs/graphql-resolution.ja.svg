@@ -30,7 +30,7 @@ text { fill: #222; }
 <text class="caption" x="500" y="40">① まず ID を選ぶ</text>
 <rect class="" x="500" y="56" width="640" height="56" rx="6"/>
 <text class="deco" x="516" y="79">@Query</text>
-<text xml:space="preserve" class="sig" x="516" y="99">users(): readonly Pick&lt;User, 'id'&gt;[]</text>
+<text xml:space="preserve" class="sig" x="516" y="99">users(): readonly ModelRef&lt;User&gt;[]</text>
 <path class="line" d="M310,200 V72 H498" marker-end="url(#arrow)"/>
 <path class="line" d="M500,96 H370 V198" marker-end="url(#arrow)"/>
 <text class="caption" x="500" y="184">② リクエストに必要な resolver だけを Zelt が呼ぶ</text>
@@ -65,7 +65,7 @@ text { fill: #222; }
 <rect class="" x="500" y="648" width="640" height="74" rx="6"/>
 <text class="deco" x="516" y="671">@Relation</text>
 <text xml:space="preserve" class="sig" x="516" y="691">posts(users: readonly Pick&lt;User, 'id'&gt;[])</text>
-<text xml:space="preserve" class="sig" x="516" y="709">  : ReadonlyMap&lt;User['id'], readonly Pick&lt;Post, 'id'&gt;[]&gt;</text>
+<text xml:space="preserve" class="sig" x="516" y="709">  : ReadonlyMap&lt;User['id'], readonly ModelRef&lt;Post&gt;[]&gt;</text>
 <path class="line" d="M455,676 H498" marker-end="url(#arrow)"/>
 <path class="line" d="M455,228 V676"/>
 <path class="line" d="M1140,685 H1172" marker-end="url(#arrow)"/>

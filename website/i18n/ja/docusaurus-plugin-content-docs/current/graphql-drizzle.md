@@ -214,7 +214,7 @@ type Post {
 // ---cut---
 // src/graphql/user.resolver.ts
 import { inject } from '@zeltjs/core';
-import { args, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import { args, type ModelRef, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import { eq } from 'drizzle-orm';
 import * as v from 'valibot';
 import { DrizzleService } from '../db/drizzle.service';
@@ -236,7 +236,7 @@ export class UserResolver extends GeneratedUserResolver {
   }
 
   @Query()
-  async user(input = args(GetUserInput)): Promise<Pick<User, 'id'> | null> {
+  async user(input = args(GetUserInput)): Promise<ModelRef<User> | null> {
     const [row] = await this.db.client
       .select({ id: users.id })
       .from(users)

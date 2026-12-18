@@ -1,7 +1,7 @@
 import { createMethodDecorator } from '@zeltjs/decorator-metadata';
 import { expect, it } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
-import type { GqlOutput } from '../../index';
+import type { GqlOutput, ModelRef } from '../../index';
 import {
   createGraphqlExecutor,
   gqlScalar,
@@ -25,7 +25,7 @@ type Slot = {
 class Slots {
   readonly batches: string[][] = [];
   @Query()
-  slots(): Pick<Slot, 'id'>[] {
+  slots(): ModelRef<Slot>[] {
     return [{ id: '1' }, { id: '2' }, { id: '1' }];
   }
   @Query()
@@ -110,7 +110,7 @@ it('rejects inherited overloaded queries before generating SDL', async () => {
 
 class RefQuery<T extends { id: string }> {
   @Query()
-  record(): Pick<T, 'id'> {
+  record(): ModelRef<T> {
     throw new Error('not called');
   }
 }
@@ -142,7 +142,7 @@ type EventRow = { id: string; time: MaybeTime };
 @Resolver()
 class Events {
   @Query()
-  event(): Pick<EventRow, 'id'> {
+  event(): ModelRef<EventRow> {
     return { id: 'e' };
   }
   @ResolveMultiField()
@@ -196,7 +196,7 @@ type TreeNode = { id: string; next: TreeNode };
 @Resolver()
 class IdOnly {
   @Relation()
-  next(row: Pick<TreeNode, 'id'>): Pick<TreeNode, 'id'> {
+  next(row: Pick<TreeNode, 'id'>): ModelRef<TreeNode> {
     return row;
   }
   @ResolveMultiField()
@@ -219,7 +219,7 @@ class DifferentRow {
 @Resolver()
 class DifferentId {
   @Query()
-  item(): Pick<RecordModel, 'id'> {
+  item(): ModelRef<RecordModel> {
     return { id: 'requested' };
   }
   @ResolveMultiField()
@@ -257,7 +257,7 @@ class Tickets {
     return 'on_hold';
   }
   @Query()
-  ticket(): Pick<Ticket, 'id'> {
+  ticket(): ModelRef<Ticket> {
     return { id: 't' };
   }
   @ResolveMultiField()

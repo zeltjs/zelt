@@ -1,5 +1,5 @@
 import * as inspection from '@zeltjs/decorator-metadata/inspect';
-import type { GqlOutput, ID as GraphqlId } from '@zeltjs/graphql';
+import type { GqlOutput, ID as GraphqlId, ModelRef } from '@zeltjs/graphql';
 import {
   args,
   gqlScalar,
@@ -38,7 +38,7 @@ type Member = { readonly id: GraphqlId; readonly name: string };
 @Resolver()
 class MemberResolver {
   @QueryDecorator()
-  member(): Pick<Member, 'id'> {
+  member(): ModelRef<Member> {
     return { id: 'm1' };
   }
   @ResolveMultiField()
@@ -66,7 +66,7 @@ type Article = {
 @Resolver()
 class AuthorResolver {
   @QueryDecorator()
-  authors(): Promise<readonly (Pick<Author, 'id'> | null)[] | null> {
+  authors(): Promise<readonly (ModelRef<Author> | null)[] | null> {
     return Promise.resolve(null);
   }
   @ResolveMultiField()
@@ -82,11 +82,11 @@ class AuthorResolver {
   @Relation()
   posts(
     _parents: readonly Pick<Author, 'id'>[],
-  ): Promise<ReadonlyMap<Author['id'], readonly Pick<Article, 'id'>[]>> {
+  ): Promise<ReadonlyMap<Author['id'], readonly ModelRef<Article>[]>> {
     return Promise.resolve(new Map());
   }
   @Relation()
-  mentor(_author: Pick<Author, 'id'>): Pick<Author, 'id'> | null {
+  mentor(_author: Pick<Author, 'id'>): ModelRef<Author> | null {
     return null;
   }
 }
@@ -97,7 +97,7 @@ class ArticleResolver {
     throw new Error('not found');
   }
   @Relation()
-  author(article: Pick<Article, '$authorId'>): Pick<Author, 'id'> {
+  author(article: Pick<Article, '$authorId'>): ModelRef<Author> {
     return { id: article.$authorId };
   }
 }
@@ -115,11 +115,11 @@ type Sample = {
 @Resolver()
 class SampleResolver {
   @QueryDecorator('constructor')
-  another(): Pick<Sample, 'id'> {
+  another(): ModelRef<Sample> {
     return { id: '2' };
   }
   @QueryDecorator('toString')
-  sample(): Pick<Sample, 'id'> {
+  sample(): ModelRef<Sample> {
     return { id: '1' };
   }
   @ResolveMultiField()
@@ -133,7 +133,7 @@ type Counter = { readonly id: string; readonly labels: readonly (string | null)[
 @Resolver()
 class CounterResolver {
   @QueryDecorator()
-  counter(): Pick<Counter, 'id'> {
+  counter(): ModelRef<Counter> {
     return { id: '1' };
   }
   @ResolveMultiField()
@@ -145,7 +145,7 @@ class CounterResolver {
 }
 
 type Thing = { readonly id: string; readonly label: string; readonly $code: string };
-type ThingRef = Pick<Thing, 'id'>;
+type ThingRef = ModelRef<Thing>;
 type Other = { readonly id: string };
 const rejecting = {
   batchWithoutId: (() => {
@@ -163,16 +163,6 @@ const rejecting = {
       }
     }
     return BatchWithoutId;
-  })(),
-  queryReturnsData: (() => {
-    @Resolver()
-    class QueryReturnsData {
-      @QueryDecorator()
-      thing(): Pick<Thing, 'id' | 'label'> {
-        return { id: '1', label: '' };
-      }
-    }
-    return QueryReturnsData;
   })(),
   fakeMap: (() => {
     @Resolver()
@@ -219,7 +209,8 @@ const rejecting = {
     @Resolver()
     class NumericIdResolver {
       @QueryDecorator()
-      numeric(): Pick<NumericId, 'id'> {
+      // @ts-expect-error The generator also checks invalid references from untyped callers.
+      numeric(): ModelRef<NumericId> {
         return { id: 1 };
       }
     }
@@ -254,7 +245,7 @@ const rejecting = {
     @Resolver()
     class DependencyCycle {
       @QueryDecorator()
-      loop(): Pick<Loop, 'id'> {
+      loop(): ModelRef<Loop> {
         return { id: '1' };
       }
       @ResolveMultiField()
@@ -273,11 +264,11 @@ const rejecting = {
     @Resolver()
     class RelationDependency {
       @QueryDecorator()
-      node(): Pick<Node, 'id'> {
+      node(): ModelRef<Node> {
         return { id: '1' };
       }
       @Relation()
-      up(_node: Pick<Node, 'id'>): Pick<Node, 'id'> | null {
+      up(_node: Pick<Node, 'id'>): ModelRef<Node> | null {
         return null;
       }
       @ResolveMultiField()
@@ -291,7 +282,7 @@ const rejecting = {
     @Resolver()
     class UnsuppliedDependency {
       @QueryDecorator()
-      thing(): Pick<Thing, 'id'> {
+      thing(): ModelRef<Thing> {
         return { id: '1' };
       }
       @ResolveMultiField()
@@ -306,7 +297,7 @@ const rejecting = {
     @Resolver()
     class ComputedMismatch {
       @QueryDecorator()
-      score(): Pick<Score, 'id'> {
+      score(): ModelRef<Score> {
         return { id: '1' };
       }
       @ResolveMultiField()
@@ -338,7 +329,7 @@ const rejecting = {
         throw new Error('not found');
       }
       @Relation()
-      author(_parent: Pick<Article, 'id'>): Pick<Other, 'id'> {
+      author(_parent: Pick<Article, 'id'>): ModelRef<Other> {
         return { id: '' };
       }
     }
@@ -352,7 +343,7 @@ const rejecting = {
         throw new Error('not found');
       }
       @Relation()
-      author(_parent: Pick<Article, 'id'>): Pick<Author, 'id'> | null {
+      author(_parent: Pick<Article, 'id'>): ModelRef<Author> | null {
         return null;
       }
     }
@@ -366,7 +357,7 @@ const rejecting = {
         throw new Error('not found');
       }
       @Relation()
-      author(_parent: Pick<Article, 'id'>): readonly Pick<Author, 'id'>[] {
+      author(_parent: Pick<Article, 'id'>): readonly ModelRef<Author>[] {
         return [];
       }
     }
@@ -376,7 +367,7 @@ const rejecting = {
     @Resolver()
     class MissingResolver {
       @QueryDecorator()
-      thing(): Pick<Thing, 'id'> {
+      thing(): ModelRef<Thing> {
         return { id: '1' };
       }
     }
@@ -419,7 +410,7 @@ const rejecting = {
     @Resolver()
     class SameName {
       @QueryDecorator()
-      otherMember(): Pick<Member, 'id'> {
+      otherMember(): ModelRef<Member> {
         return { id: '1' };
       }
     }
@@ -429,7 +420,7 @@ const rejecting = {
     @Resolver()
     class ReservedField {
       @QueryDecorator('__reserved')
-      member(): Pick<Member, 'id'> {
+      member(): ModelRef<Member> {
         return { id: '1' };
       }
     }
@@ -453,7 +444,7 @@ const rejecting = {
         throw new Error('not found');
       }
       @Relation()
-      author(_parent: Pick<Article, 'id'>): Pick<Author, 'id'> | undefined {
+      author(_parent: Pick<Article, 'id'>): ModelRef<Author> | undefined {
         return undefined;
       }
     }
@@ -463,7 +454,7 @@ const rejecting = {
     @Resolver()
     class FieldArgs {
       @QueryDecorator()
-      member(): Pick<Member, 'id'> {
+      member(): ModelRef<Member> {
         return { id: 'm1' };
       }
       @ResolveMultiField()
@@ -477,7 +468,7 @@ const rejecting = {
     @Resolver()
     class InheritedOwner {
       @QueryDecorator()
-      owner(): Pick<constructor, 'id'> {
+      owner(): ModelRef<constructor> {
         return { id: '1' };
       }
     }
@@ -485,11 +476,10 @@ const rejecting = {
   })(),
 };
 
-// Direct operations can sit beside model operations in one resolver class.
 @Resolver()
 class MixedOperationsResolver {
   @QueryDecorator()
-  member(): Pick<Member, 'id'> {
+  member(): ModelRef<Member> {
     return { id: '1' };
   }
   @QueryDecorator()
@@ -517,7 +507,7 @@ type Chain = { readonly id: GraphqlId; readonly first: string; readonly second: 
 @Resolver()
 class ChainResolver {
   @QueryDecorator()
-  chain(): Pick<Chain, 'id'> {
+  chain(): ModelRef<Chain> {
     return { id: '1' };
   }
   @ResolveMultiField()
@@ -545,7 +535,7 @@ class AliasedThingResolver {
     return { id: '1' };
   }
   @ResolveMultiField()
-  load(ref: ThingRef): ThingCode {
+  load(ref: Pick<Thing, 'id'>): ThingCode {
     return { id: ref.id, $code: '' };
   }
   @ResolveMultiField()
@@ -559,11 +549,11 @@ type Employee = { readonly id: GraphqlId; readonly manager: Employee | null };
 @Resolver()
 class EmployeeResolver {
   @Relation()
-  manager(_parent: Pick<Employee, 'id'>): Pick<Employee, 'id'> | null {
+  manager(_parent: Pick<Employee, 'id'>): ModelRef<Employee> | null {
     return null;
   }
   @QueryDecorator()
-  employee(): Pick<Employee, 'id'> {
+  employee(): ModelRef<Employee> {
     return { id: 'e1' };
   }
 }
@@ -575,7 +565,7 @@ class MethodShapeResolver {
     throw new Error('not found');
   }
   @QueryDecorator()
-  thing(): Pick<Thing, 'id'> {
+  thing(): ModelRef<Thing> {
     return { id: '1' };
   }
   @ResolveMultiField()
@@ -786,7 +776,6 @@ describe('model code generation', () => {
 
   it.each([
     ['a batch parent without id', [rejecting.batchWithoutId], 'batch parent Pick requires id'],
-    ['a query returning data', [rejecting.queryReturnsData], "must return Pick<Model, 'id'>"],
     ['a Map look-alike', [rejecting.fakeMap], 'batch methods must return a Map'],
     ['a Map keyed by another type', [rejecting.wrongMapKey], 'Map key must match model id type'],
     ['Promise Map values', [rejecting.promiseMapValues], 'batch Map values cannot be Promise'],
@@ -979,7 +968,7 @@ type ContractUser = { id: string; name: string };
 @Resolver()
 class RequiredArgumentResolver {
   @QueryDecorator()
-  user(id: string): Pick<ContractUser, 'id'> {
+  user(id: string): ModelRef<ContractUser> {
     return { id };
   }
   @ResolveMultiField()
@@ -990,7 +979,7 @@ class RequiredArgumentResolver {
 @Resolver()
 class UndeclaredRelationResolver {
   @Relation()
-  friend(_parent: Pick<ContractUser, 'id'>): Pick<ContractUser, 'id'> | null {
+  friend(_parent: Pick<ContractUser, 'id'>): ModelRef<ContractUser> | null {
     return null;
   }
 }

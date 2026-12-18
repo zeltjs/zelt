@@ -65,6 +65,7 @@ Application code may use these APIs directly:
 - `Query`
 - `Mutation`
 - `ResolveField`
+- `ModelRef`
 - `ResolveMultiField`
 - `Relation`
 - `IsTypeOf`
@@ -123,7 +124,7 @@ conversion helpers are available from `@zeltjs/graphql/codegen`.
 
 ## Direct query data
 
-A `@Query()` that does not return `Pick<Model, 'id'>` returns values directly,
+A `@Query()` that does not return `ModelRef<Model>` returns values directly,
 without model IDs or field providers:
 
 ```ts
@@ -142,7 +143,7 @@ Code-first generates the output type from the return type. Supported scalar,
 object, array, nullable, and Promise return types follow the existing output
 rules. `args(schema)` and an explicit field name (`@Query('health')`) work as
 for any query. A returned `id` is ordinary data and does not trigger model
-resolution; only `Pick<Model, 'id'>` (or an array or nullable form of it) does.
+resolution; only `ModelRef<Model>` (or an array or nullable form of it) does.
 Direct queries, `@Mutation()`, and model operations may share a resolver class.
 In schema-first mode it binds a root Query field in the supplied SDL.
 
@@ -181,7 +182,7 @@ type Slot = { id: ID; $date: Date; startAt: GqlOutput<typeof millis> };
 @Resolver()
 class Slots {
   @Query()
-  slot(): Pick<Slot, 'id'> { return { id: '1' }; }
+  slot(): ModelRef<Slot> { return { id: '1' }; }
 
   @ResolveMultiField()
   load(row: Pick<Slot, 'id'>): Pick<Slot, '$date'> {
@@ -204,7 +205,14 @@ method. Dependencies resolve on demand and results are shared per method and
 ID within one operation. Missing suppliers, duplicates and dependency cycles
 fail generation.
 
-For migration, replace model `@ResolveField()` methods with
+For migration, change `@Query()` and `@Relation()` return types from
+`Pick<User, 'id'>` to `ModelRef<User>` wherever the result should start model
+resolution. Both carry `{ id }` at runtime. A query returning a plain Pick
+now exposes exactly the selected properties. Keep Pick for provider inputs,
+provider outputs and relation inputs. Regenerate Drizzle resolvers and prebuilt
+files after upgrading.
+
+Replace model `@ResolveField()` methods with
 `@ResolveMultiField()` and return an object even for one field. Replace full
 model results with an explicit Pick. Direct value and schema-first resolvers
 still support `@ResolveField()`.
@@ -253,7 +261,7 @@ type. GraphQL.js can call it more than once, including after selecting a
 tagged value, so keep checks pure and mutually exclusive.
 
 Regenerate prebuilt files after migrating from field-based inference. A
-union of `Pick<Model, 'id'>` references is unsupported. Code-first GraphQL
+union of `ModelRef<Model>` references is unsupported. Code-first GraphQL
 methods cannot be overloaded. Only the method's outer return value may
 be asynchronous. Resolve promises inside objects and lists before returning.
 

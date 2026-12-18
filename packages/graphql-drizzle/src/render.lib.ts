@@ -72,10 +72,10 @@ ${selection}
   }`;
 };
 
-const renderRequired = (model: Model, relation: ModelRelation, targetPick: string): string => {
+const renderRequired = (model: Model, relation: ModelRelation, targetRef: string): string => {
   return relation.kind === 'one' && !relation.nullable
     ? `
-    const required = new globalThis.Map<${model.name}['id'], ${targetPick}>();
+    const required = new globalThis.Map<${model.name}['id'], ${targetRef}>();
     for (const { id } of refs) {
       const value = result.get(id);
       if (!value) throw new globalThis.Error(${quote(`${model.name}.${relation.key}: missing target for `)} + globalThis.String(id));
@@ -92,12 +92,12 @@ const renderRelation = (model: Model, relation: ModelRelation): string => {
   const joins = relation.joins
     .map((join) => `$eq(${column(source, join.source)}, ${column('target', join.target)})`)
     .join(', ');
-  const targetPick = `globalThis.Pick<${relation.target}, 'id'>`;
-  const resultType = relation.kind === 'many' ? `${targetPick}[]` : `${targetPick} | null`;
+  const targetRef = `$ModelRef<${relation.target}>`;
+  const resultType = relation.kind === 'many' ? `${targetRef}[]` : `${targetRef} | null`;
   const returnType =
     relation.kind === 'many'
-      ? `readonly ${targetPick}[]`
-      : `${targetPick}${relation.nullable ? ' | null' : ''}`;
+      ? `readonly ${targetRef}[]`
+      : `${targetRef}${relation.nullable ? ' | null' : ''}`;
   // A one relation holds at most one target per parent; a second match is a broken schema
   // contract, not a choice between targets.
   const accumulate =
@@ -106,7 +106,7 @@ const renderRelation = (model: Model, relation: ModelRelation): string => {
       : `      if (result.get(row.parentId)) throw new globalThis.Error(${quote(`${model.name}.${relation.key}: more than one target for `)} + globalThis.String(row.parentId));
       result.set(row.parentId, { id: row.targetId });`;
   const order = relation.kind === 'many' ? `\n      .orderBy($asc(${targetId}))` : '';
-  const required = renderRequired(model, relation, targetPick);
+  const required = renderRequired(model, relation, targetRef);
   return `  @$Relation(${quote(relation.key)})
   async ${propertyName(`$drizzleRelation_${relation.key}`)}(refs: readonly globalThis.Pick<${model.name}, 'id'>[]): globalThis.Promise<globalThis.ReadonlyMap<${model.name}['id'], ${returnType}>> {
     if (refs.length === 0) return new globalThis.Map();
@@ -147,7 +147,7 @@ const renderImports = (models: readonly Model[], options: RenderOptions): string
   return [
     options.header,
     `import { inject as $inject } from '@zeltjs/core';`,
-    `import { ${models.some((model) => model.relations.length > 0) ? 'Relation as $Relation, ' : ''}${values ? 'ResolveMultiField as $ResolveMultiField, ' : ''}type ID } from '@zeltjs/graphql';`,
+    `import { ${dialects.length > 0 ? 'Relation as $Relation, type ModelRef as $ModelRef, ' : ''}${values ? 'ResolveMultiField as $ResolveMultiField, ' : ''}type ID } from '@zeltjs/graphql';`,
     `import { ${dialects.length > 0 ? 'and as $and, ' : ''}${ordered ? 'asc as $asc, ' : ''}${dialects.length > 0 ? 'eq as $eq, ' : ''}inArray as $inArray } from 'drizzle-orm';`,
     ...dialects.map(
       (dialect) =>

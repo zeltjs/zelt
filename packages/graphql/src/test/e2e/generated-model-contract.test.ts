@@ -2,7 +2,7 @@ import { createApp, http, Injectable, inject } from '@zeltjs/core';
 import * as v from 'valibot';
 import { beforeAll, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
-import type { GeneratedGraphqlRuntime, ID } from '../../index';
+import type { GeneratedGraphqlRuntime, ID, ModelRef } from '../../index';
 import {
   computeGraphqlPrebuiltHash,
   graphql,
@@ -78,7 +78,7 @@ abstract class GeneratedUserResolver {
   @Relation()
   posts(
     refs: readonly Pick<GeneratedUser, 'id'>[],
-  ): ReadonlyMap<GeneratedUser['id'], readonly Pick<GeneratedPost, 'id'>[]> {
+  ): ReadonlyMap<GeneratedUser['id'], readonly ModelRef<GeneratedPost>[]> {
     calls.push({ method: 'postsRelation', ids: refs.map(({ id }) => id) });
     return new Map(refs.map(({ id }) => [id, [{ id: postId }]]));
   }
@@ -96,7 +96,7 @@ class UserResolver extends GeneratedUserResolver {
   }
 
   @Query()
-  users(): readonly Pick<GeneratedUser, 'id'>[] {
+  users(): readonly ModelRef<GeneratedUser>[] {
     return [{ id: userId }, { id: userId }];
   }
 
@@ -141,7 +141,7 @@ abstract class GeneratedPostResolver {
   }
 
   @Relation()
-  author(post: Pick<GeneratedPost, '$authorId'>): Pick<GeneratedUser, 'id'> {
+  author(post: Pick<GeneratedPost, '$authorId'>): ModelRef<GeneratedUser> {
     return { id: post.$authorId };
   }
 }
@@ -149,7 +149,7 @@ abstract class GeneratedPostResolver {
 @Resolver()
 class PostResolver extends GeneratedPostResolver {
   @Query()
-  posts(): readonly Pick<GeneratedPost, 'id'>[] {
+  posts(): readonly ModelRef<GeneratedPost>[] {
     return [{ id: postId }, { id: postId }];
   }
 

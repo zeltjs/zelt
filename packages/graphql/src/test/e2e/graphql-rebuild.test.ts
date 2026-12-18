@@ -15,12 +15,12 @@ it('rechecks type-only changes when generating twice in the same process', async
     const sourceFile = join(cwd, 'resolver.ts');
     const tsconfig = join(cwd, 'tsconfig.json');
     const source = `
-import { Resolver, Query, ResolveMultiField } from ${JSON.stringify(resolve(__dirname, '../../index'))};
+import { Resolver, Query, ResolveMultiField, type ModelRef } from ${JSON.stringify(resolve(__dirname, '../../index'))};
 type FreshModel = { id: string; label: string };
 @Resolver()
 export class FreshResolver {
   @Query()
-  fresh(): Pick<FreshModel, 'id'> { return { id: '1' }; }
+  fresh(): ModelRef<FreshModel> { return { id: '1' }; }
   @ResolveMultiField()
   load(refs: readonly Pick<FreshModel, 'id'>[]): ReadonlyMap<FreshModel['id'], Pick<FreshModel,'id'|'label'>> {
     return new Map(refs.map(({id}) => [id, {id, label: 'value'}]));
@@ -77,12 +77,12 @@ declare module './model' {
 `;
     await writeFile(augmentationFile, augmentation);
     const source = `
-import { Resolver, Query, ResolveMultiField } from ${JSON.stringify(resolve(__dirname, '../../index'))};
+import { Resolver, Query, ResolveMultiField, type ModelRef } from ${JSON.stringify(resolve(__dirname, '../../index'))};
 import type { AugmentedModel } from './model';
 @Resolver()
 export class AugmentedResolver {
   @Query()
-  model(): Pick<AugmentedModel, 'id'> { return { id: '1' }; }
+  model(): ModelRef<AugmentedModel> { return { id: '1' }; }
   @ResolveMultiField()
   displayName(_model: Pick<AugmentedModel, 'id'>): Pick<AugmentedModel, 'displayName'> { return { displayName: 'Name' }; }
   @ResolveMultiField()

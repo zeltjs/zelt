@@ -31,6 +31,7 @@ export {
   Resolver,
 } from './authoring/graphql.decorator';
 export type { ID } from './authoring/id.types';
+export type { ModelRef } from './authoring/model-ref.types';
 export { gqlScalar, isGqlScalar } from './authoring/scalar/main';
 export type {
   AnyGqlScalar,

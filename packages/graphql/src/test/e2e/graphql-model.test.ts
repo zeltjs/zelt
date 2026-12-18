@@ -2,7 +2,7 @@ import type { ZeltPrebuilt } from '@zeltjs/core';
 import { createApp, http, request } from '@zeltjs/core';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
-import type { GeneratedGraphqlRuntime } from '../../index';
+import type { GeneratedGraphqlRuntime, ModelRef } from '../../index';
 import {
   computeGraphqlPrebuiltHash,
   createGraphqlExecutor,
@@ -47,7 +47,7 @@ class Accounts {
   }
 
   @Query('toString')
-  objectLabel(): Pick<Account, 'id'> {
+  objectLabel(): ModelRef<Account> {
     return { id: 'a' };
   }
 
@@ -56,22 +56,22 @@ class Accounts {
     return { constructor: account.first };
   }
   @Query()
-  accounts(): readonly Pick<Account, 'id'>[] {
+  accounts(): readonly ModelRef<Account>[] {
     return [{ id: 'a' }, { id: 'b' }, { id: 'a' }];
   }
 
   @Query()
-  missing(): Pick<Account, 'id'> | null {
+  missing(): ModelRef<Account> | null {
     return null;
   }
 
   @Query()
-  missingStrict(): Pick<Account, 'id'> {
+  missingStrict(): ModelRef<Account> {
     return { id: 'absent' };
   }
 
   @Query()
-  unavailable(): Pick<Account, 'id'> | null {
+  unavailable(): ModelRef<Account> | null {
     return { id: 'unavailable' };
   }
 
@@ -123,7 +123,7 @@ class Accounts {
   publicEntries(
     accounts: readonly Pick<Account, 'id'>[],
     req = request(),
-  ): ReadonlyMap<Account['id'], readonly Pick<Entry, 'id'>[]> {
+  ): ReadonlyMap<Account['id'], readonly ModelRef<Entry>[]> {
     const identity = req.header('X-Identity');
     if (identity === undefined) throw new Error('Identity header required by test relation');
     calls.push({ method: 'publicEntries', ids: accounts.map((account) => account.id), identity });
@@ -147,7 +147,7 @@ class Entries {
   }
 
   @Relation()
-  author(entry: Pick<Entry, '$author'>): Pick<Account, 'id'> {
+  author(entry: Pick<Entry, '$author'>): ModelRef<Account> {
     expect(Object.keys(entry)).toEqual(['$author']);
     return { id: entry.$author };
   }
@@ -156,7 +156,7 @@ class Entries {
 @Resolver()
 class Scores {
   @Query()
-  scores(): readonly Pick<Score, 'id'>[] {
+  scores(): readonly ModelRef<Score>[] {
     return [{ id: 'a' }, { id: 'bb' }, { id: 'a' }];
   }
 

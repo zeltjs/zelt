@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
-import type { GraphqlResolverClass } from '../../index';
+import type { GraphqlResolverClass, ModelRef } from '../../index';
 import {
   IsTypeOf as Check,
   createGraphqlExecutor,
@@ -88,7 +88,7 @@ type Status = 'open' | 'closed' | null;
 type Row = { id: string; choice: Choice; status: Status };
 @Resolver()
 class Rows {
-  @Query() row(): Pick<Row, 'id'> {
+  @Query() row(): ModelRef<Row> {
     return { id: 'r' };
   }
   @ResolveMultiField() values(_row: Pick<Row, 'id'>): Pick<Row, 'choice' | 'status'> {
@@ -118,7 +118,7 @@ class Clash {
     return { a: 'ok' };
   }
 }
-type Refs = Pick<Person, 'id'> | Pick<Product, 'id'>;
+type Refs = ModelRef<Person> | ModelRef<Product>;
 @Resolver()
 class RefSearch {
   @Query() refs(): Refs[] {
@@ -162,14 +162,14 @@ class OverloadedProvider {
 }
 @Resolver()
 class OverloadedRelation {
-  next(parent: Pick<Row, 'id'>): Pick<Row, 'id'>;
-  @Relation() next(parent: Pick<Row, 'id'>): Pick<Row, 'id'> {
+  next(parent: Pick<Row, 'id'>): ModelRef<Row>;
+  @Relation() next(parent: Pick<Row, 'id'>): ModelRef<Row> {
     return parent;
   }
 }
 it.each([
   [Clash, 'two members named LeftThing'],
-  [RefSearch, 'unions containing Pick'],
+  [RefSearch, 'unions containing ModelRef'],
   [BrokenModel, 'Promise is only allowed'],
   [BrokenList, 'Promise is only allowed'],
   [OverloadedMutation, 'overloaded @Mutation'],

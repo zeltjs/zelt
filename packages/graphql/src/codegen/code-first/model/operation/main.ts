@@ -3,7 +3,7 @@ import type { GraphqlModelResultShape } from '../../../../runtime/model.types';
 import type { ModelDeclaration } from '../declaration/main';
 import { isPublicName, readModelDeclaration } from '../declaration/main';
 import type { Reference } from '../reference/main';
-import { fitsShape, readReference, readShape } from '../reference/main';
+import { fitsShape, MISPLACED_MODEL_REF, readReference, readShape } from '../reference/main';
 import type { ModelMethod } from '../resolver.types';
 import type { ModelTypeReader } from '../typescript/main';
 import { typeText } from '../typescript/main';
@@ -40,13 +40,9 @@ const parameterText = (method: ModelMethod, reader: ModelTypeReader): string => 
 };
 
 /** Why a field method of a model resolver is not one of the model operations. */
-export const notAModelOperation = (method: ModelMethod, reader: ModelTypeReader): string =>
+const notAModelOperation = (method: ModelMethod, reader: ModelTypeReader): string =>
   `parent must be Pick<Model, keys> or a readonly array of it; got ${parameterText(method, reader)}`;
 
-/**
- * `@Query`: selects model ids and returns them as a reference when it returns `Pick<Model, 'id'>`;
- * any other return type is absent and served as a direct value.
- */
 const readQuery = (method: ModelMethod, reader: ModelTypeReader): Read<ModelOperation> => {
   const reference = readReference(method.returnType, reader);
   if (reference.kind !== 'ok') return reference;
@@ -107,7 +103,7 @@ const relationShape = (
   const reference = readReference(result, reader);
   if (reference.kind === 'absent')
     return rejected(
-      `must return Pick<Model, 'id'>, an array of it, or a nullable form; got ${typeText(result, reader)}`,
+      `must return ModelRef<Model>, an array of it, or a nullable form; got ${typeText(result, reader)}`,
     );
   if (reference.kind === 'rejected') return reference;
   const declared = readShape(reader.checker.getTypeOfSymbol(field.symbol), reader);
@@ -148,12 +144,13 @@ export const readModelOperation = (
 ): Read<ModelOperation> =>
   match(method.kind)
     .with('mutation', () => absent)
+    .with('resolveField', () => {
+      const parent = parentType(method, reader);
+      if (!parent) return absent;
+      const reference = readReference(parent, reader);
+      return reference.kind === 'ok' ? rejected(MISPLACED_MODEL_REF) : reference;
+    })
     .with('query', () => readQuery(method, reader))
-    .with('resolveField', () =>
-      readParent(method, reader).kind === 'absent'
-        ? absent
-        : rejected('model fields require @ResolveMultiField and a Pick result'),
-    )
     .with('resolveMultiField', () => readProvider(method, reader))
     .with('relation', () => readRelation(method, reader))
     .exhaustive();
