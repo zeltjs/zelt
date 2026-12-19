@@ -20,7 +20,7 @@ type Level = ('low' | 'high') & { readonly [brand]: 'Level' };
 const definitionsOf = (holder: string): readonly string[] => {
   const { type, reader } = read(holder, DECLARATIONS);
   const ctx = createGraphqlTypeContext();
-  const output = readOutput({ type, node: undefined }, reader, ctx.outputTypes);
+  const output = readOutput(type, reader, ctx.outputTypes);
   if (output.kind === 'rejected') throw new Error(output.reason);
   convertOutput(output.value, ctx, 'Holder');
   return renderGraphqlDefinitions(ctx);
@@ -34,7 +34,7 @@ describe('nullability never decides the base type', () => {
     ["'only'", 'String'],
     ['42', 'Float'],
     ['true', 'Boolean'],
-    ['Single', 'Single'],
+    ['Single', 'String'],
     ['ID', 'ID'],
     ['Pair', 'Pair'],
     ["'c' | 'd'", 'HolderX'],
@@ -62,9 +62,7 @@ describe('nullability never decides the base type', () => {
 
 it('rejects a tuple with its own diagnostic', () => {
   const { type, reader } = read('[string, number]');
-  expect(
-    readOutput({ type, node: undefined }, reader, createGraphqlTypeContext().outputTypes),
-  ).toMatchObject({
+  expect(readOutput(type, reader, createGraphqlTypeContext().outputTypes)).toMatchObject({
     kind: 'rejected',
     reason: expect.stringContaining('is not supported; use an array or an object'),
   });

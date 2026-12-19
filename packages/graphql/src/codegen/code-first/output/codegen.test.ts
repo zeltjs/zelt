@@ -218,7 +218,7 @@ it('emits one definition per named type in a shared output graph', () => {
   for (let i = 1; i <= 22; i++) declarations.push(`type L${i} = {left:L${i - 1};right:L${i - 1}};`);
   const { type, reader } = read('L22', declarations.join('\n'));
   const ctx = createGraphqlTypeContext();
-  const output = readOutput({ type, node: undefined }, reader, ctx.outputTypes);
+  const output = readOutput(type, reader, ctx.outputTypes);
   if (output.kind === 'rejected') throw new Error(output.reason);
   convertOutput(output.value, ctx, 'L22');
   const definitions = renderGraphqlDefinitions(ctx);
@@ -231,7 +231,7 @@ it('reads a shared array and union graph once before rejecting the unsupported u
   for (let i = 1; i <= 22; i++) declarations.push(`type A${i}=A${i - 1}[] | A${i - 1}[][];`);
   const { type, reader } = read('A22', declarations.join('\n'));
   const ctx = createGraphqlTypeContext();
-  expect(readOutput({ type, node: undefined }, reader, ctx.outputTypes)).toMatchObject({
+  expect(readOutput(type, reader, ctx.outputTypes)).toMatchObject({
     kind: 'rejected',
     reason: expect.stringMatching(/unsupported union/),
   });
@@ -239,11 +239,7 @@ it('reads a shared array and union graph once before rejecting the unsupported u
 
 it('bounds fresh generic instantiations by the number of distinct object types', () => {
   const { type, reader } = read('Grow<string>', 'type Grow<T>={ next: Grow<T[]> };');
-  const result = readOutput(
-    { type, node: undefined },
-    reader,
-    createGraphqlTypeContext().outputTypes,
-  );
+  const result = readOutput(type, reader, createGraphqlTypeContext().outputTypes);
   expect(result).toMatchObject({
     kind: 'rejected',
     reason: expect.stringMatching(/Grow.*exceeds 10000 distinct object types/),
@@ -252,7 +248,16 @@ it('bounds fresh generic instantiations by the number of distinct object types',
 
 it('rejects recursive list types even across generic instantiations', () => {
   const { type, reader } = read('Loop<string>', 'type Loop<T> = readonly Loop<T>[];');
-  expect(
-    readOutput({ type, node: undefined }, reader, createGraphqlTypeContext().outputTypes),
-  ).toMatchObject({ kind: 'rejected', reason: expect.stringContaining('recursive output type') });
+  expect(readOutput(type, reader, createGraphqlTypeContext().outputTypes)).toMatchObject({
+    kind: 'rejected',
+    reason: expect.stringContaining('recursive output type'),
+  });
+});
+
+it('rejects infinitely expanding lists even when the type changes at each level', () => {
+  const { type, reader } = read('Loop<string>', 'type Loop<T> = readonly Loop<T[]>[];');
+  expect(readOutput(type, reader, createGraphqlTypeContext().outputTypes)).toMatchObject({
+    kind: 'rejected',
+    reason: expect.stringContaining('nested lists'),
+  });
 });

@@ -86,7 +86,7 @@ export const readOperations = (
     if (kind === 'isTypeOf') {
       const result = readTypeCheck(inspected, reader);
       if (result.kind === 'rejected') throw new Error(`${resolver}.${name}: ${result.reason}`);
-      typeChecks.push({ site: result.value, resolver, method: name });
+      typeChecks.push({ target: result.value, resolver, method: name });
       return [];
     }
     const field = operationName(fieldName, name);

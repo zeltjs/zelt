@@ -50,17 +50,18 @@ class Aliases {
     return { visible: row.$limit };
   }
 }
-it('keeps public aliases across operations, nested lists and model fields', async () => {
+it('reuses resolved types across operations, nested lists and model fields', async () => {
   const runtime = await generate(Aliases);
+  expect(runtime.schemaSdl).not.toMatch(/\b(?:Viewer|UserStatus)\b/);
+  expect(runtime.schemaSdl.match(/enum Status\b/g)).toHaveLength(1);
   for (const field of [
     'person: Person!',
-    'viewer: Viewer!',
+    'viewer: Person!',
     'status: Status!',
-    'update: UserStatus!',
-    'history: [UserStatus]!',
-    'archived: [UserStatus]!',
-    'recent: [UserStatus]!',
-    'status: UserStatus!',
+    'update: Status!',
+    'history: [Status]!',
+    'archived: [Status]!',
+    'recent: [Status]!',
   ])
     expect(runtime.schemaSdl).toContain(field);
   const execute = createGraphqlExecutor({
@@ -69,12 +70,12 @@ it('keeps public aliases across operations, nested lists and model fields', asyn
     resolveResolver: () => new Aliases(),
   });
   expect(
-    await execute({ query: '{ history user { status unlimited } viewer { status } }' }),
+    await execute({ query: '{ history user { status unlimited } viewer { __typename status } }' }),
   ).toEqual({
     data: {
       history: ['OPEN', null],
       user: { status: 'CLOSED', unlimited: true },
-      viewer: { status: 'CLOSED' },
+      viewer: { __typename: 'Person', status: 'CLOSED' },
     },
   });
   expect(await execute({ query: 'mutation { update }' })).toEqual({ data: { update: 'CLOSED' } });
@@ -180,26 +181,29 @@ it('defines an anonymous object at each position, including recursive projection
     expect(schemaSdl).toContain(line);
 });
 
-type User_Status = Status;
+type Stock_Status = 'open' | 'closed';
+type StockStatus = 'open' | 'closed';
 @Resolver()
 class ConflictingNames {
-  @Query() first(): UserStatus {
+  @Query() first(): StockStatus {
     return 'open';
   }
-  @Query() second(): User_Status {
+  @Query() second(): Stock_Status {
     return 'closed';
   }
 }
 it('rejects distinct aliases with the same GraphQL name even when their values match', async () => {
   await expect(generate(ConflictingNames)).rejects.toThrow(
-    'Duplicate GraphQL enum type: UserStatus',
+    'Duplicate GraphQL enum type: StockStatus',
   );
 });
 
 type Single = 'only';
 type Singles = Single[];
-type Member = { id: string; __typename: 'Reader' };
-type Reader = Member;
+interface Reader {
+  id: string;
+  __typename: 'Reader';
+}
 type Book = { id: string; __typename: 'Book' };
 type Hit = Reader | Book;
 type Shelf = {
@@ -219,15 +223,15 @@ class Library {
     return { id: '2', __typename: 'Reader' };
   }
 }
-it('preserves a declaration wherever it occurs and resolves its tag against the public name', async () => {
+it('uses the resolved interface for union tags and strings for single literals', async () => {
   const runtime = await generate(Library);
   for (const line of [
     'direct: Reader!',
     'union Hit = Book | Reader',
     'union ShelfNested = Book | Reader',
-    'single: Single!',
-    'inline: [Single!]!',
-    'list: [Single!]!',
+    'single: String!',
+    'inline: [String!]!',
+    'list: [String!]!',
   ])
     expect(runtime.schemaSdl).toContain(line);
   const execute = createGraphqlExecutor({
@@ -243,9 +247,9 @@ it('preserves a declaration wherever it occurs and resolves its tag against the 
     data: {
       shelf: {
         nested: [{ __typename: 'Reader' }, null],
-        single: 'ONLY',
-        inline: ['ONLY'],
-        list: ['ONLY'],
+        single: 'only',
+        inline: ['only'],
+        list: ['only'],
       },
       hit: { __typename: 'Reader' },
     },

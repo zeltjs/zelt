@@ -1,46 +1,14 @@
-# GraphQL output declarations
+# GraphQL output types
 
-## Usage
+The output reader accepts a resolved TypeScript type. TypeScript evaluates
+generic arguments, projections, intersections and indexed access. If it
+erases an alias or collapses a union, Zelt uses the result as supplied.
 
-```ts
-interface Base { id: string }
-type Guest = Base
-type Pair<A, B> = { first: A, second: B }
-type Box<T> = { data: T }
+The reader separates nullability at each level and checks scalar brands
+before inspecting the shape. Named objects are registered before reading
+their fields so recursive references can reuse them. Anonymous objects
+are local to their field, with back references scoped to their ancestors.
 
-type GuestFirst = Pair<Guest, Base>
-type GuestLast = Pair<Base, Guest>
-type Summary = Pick<Readonly<Box<Guest>>, 'data'>
-```
-
-The two named pairs expose `Guest` on different fields. Returning the two
-specializations directly under the same GraphQL name `Pair` is a conflict.
-`Summary.data` and `Box<Guest>['data']` both refer to `Guest`.
-
-## Why declaration information travels with the checked type
-
-TypeScript can share a resolved type across aliases. The checker supplies the
-shape, including optionality. The declaration supplies names that would
-otherwise disappear during substitution.
-
-- `site.lib.ts` reads the effective arguments at each use. A default sees
-  earlier parameters. An explicit argument sees the caller's bindings.
-  Each slot records a declaration, nested slots, or the absence of an alias.
-  Property and indexed access follow the original member declaration through
-  projections and inheritance.
-- `graph.lib.ts` assigns one identity per checked specialization and ordered
-  argument tree. `main.ts` registers an object before reading its fields so
-  recursive references can reuse it.
-- `definitions.lib.ts` checks GraphQL names. Anonymous objects belong to
-  their output positions. Union checks use the same identities as fields.
-
-## Design decision
-
-Comparing argument lists only when claiming a GraphQL name would be too late.
-The reader may already have reused an object and skipped its fields. Recording
-the argument tree up front costs space for nested arguments, but preserves
-their positions before any reuse. Following property origins uses declaration
-identity so the reader needs no list of utility types.
-
-The regression cases in `identity.test.ts` exercise both field orders,
-nested specializations, default arguments, recursion and composed projections.
+Schema generation assigns names and detects collisions. Union membership
+and `@IsTypeOf` use the same resolved object type as their key. A field
+returning that object directly requires no runtime type check.

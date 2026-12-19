@@ -16,7 +16,7 @@ export const isLibSymbol = (
 
 const ANONYMOUS_SYMBOLS = new Set(['__type', '__object']);
 
-export const userName = (symbol: import('typescript').Symbol | undefined): string | undefined =>
+const userName = (symbol: import('typescript').Symbol | undefined): string | undefined =>
   symbol && !ANONYMOUS_SYMBOLS.has(symbol.name) && !isLibDeclared(symbol) ? symbol.name : undefined;
 
 /**
@@ -56,6 +56,9 @@ export const withoutNullish = (
     undefinable: type.types.some((member) => Boolean(member.flags & reader.ts.TypeFlags.Undefined)),
   };
 };
+
+// A recursive list can instantiate a fresh type at every level, so a cycle check alone is insufficient.
+export const MAX_LIST_DEPTH = 256;
 
 export const arrayElement = (type: Type, reader: ModelTypeReader): Type | undefined =>
   reader.checker.isArrayType(type)
@@ -104,18 +107,4 @@ export const isOutputMember = (
       (name !== undefined && ts.isPrivateIdentifier(name))
     );
   });
-};
-
-export const memberAnnotation = (
-  symbol: import('typescript').Symbol,
-  { ts }: ModelTypeReader,
-): import('typescript').TypeNode | undefined => {
-  const node = symbol.declarations?.[0];
-  if (!node) return undefined;
-  return ts.isPropertySignature(node) ||
-    ts.isPropertyDeclaration(node) ||
-    ts.isGetAccessorDeclaration(node) ||
-    ts.isParameter(node)
-    ? node.type
-    : undefined;
 };

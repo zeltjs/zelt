@@ -5,8 +5,6 @@ import type { ModelTypeReader } from '../model/typescript/main';
 
 import type { Result } from '../model/typescript/read.types';
 import { ok, rejected } from '../model/typescript/read.types';
-import type { OutputGraph, Site } from '../output/main';
-import { declarationSource } from '../output/main';
 import type { GraphqlUnionMember } from '../output/output.types';
 
 const targets = (node: import('typescript').MethodDeclaration, { checker, ts }: ModelTypeReader) =>
@@ -15,8 +13,7 @@ const targets = (node: import('typescript').MethodDeclaration, { checker, ts }: 
     const marker = checker.getPropertyOfType(type, TYPE_CHECK_MARKER);
     if (!marker) return [];
     const target = checker.getNonNullableType(checker.getTypeOfSymbol(marker));
-    const annotation = ts.isCallExpression(expression) ? expression.typeArguments?.[0] : undefined;
-    return [{ type: target, node: annotation }];
+    return [target];
   });
 
 const acceptsUnknown = (
@@ -39,7 +36,7 @@ export const readTypeCheck = (
     returnType,
   }: Pick<ModelMethod, 'declaration' | 'signature' | 'returnType'>,
   reader: ModelTypeReader,
-): Result<Site> => {
+): Result<import('typescript').Type> => {
   const types = targets(node, reader);
   const [target] = types;
   if (types.length !== 1 || !target)
@@ -69,14 +66,12 @@ const validateMember = (
 /** @throws {Error} */
 export const bindTypeChecks = (
   inputs: readonly ModelResolverInput[],
-  graph: OutputGraph,
   members: ReadonlyMap<object, Pick<GraphqlUnionMember, 'name' | 'typename'>>,
 ): Record<string, GeneratedGraphqlBinding> => {
   const checks = new Map<string, GeneratedGraphqlBinding>();
   for (const input of inputs)
-    for (const { site, resolver, method } of input.typeChecks) {
-      const source = declarationSource(site, input, graph);
-      const name = members.get(source)?.name;
+    for (const { target, resolver, method } of input.typeChecks) {
+      const name = members.get(target)?.name;
       if (!name)
         throw new Error(
           `${resolver}.${method}: @IsTypeOf requires a concrete named object type used as a union member`,

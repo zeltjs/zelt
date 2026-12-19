@@ -61,16 +61,16 @@ class Widgets {
     return { status: 'active' };
   }
 }
-it('uses the SDL parent name for enum translation', async () => {
+it('translates an enum and returns a nullable single literal as a string', async () => {
   const runtime = await generate(Widgets);
-  expect(runtime.schemaSdl).toContain('status: Status\n');
+  expect(runtime.schemaSdl).toContain('status: String\n');
   const execute = createGraphqlExecutor({
     runtime,
     resolvers: [Widgets],
     resolveResolver: () => new Widgets(),
   });
   expect(await execute({ query: '{widget{status} payload{status}}' })).toEqual({
-    data: { widget: { status: 'IN_PROGRESS' }, payload: { status: 'ACTIVE' } },
+    data: { widget: { status: 'IN_PROGRESS' }, payload: { status: 'active' } },
   });
 });
 type Cat = { id: string } & { lives: number };

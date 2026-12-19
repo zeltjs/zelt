@@ -4,7 +4,6 @@ import type {
   GraphqlProvider,
 } from '../../../../runtime/model.types';
 import { isPublicName } from '../../names/main';
-import { propertySite } from '../../output/main';
 import type { ModelTypeReader } from '../typescript/main';
 import { declaredName, isOutputMember, typeText } from '../typescript/main';
 import type { Result } from '../typescript/read.types';
@@ -54,11 +53,11 @@ const readModelProperty = (
   const symbol = model.properties.get(name);
   if (!symbol) return rejected(`${model.name} has no property ${name}`);
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
-  const site = propertySite(symbol, reader);
+  const type = reader.checker.getTypeOfSymbol(symbol);
   if (name.startsWith('$'))
-    return map(readDependency(site.type, reader), (value) => ({ name, optional, value }));
+    return map(readDependency(type, reader), (value) => ({ name, optional, value }));
   if (!isPublicName(name)) return rejected(`invalid public property ${name}`);
-  const result = readModelValue(site, reader, ctx, model.name, name);
+  const result = readModelValue(type, reader, ctx, model.name, name);
   if (result.kind === 'rejected')
     return rejected(`unsupported public property ${model.name}.${name}: ${result.reason}`);
   return ok({ name, optional, value: result.value });

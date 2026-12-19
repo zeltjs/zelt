@@ -1,20 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { read } from '../../../../test/fixtures/model-subject';
 import { createGraphqlTypeContext } from '../../output/codegen';
-import { readModelValue } from './value.lib';
+import { readDependency, readModelValue } from './value.lib';
 
 describe('model property value', () => {
   it('rejects an ID marker attached to a numeric type', () => {
     const { type, reader } = read("number & Readonly<{ __zeltGraphqlScalar?: 'ID' }>");
-    expect(
-      readModelValue(
-        { type, node: undefined },
-        reader,
-        createGraphqlTypeContext(),
-        'Thing',
-        'value',
-      ),
-    ).toEqual({
+    expect(readModelValue(type, reader, createGraphqlTypeContext(), 'Thing', 'value')).toEqual({
       kind: 'rejected',
       reason: 'ID must be a string',
     });
@@ -38,17 +30,17 @@ describe('model property value', () => {
     ["ID<'u1' & Readonly<{ __brand: 'UserId' }>>", { kind: 'scalar', name: 'ID' }],
   ])('%s → %o', (form, value) => {
     const { type, reader } = read(form);
-    expect(
-      readModelValue(
-        { type, node: undefined },
-        reader,
-        createGraphqlTypeContext(),
-        'Thing',
-        'value',
-      ),
-    ).toEqual({
+    expect(readModelValue(type, reader, createGraphqlTypeContext(), 'Thing', 'value')).toEqual({
       kind: 'ok',
       value,
     });
+  });
+});
+
+it('bounds recursive lists even in private dependencies', () => {
+  const { type, reader } = read('Loop<string>', 'type Loop<T> = readonly Loop<T[]>[];');
+  expect(readDependency(type, reader)).toMatchObject({
+    kind: 'rejected',
+    reason: expect.stringContaining('nested lists'),
   });
 });

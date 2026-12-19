@@ -247,8 +247,12 @@ it('does not fall back to a property match if no check succeeds', async () => {
   expect(result.data).toBeNull();
 });
 
-type Customer = Person;
-type Guest = Person;
+interface Customer {
+  readonly id: string;
+}
+interface Guest {
+  readonly id: string;
+}
 @Resolver()
 class PublicNames {
   @Query() customer(): Customer | Right {
@@ -264,7 +268,7 @@ class PublicNames {
     return value instanceof Person && value.id === 'g';
   }
 }
-it('binds checks to public declarations even when the checker shares their underlying type', async () => {
+it('binds checks to distinct interfaces with the same properties', async () => {
   const resolvers = [PublicNames];
   const execute = createGraphqlExecutor({
     runtime: await generate(...resolvers),
@@ -273,6 +277,30 @@ it('binds checks to public declarations even when the checker shares their under
   });
   expect(await execute({ query: '{ customer { __typename } guest { __typename } }' })).toEqual({
     data: { customer: { __typename: 'Customer' }, guest: { __typename: 'Guest' } },
+  });
+});
+
+type Visitor = Person;
+type Subscriber = Person;
+type Audience = Visitor | Subscriber;
+@Resolver()
+class AudienceResolver {
+  @Query() audience(): Audience {
+    return new Person('a');
+  }
+}
+it('exposes a union collapsed by TypeScript as one object without runtime checks', async () => {
+  const resolvers = [AudienceResolver];
+  const runtime = await generate(...resolvers);
+  expect(runtime.schemaSdl).toContain('audience: Person!');
+  expect(runtime.schemaSdl).not.toMatch(/\b(?:union|Audience|Visitor|Subscriber)\b/);
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers,
+    resolveResolver: () => new AudienceResolver(),
+  });
+  expect(await execute({ query: '{ audience { __typename id } }' })).toEqual({
+    data: { audience: { __typename: 'Person', id: 'a' } },
   });
 });
 
@@ -305,7 +333,7 @@ class Directory extends PublicNames {
     };
   }
 }
-it('keeps distinct declarations when the compiler collapses unions and generic arguments', async () => {
+it('uses resolved interfaces across unions and generic arguments', async () => {
   const resolvers = [Directory];
   const runtime = await generate(...resolvers);
   for (const field of [
@@ -315,7 +343,7 @@ it('keeps distinct declarations when the compiler collapses unions and generic a
     'customers: [Customer!]!',
     'guests: [Guest!]!',
     'nodes: [Guest!]!',
-    'one: [One!]!',
+    'one: [String!]!',
   ])
     expect(runtime.schemaSdl).toContain(field);
   const execute = createGraphqlExecutor({
@@ -331,7 +359,7 @@ it('keeps distinct declarations when the compiler collapses unions and generic a
         same: { __typename: 'Customer' },
         rev: { __typename: 'Guest' },
         pair: { __typename: 'Guest' },
-        one: ['ONLY'],
+        one: ['only'],
       },
     },
   });
@@ -346,7 +374,7 @@ class WrongOwner {
     return value instanceof Person;
   }
 }
-it('never binds a check for an undeclared alias to a different union member', async () => {
+it('rejects a check for an interface outside the union', async () => {
   await expect(generate(WrongOwner)).rejects.toThrow(/WrongOwner.guest.*union member/);
 });
 

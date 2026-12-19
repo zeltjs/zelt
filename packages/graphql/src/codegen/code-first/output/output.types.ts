@@ -38,7 +38,6 @@ export type GraphqlTypenameTag = {
 export type GraphqlObjectOutput = {
   kind: 'object';
   readonly name: string | undefined;
-  /** Identity of the declaration: one source is one GraphQL object. */
   readonly source: object;
   readonly fields: readonly GraphqlField[];
   readonly typename: GraphqlTypenameTag | undefined;

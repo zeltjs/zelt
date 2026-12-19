@@ -1,6 +1,6 @@
 import type { GraphqlOperationKind } from '../../../authoring/graphql.decorator';
 export type TypeCheckBinding = {
-  readonly site: import('../output/main').Site;
+  readonly target: import('typescript').Type;
   readonly resolver: string;
   readonly method: string;
 };

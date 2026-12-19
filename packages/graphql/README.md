@@ -168,8 +168,7 @@ example, `type Status = 'active' | 'on_hold'` produces one `Status` enum with
 `ACTIVE` and `ON_HOLD` values, including in nullable lists. A relation uses
 a target ID reference to resolve the related model.
 
-Named string unions on nested properties now use the TypeScript alias for the
-enum name. For example, `ProductPublic.status: ProductStatus` now exposes
+Nested string unions use the alias retained by TypeScript for the enum name. For example, `ProductPublic.status: ProductStatus` now exposes
 `ProductStatus` where earlier schemas used `ProductPublicStatus`. Regenerate
 client types and update operations that reference those enum names. Inline
 unions still derive their names from the containing type and field.
@@ -228,25 +227,32 @@ a provider retain their direct-value behavior. Model providers are code-first on
 
 ## Output type names
 
-Codegen reuses a named object wherever it occurs, including recursive fields.
-Anonymous root objects use the operation and field name. For example, a
-`status` query and a `status` mutation produce `QueryStatusPayload` and
-`MutationStatusPayload`. Regenerate client types and check fragments that
-used earlier names. Give distinct generic specializations explicit aliases, such as
-`UserPage = Page<User>` and `ProductPage = Page<Product>`, to avoid a collision on `Page`.
-Each object needs at least one public property or getter. Methods, private
-and protected members, and setter-only accessors are excluded.
+Codegen uses the type returned by the TypeScript checker. When TypeScript
+resolves `type Viewer = User` to `User`, both expose the same GraphQL type.
+If `Viewer | User` resolves to just `User`, no union or runtime check is needed.
+To expose a distinct object, declare a separate type such as
+`interface Viewer extends User {}` and check the generated schema.
 
-An explicit return type alias such as `type Viewer = User` exposes a separate
-GraphQL type named `Viewer`. Each anonymous projection gets its own name.
-For example, two queries returning `Pick<User, 'name'>` produce two types.
-Give the projection an alias to share it. A named string literal such as
-`type Status = 'active'` defines a one-value enum. An inline `'active'`
-maps to String. Nullability does not change either rule.
-Distinct enum values must remain unique after normalization.
+Named types are defined once, including recursive references. Each anonymous
+projection gets a name at its own position. Two operations named `status`
+can expose anonymous results as `QueryStatusPayload` and `MutationStatusPayload`.
+A projected type such as `Pick<User, 'name'>` can be shared if TypeScript retains
+a name for it. Distinct resolved types that request the same GraphQL name cause
+a generation error.
+
+Only public properties and getters become fields. Each object needs at least
+one field. A single string literal, including `'active' | null`, maps to
+String. Two or more string literals form an enum. The non-null type supplies
+the name when available. Otherwise codegen uses a name retained on the
+nullable type, then the field position. Enum values must remain unique after
+normalization.
+
+Regenerate prebuilt files and client types after upgrading. Check fragments
+that mention erased aliases and client code that expected a one-value enum.
 
 Codegen limits a schema to 10,000 distinct object types during inspection
-and 10,000 generated object definitions. This bounds recursive generic
+and 10,000 generated object definitions. Outputs and private dependencies
+allow up to 256 nested lists. These limits bound recursive generic
 instantiations and the expansion of anonymous projections.
 
 ## Code-first object unions
