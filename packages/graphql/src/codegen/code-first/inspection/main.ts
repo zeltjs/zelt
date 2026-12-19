@@ -54,7 +54,7 @@ type ResolverProgram = {
 };
 
 // One generation reads every resolver through one Program: model types are compared by identity,
-// and a cache cleared by a concurrent generation must not split them across Programs.
+// and a graph cleared by a concurrent generation must not split them across Programs.
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
 const loadResolverProgram = async (options: GenerateSdlOptions): Promise<ResolverProgram> => {
   const programResult = await getOrCreateProgram(resolve(options.tsconfig ?? 'tsconfig.json'));
@@ -115,14 +115,14 @@ export const inspectResolvers = async (
 export const readMethodTypes = (
   input: ModelResolverInput,
   models: ReadonlySet<string> | undefined,
-  cache: import('../output/main').OutputCache,
+  graph: import('../output/main').OutputGraph,
 ) => {
   const result = new Map<string, MethodTypeNames>();
   for (const method of input.methods) {
     if (method.kind === 'relation' || method.kind === 'resolveMultiField') continue;
     result.set(
       method.name,
-      getMethodTypeNames(method, input, models?.has(method.name) ?? false, cache),
+      getMethodTypeNames(method, input, models?.has(method.name) ?? false, graph),
     );
   }
   return result;

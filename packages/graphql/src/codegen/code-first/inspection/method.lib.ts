@@ -8,14 +8,14 @@ export const getMethodTypeNames = (
   { declaration: node, name: methodName, returnType: tsReturnType }: ModelMethod,
   reader: ModelResolverInput,
   model: boolean,
-  cache: import('../output/main').OutputCache,
+  graph: import('../output/main').OutputGraph,
 ): MethodTypeNames => {
   const argsSchemaRef = extractGraphqlArgsRef(node, node.getSourceFile(), reader.ts);
   if (model) return { argsSchemaRef, returnType: undefined };
   const result = readOutput(
     resultSite({ type: tsReturnType, node: node.type }, reader),
     reader,
-    cache,
+    graph,
   );
   if (result.kind === 'rejected') throw new Error(`${methodName}: ${result.reason}`);
   return { argsSchemaRef, returnType: result.value };

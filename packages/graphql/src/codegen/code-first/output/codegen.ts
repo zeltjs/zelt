@@ -11,8 +11,8 @@ import {
   toGraphqlTypeName,
   toPascalCase,
 } from './definitions.lib';
-import type { OutputCache } from './main';
-import { createOutputCache, MAX_OBJECT_TYPES } from './main';
+import type { OutputGraph } from './main';
+import { createOutputGraph, MAX_OBJECT_TYPES } from './main';
 import type {
   GraphqlNullableOutput,
   GraphqlObjectOutput,
@@ -29,9 +29,9 @@ type GraphqlTypeRef = {
 
 export type GraphqlTypeContext = {
   readonly definitions: Definitions;
-  objectCount: number;
+  readonly objectNames: Map<GraphqlObjectOutput, string>;
   readonly registeredScalars: ReadonlySet<string>;
-  readonly outputTypes: OutputCache;
+  readonly outputTypes: OutputGraph;
   /** Objects whose fields are not converted yet; converting them in a loop keeps the stack flat. */
   readonly pendingObjects: PendingObject[];
   readonly unionMembers: Map<object, Pick<GraphqlUnionMember, 'name' | 'typename'>>;
@@ -39,22 +39,10 @@ export type GraphqlTypeContext = {
   readonly referencedTypes: Set<string>;
 };
 
-/** The objects enclosing a position, so a recursive anonymous object refers back to itself. */
-type Enclosing =
-  | { readonly source: object; readonly name: string; readonly outer: Enclosing }
-  | undefined;
-
 type PendingObject = {
   readonly name: string;
   readonly fields: GraphqlObjectOutput['fields'];
   readonly resolved: Map<string, GraphqlModelValue>;
-  readonly enclosing: Enclosing;
-};
-
-const enclosingName = (enclosing: Enclosing, source: object): string | undefined => {
-  for (let scope = enclosing; scope; scope = scope.outer)
-    if (scope.source === source) return scope.name;
-  return undefined;
 };
 
 export type GraphqlTypeResult = {
@@ -67,9 +55,9 @@ export const createGraphqlTypeContext = (
   registeredScalars: ReadonlySet<string> = new Set(),
 ): GraphqlTypeContext => ({
   definitions: createDefinitions(),
-  objectCount: 0,
+  objectNames: new Map(),
   registeredScalars,
-  outputTypes: createOutputCache(),
+  outputTypes: createOutputGraph(),
   pendingObjects: [],
   unionMembers: new Map(),
   enumFields: new Map(),
@@ -160,23 +148,20 @@ const defineObject = (
   type: GraphqlObjectOutput,
   ctx: GraphqlTypeContext,
   nameHint: string | undefined,
-  enclosing: Enclosing,
 ): string => {
-  const recursive = !type.name && enclosingName(enclosing, type.source);
+  const recursive = ctx.objectNames.get(type);
   if (recursive) return recursive;
   const { name, fresh } = claimDefinition(ctx.definitions, type, nameHint);
   if (fresh) {
-    if (ctx.objectCount >= MAX_OBJECT_TYPES)
+    if (ctx.objectNames.size >= MAX_OBJECT_TYPES)
       throw new Error(`GraphQL schema exceeds ${MAX_OBJECT_TYPES} object types at ${name}`);
-    ctx.objectCount++;
+    ctx.objectNames.set(type, name);
     const fields = new Map<string, GraphqlModelValue>();
     ctx.definitions.set(name, { kind: 'object', source: type.source, fields });
     ctx.pendingObjects.push({
       name,
       fields: type.fields,
       resolved: fields,
-      // A named definition owns its fields regardless of the path that discovered it.
-      enclosing: type.name ? undefined : { source: type.source, name, outer: enclosing },
     });
   }
   return name;
@@ -195,7 +180,6 @@ const definePendingObjects = (ctx: GraphqlTypeContext): void => {
         field.name,
         field.type,
         next.name + toPascalCase(field.name),
-        next.enclosing,
       );
       if (next.resolved.has(field.name))
         throw new Error(`Duplicate GraphQL field: ${next.name}.${field.name}`);
@@ -223,7 +207,7 @@ const registerMembers = (
 ): string[] => {
   const names = new Set<string>();
   for (const member of members) {
-    const name = defineObject(member, ctx, undefined, undefined);
+    const name = defineObject(member, ctx, undefined);
     if (names.has(name)) throw new Error(`union ${union} has two members named ${name}`);
     names.add(name);
     ctx.unionMembers.set(member.source, { name, typename: member.typename });
@@ -254,25 +238,22 @@ const convertType = (
   type: GraphqlOutput,
   ctx: GraphqlTypeContext,
   nameHint: string | undefined,
-  enclosing: Enclosing,
 ): GraphqlTypeRef =>
   match(type)
     .returnType<GraphqlTypeRef>()
-    .with({ kind: 'nullable' }, (t) =>
-      wrapNullable(convertType(t.inner, ctx, nameHint, enclosing), t.accepts),
-    )
+    .with({ kind: 'nullable' }, (t) => wrapNullable(convertType(t.inner, ctx, nameHint), t.accepts))
     .with({ kind: 'scalar' }, (t) => scalarRef(t.name))
     .with({ kind: 'graphqlScalar' }, (t) => ensureScalar(ctx, t.name))
     .with({ kind: 'enum' }, (t) => ensureEnum(ctx, t, nameHint))
     .with({ kind: 'list' }, (t) => {
-      const inner = convertType(t.items, ctx, nameHint, enclosing);
+      const inner = convertType(t.items, ctx, nameHint);
       return {
         value: { kind: 'array', item: inner.value },
         ...(inner.enumValues && { enumValues: inner.enumValues }),
       };
     })
     .with({ kind: 'object' }, (t) => ({
-      value: { kind: 'object', name: defineObject(t, ctx, nameHint, enclosing) },
+      value: { kind: 'object', name: defineObject(t, ctx, nameHint) },
     }))
     .with({ kind: 'union' }, (t) => ensureUnion(t, ctx, nameHint))
     .with({ kind: 'ref' }, (t) => {
@@ -288,7 +269,7 @@ export const convertOutput = (
   ctx: GraphqlTypeContext,
   nameHint: string | undefined,
 ): GraphqlTypeRef => {
-  const ref = convertType(type, ctx, nameHint, undefined);
+  const ref = convertType(type, ctx, nameHint);
   definePendingObjects(ctx);
   return ref;
 };
@@ -300,9 +281,8 @@ const convertField = (
   field: string,
   type: GraphqlOutput,
   hint: string,
-  enclosing: Enclosing,
 ): GraphqlTypeRef => {
-  const ref = convertType(type, ctx, hint, enclosing);
+  const ref = convertType(type, ctx, hint);
   if (ref.enumValues) addEnumFieldMapping(ctx, owner, field, ref.enumValues);
   return ref;
 };
@@ -315,7 +295,7 @@ export const resolveOutputField = (
   type: GraphqlOutput,
   hint?: string,
 ): GraphqlTypeRef => {
-  const ref = convertField(ctx, owner, field, type, hint ?? owner + toPascalCase(field), undefined);
+  const ref = convertField(ctx, owner, field, type, hint ?? owner + toPascalCase(field));
   definePendingObjects(ctx);
   return ref;
 };

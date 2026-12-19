@@ -283,6 +283,6 @@ export const generateGraphqlRuntimeForResolvers = async (
     scalars: Object.fromEntries(
       [...scalars].filter(([name]) => state.typeCtx.definitions.get(name)?.kind === 'scalar'),
     ),
-    typeChecks: bindTypeChecks(inputs, typeCtx.unionMembers),
+    typeChecks: bindTypeChecks(inputs, typeCtx.outputTypes, typeCtx.unionMembers),
   };
 };

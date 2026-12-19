@@ -12,6 +12,8 @@ import type { Result } from '../model/typescript/read.types';
 import { map, ok, rejected } from '../model/typescript/read.types';
 import type { ScalarBrand } from '../scalar/main';
 import { readScalarBrand } from '../scalar/main';
+import type { OutputGraph } from './graph.lib';
+import { createOutputGraph, definitionOf } from './graph.lib';
 import { acceptNullish, nullishAccepts } from './nullable.lib';
 import type {
   GraphqlBaseOutput,
@@ -20,10 +22,12 @@ import type {
   GraphqlOutput,
   GraphqlTypenameTag,
   GraphqlUnionMember,
+  GraphqlUnionOutput,
 } from './output.types';
-import type { BaseSite, Site } from './site.lib';
+import type { ResolvedSite, Site } from './site.lib';
 import { elementSite, inspectSite, propertySite, resultSite } from './site.lib';
 
+type BaseSite = ResolvedSite & { definition: ReturnType<typeof definitionOf> };
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
 
@@ -31,15 +35,12 @@ type Symbol = import('typescript').Symbol;
 // reuse alone does not terminate. Real schemas define far fewer distinct objects than this.
 export const MAX_OBJECT_TYPES = 10_000;
 
-// The checker can share a type between occurrences with different public declarations.
-export type OutputCache = {
-  readonly types: Map<Type, Map<object, GraphqlBaseOutput>>;
-  objectCount: number;
-};
+export type { OutputGraph };
+export { createOutputGraph };
 
-export const createOutputCache = (): OutputCache => ({ types: new Map(), objectCount: 0 });
-
+type Enclosing = { readonly object: GraphqlObjectOutput; readonly outer: Enclosing | undefined };
 type PendingObject = {
+  readonly enclosing: Enclosing | undefined;
   readonly owner: BaseSite;
   readonly label: string;
   readonly symbols: readonly Symbol[];
@@ -47,7 +48,8 @@ type PendingObject = {
 };
 
 type OutputReader = ModelTypeReader & {
-  readonly cache: OutputCache;
+  readonly graph: OutputGraph;
+  readonly enclosing?: Enclosing | undefined;
   readonly pending: PendingObject[];
 };
 
@@ -85,9 +87,9 @@ const literalOf = (type: Type, reader: ModelTypeReader): Type | undefined => {
 export const readOutput = (
   site: Site,
   reader: ModelTypeReader,
-  cache: OutputCache,
+  graph: OutputGraph,
 ): Result<GraphqlOutput> => {
-  const state: OutputReader = { ...reader, cache, pending: [] };
+  const state: OutputReader = { ...reader, graph, pending: [] };
   const result = readType(site, state);
   if (result.kind === 'rejected') return result;
   const filled = fillPendingObjects(state);
@@ -96,8 +98,11 @@ export const readOutput = (
 
 export type { Site };
 export { propertySite };
-export const declarationSource = (site: Site, reader: ModelTypeReader): object =>
-  inspectSite(site, site.type, reader).definition.source;
+export const declarationSource = (
+  site: Site,
+  reader: ModelTypeReader,
+  graph: OutputGraph,
+): object => definitionOf(inspectSite(site, site.type, reader), graph).source;
 export { resultSite };
 
 const readType = (
@@ -117,22 +122,15 @@ const readType = (
 };
 
 const readBase = (
-  site: BaseSite,
+  site: ResolvedSite,
   reader: OutputReader,
   path: ReadonlySet<object>,
 ): Result<GraphqlBaseOutput> => {
-  const { type, cacheKey: key } = site;
-  const variants = reader.cache.types.get(type) ?? new Map<object, GraphqlBaseOutput>();
-  const cached = variants.get(key);
-  if (cached) return ok(cached);
-  const recursionKey = site.definition.source;
-  if (path.has(recursionKey)) return rejected(`recursive output type ${typeName(type, reader)}`);
-  const result = classify(site, reader, new Set([...path, recursionKey]));
-  if (result.kind === 'ok') {
-    variants.set(key, result.value);
-    reader.cache.types.set(type, variants);
-  }
-  return result;
+  const definition = definitionOf(site, reader.graph);
+  const key = site.type;
+  if (path.has(key) && arrayElement(key, reader))
+    return rejected(`recursive output type ${typeName(key, reader)}`);
+  return classify({ ...site, definition }, reader, new Set([...path, key]));
 };
 
 const toScalar = (brand: ScalarBrand): GraphqlBaseOutput => ({
@@ -213,6 +211,30 @@ const readUnion = (
   return objectUnion(type, definition, candidates, reader, path);
 };
 
+// The outer checker union already includes null and undefined from all its alternatives.
+const unionMembers = (
+  output: GraphqlOutput,
+  member: Type,
+  type: Type,
+  reader: ModelTypeReader,
+): Result<readonly GraphqlUnionMember[]> => {
+  const value = output.kind === 'nullable' ? output.inner : output;
+  if (value.kind === 'union') {
+    return ok(value.members);
+  }
+  if (value.kind !== 'object')
+    return rejected(
+      `unsupported union ${typeName(type, reader)}: a union must be string literals or object types`,
+    );
+  const { name } = value;
+  // A member's name must be one its `__typename` or `@IsTypeOf` can refer to.
+  if (!name)
+    return rejected(
+      `union member ${typeName(member, reader)} must be a named object type; declare an alias`,
+    );
+  return ok([{ ...value, name }]);
+};
+
 const objectUnion = (
   type: Type,
   definition: BaseSite['definition'],
@@ -220,31 +242,23 @@ const objectUnion = (
   reader: OutputReader,
   path: ReadonlySet<object>,
 ): Result<GraphqlBaseOutput> => {
+  const known = reader.graph.unions.get(definition.source);
+  if (known) return ok(known);
   const members: GraphqlUnionMember[] = [];
   for (const member of candidates) {
     const result = readType(member, reader, path);
     if (result.kind === 'rejected') return result;
-    if (result.value.kind === 'union') {
-      members.push(...result.value.members);
-      continue;
-    }
-    if (result.value.kind !== 'object')
-      return rejected(
-        `unsupported union ${typeName(type, reader)}: a union must be string literals or object types`,
-      );
-    const { name } = result.value;
-    // A member's name must be one its `__typename` or `@IsTypeOf` can refer to.
-    if (!name)
-      return rejected(
-        `union member ${typeName(member.type, reader)} must be a named object type; declare an alias`,
-      );
-    members.push({ ...result.value, name });
+    const flattened = unionMembers(result.value, member.type, type, reader);
+    if (flattened.kind === 'rejected') return flattened;
+    members.push(...flattened.value);
   }
-  return ok({
+  const union: GraphqlUnionOutput = {
     kind: 'union',
     ...definition,
     members: [...new Map(members.map((m) => [m.source, m])).values()].sort(byName),
-  });
+  };
+  if (definition.name) reader.graph.unions.set(definition.source, union);
+  return ok(union);
 };
 
 const isObjectLike = (type: Type, reader: ModelTypeReader): boolean => {
@@ -264,22 +278,34 @@ const readTypename = (
   };
 };
 
-// Fields are read after the object is cached, so recursive and shared references resolve to it.
+const objectAt = (reader: OutputReader, definition: BaseSite['definition']) => {
+  if (definition.name) return reader.graph.objects.get(definition.source);
+  for (let parent = reader.enclosing; parent; parent = parent.outer) {
+    if (parent.object.source === definition.source) return parent.object;
+  }
+  return undefined;
+};
+
+const outputMembers = (type: Type, reader: ModelTypeReader) =>
+  isObjectLike(type, reader)
+    ? reader.checker.getPropertiesOfType(type).filter((symbol) => isOutputMember(symbol, reader))
+    : [];
+
+// Register the definition before reading its fields so a back edge can refer to it.
 const readObject = (site: BaseSite, reader: OutputReader): Result<GraphqlBaseOutput> => {
   const { type, definition } = site;
+  const existing = objectAt(reader, definition);
+  if (existing) return ok(existing);
   // `Date`, `Map` and other lib types have members, but their data is not in those members.
   const builtIn = builtInName(type);
   if (builtIn) return rejected(`${builtIn} is a built-in type; expose it through a scalar brand`);
-  const members = isObjectLike(type, reader)
-    ? reader.checker.getPropertiesOfType(type).filter((symbol) => isOutputMember(symbol, reader))
-    : [];
+  const members = outputMembers(type, reader);
   const symbols = members.filter((symbol) => symbol.name !== '__typename');
   if (members.length === 0) return rejected(`unsupported output type ${typeName(type, reader)}`);
-  if (reader.cache.objectCount >= MAX_OBJECT_TYPES)
+  if (reader.graph.objectCount >= MAX_OBJECT_TYPES)
     return rejected(
       `${typeName(type, reader)}: output exceeds ${MAX_OBJECT_TYPES} distinct object types`,
     );
-  reader.cache.objectCount++;
   const fields: GraphqlField[] = [];
   const object: GraphqlObjectOutput = {
     kind: 'object',
@@ -290,14 +316,20 @@ const readObject = (site: BaseSite, reader: OutputReader): Result<GraphqlBaseOut
       reader,
     ),
   };
-  reader.pending.push({ owner: site, label: typeName(type, reader), symbols, fields });
+  reader.graph.objectCount++;
+  if (definition.name) reader.graph.objects.set(definition.source, object);
+  const enclosing = definition.name ? undefined : { object, outer: reader.enclosing };
+  reader.pending.push({ owner: site, label: typeName(type, reader), symbols, fields, enclosing });
   return ok(object);
 };
 
 const fillPendingObjects = (reader: OutputReader): Result<void> => {
   for (const next of reader.pending) {
     for (const symbol of next.symbols) {
-      const value = readType(propertySite(symbol, reader, next.owner), reader);
+      const value = readType(propertySite(symbol, reader, next.owner), {
+        ...reader,
+        enclosing: next.enclosing,
+      });
       if (value.kind === 'rejected')
         return rejected(`${next.label}.${symbol.name}: ${value.reason}`);
       const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
