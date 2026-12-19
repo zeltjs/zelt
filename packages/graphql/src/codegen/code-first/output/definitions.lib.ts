@@ -1,11 +1,11 @@
-import { specifiedScalarTypes } from 'graphql';
-import { ROOT_TYPE_NAMES } from '../../../runtime/model-contract/main';
+import { renderEnum } from '../../../runtime/enum/main';
+import { reservedNames } from '../../../runtime/names/main';
 import type { GraphqlOutputValue } from '../../../runtime/value/main';
 import { renderOutputValue } from '../../../runtime/value/main';
 import type { GraphqlBaseOutput } from './output.types';
 
 type Definition =
-  | { kind: 'builtin' | 'model' | 'scalar' }
+  | { kind: 'root' | 'builtin' | 'model' | 'scalar' }
   | { kind: 'enum'; source: object; values: readonly string[] }
   | { kind: 'object'; source: object; fields: Map<string, GraphqlOutputValue> }
   | { kind: 'union'; source: object; members: readonly string[] };
@@ -13,12 +13,7 @@ type Definition =
 export type Definitions = Map<string, Definition>;
 
 export const createDefinitions = (): Definitions =>
-  new Map<string, Definition>(
-    [...specifiedScalarTypes.map((t) => t.name), ...ROOT_TYPE_NAMES].map((name) => [
-      name,
-      { kind: 'builtin' },
-    ]),
-  );
+  new Map<string, Definition>([...reservedNames].map(([name, kind]) => [name, { kind }]));
 
 export const toPascalCase = (value: string): string => {
   const parts = value.match(/[A-Za-z0-9]+/g) ?? [];
@@ -60,7 +55,23 @@ const printObject = (name: string, fields: ReadonlyMap<string, GraphqlOutputValu
 };
 
 /** @throws {Error} */
-export const renderDefinitions = (definitions: ReadonlyMap<string, Definition>): string[] => {
+const validateReferences = (
+  definitions: ReadonlyMap<string, Definition>,
+  references: ReadonlySet<string>,
+): void => {
+  for (const name of references) {
+    const definition = definitions.get(name);
+    if (!definition || definition.kind === 'root')
+      throw new Error(`Unregistered GraphQL type referenced: ${name}`);
+  }
+};
+
+/** @throws {Error} */
+export const renderDefinitions = (
+  definitions: ReadonlyMap<string, Definition>,
+  references: ReadonlySet<string>,
+): string[] => {
+  validateReferences(definitions, references);
   const scalars: string[] = [];
   const objects: string[] = [];
   const enums: string[] = [];
@@ -68,8 +79,7 @@ export const renderDefinitions = (definitions: ReadonlyMap<string, Definition>):
   for (const [name, definition] of definitions) {
     if (definition.kind === 'scalar') scalars.push(`scalar ${name}`);
     if (definition.kind === 'object') objects.push(printObject(name, definition.fields));
-    if (definition.kind === 'enum')
-      enums.push(`enum ${name} {\n${definition.values.map((value) => `  ${value}`).join('\n')}\n}`);
+    if (definition.kind === 'enum') enums.push(renderEnum(name, definition.values));
     if (definition.kind === 'union')
       unions.push(`union ${name} = ${definition.members.join(' | ')}`);
   }

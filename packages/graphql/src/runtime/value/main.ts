@@ -1,3 +1,15 @@
+import type { GraphQLOutputType } from 'graphql';
+import {
+  getNamedType,
+  isEnumType,
+  isObjectType,
+  isScalarType,
+  isSpecifiedScalarType,
+  isUnionType,
+} from 'graphql';
+import { match } from 'ts-pattern';
+import type { EnumMembership } from '../enum/main';
+
 const scalarNames = {
   ID: 'ID',
   string: 'String',
@@ -50,4 +62,51 @@ export const withinListDepth = (value: GraphqlModelValue): boolean => {
     current = current.type.item;
   }
   return true;
+};
+
+const isModelId = (value: unknown): boolean => typeof value === 'string';
+
+const matchesPrimitive = (value: unknown, name: GraphqlModelScalar): boolean =>
+  match(name)
+    .with('ID', () => isModelId(value))
+    .with('string', () => typeof value === 'string')
+    .with('number', () => typeof value === 'number')
+    .with('boolean', () => typeof value === 'boolean')
+    .exhaustive();
+
+const matchesOutputScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
+  matchesPrimitive(value, name) && (name !== 'number' || Number.isFinite(value));
+
+export const matchesValue = (
+  value: unknown,
+  descriptor: GraphqlModelValue,
+  isEnumMember: EnumMembership,
+): boolean => {
+  if (value === null) return descriptor.nullable;
+  if (value === undefined) return descriptor.undefinable;
+  return match(descriptor.type)
+    .with({ kind: 'enum' }, ({ name }) => isEnumMember(name, value))
+    .with({ kind: 'object' }, () => typeof value === 'object' && !Array.isArray(value))
+    .with({ kind: 'customScalar' }, { kind: 'opaque' }, () => true)
+    .with({ kind: 'primitive' }, ({ name }) => matchesPrimitive(value, name))
+    .with({ kind: 'scalar' }, ({ name }) => matchesOutputScalar(value, name))
+    .with(
+      { kind: 'array' },
+      ({ item }) =>
+        Array.isArray(value) &&
+        Array.from(value).every((entry: unknown) => matchesValue(entry, item, isEnumMember)),
+    )
+    .exhaustive();
+};
+
+export const matchesOutputType = (value: GraphqlOutputValue, field: GraphQLOutputType): boolean => {
+  let leaf = value.type;
+  while (leaf.kind === 'array') leaf = leaf.item.type;
+  const named = getNamedType(field);
+  return match(leaf)
+    .with({ kind: 'scalar' }, ({ name }) => isScalarType(named) && scalarNames[name] === named.name)
+    .with({ kind: 'customScalar' }, () => isScalarType(named) && !isSpecifiedScalarType(named))
+    .with({ kind: 'enum' }, () => isEnumType(named))
+    .with({ kind: 'object' }, () => isObjectType(named) || isUnionType(named))
+    .exhaustive();
 };

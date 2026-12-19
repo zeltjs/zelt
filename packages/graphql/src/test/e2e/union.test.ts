@@ -406,3 +406,20 @@ class SelfCollision {
 it('reserves the union name before registering its members', async () => {
   await expect(generate(SelfCollision)).rejects.toThrow(/type name conflict: Foo/);
 });
+
+it('rejects incomplete and unrelated union checks before any query runs', async () => {
+  const resolvers = [Search, Checks];
+  const generated = await generate(...resolvers);
+  const checks = { ...generated.typeChecks };
+  const create = () =>
+    createGraphqlExecutor({
+      runtime: { ...generated, typeChecks: checks },
+      resolvers,
+      resolveResolver: (r) => new r(),
+    });
+  checks['Query'] = 'typename';
+  expect(create).toThrow('Unexpected GraphQL union check for Query');
+  delete checks['Query'];
+  delete checks['Person'];
+  expect(create).toThrow('Missing GraphQL union check for Person');
+});

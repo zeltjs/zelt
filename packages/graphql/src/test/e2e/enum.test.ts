@@ -1,0 +1,88 @@
+import { expect, it } from 'vitest';
+import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
+import type { ModelRef } from '../../index';
+import { createGraphqlExecutor, Query, ResolveMultiField, Resolver } from '../../index';
+import { parseGraphqlPrebuiltEntry } from '../../runtime/prebuilt/main';
+import { tsconfig } from '../fixtures/tsconfig';
+
+type State = '__proto__' | 'ordinary';
+interface Entry {
+  id: string;
+  states: readonly (State | null)[];
+  label: string;
+}
+
+@Resolver()
+class Entries {
+  @Query()
+  state(): State {
+    return '__proto__';
+  }
+  @Query()
+  entry(): ModelRef<Entry> {
+    return { id: 'e' };
+  }
+  @ResolveMultiField()
+  states(_row: Pick<Entry, 'id'>): Pick<Entry, 'states'> {
+    return { states: [null, '__proto__'] };
+  }
+  @ResolveMultiField()
+  label(row: Pick<Entry, 'states'>): Pick<Entry, 'label'> {
+    return { label: String(row.states[1]) };
+  }
+}
+
+const roundTrip = async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers([Entries], { tsconfig });
+  const parsed = parseGraphqlPrebuiltEntry(
+    JSON.parse(JSON.stringify({ runtime, resolversHash: 'test' })),
+  );
+  if (!parsed) throw new Error('Invalid generated prebuilt');
+  return parsed.runtime;
+};
+
+it('preserves enum literals for dependencies and serializes them only at GraphQL output', async () => {
+  const execute = createGraphqlExecutor({
+    runtime: await roundTrip(),
+    resolvers: [Entries],
+    resolveResolver: () => new Entries(),
+  });
+  expect(await execute({ query: '{state entry{states label}}' })).toEqual({
+    data: { state: 'PROTO', entry: { states: [null, 'PROTO'], label: '__proto__' } },
+  });
+});
+
+it('rejects undeclared values, including wire names, in direct outputs and provider dependencies', async () => {
+  const runtime = await roundTrip();
+  for (const state of ['invalid', 'PROTO']) {
+    const execute = createGraphqlExecutor({
+      runtime,
+      resolvers: [Entries],
+      resolveResolver: () => ({
+        state: () => state,
+        entry: () => ({ id: 'e' }),
+        states: () => ({ states: [null, state] }),
+        label: () => ({ label: 'accepted' }),
+      }),
+    });
+    expect((await execute({ query: '{state}' })).errors?.[0]?.message).toContain(
+      'Invalid GraphQL enum value',
+    );
+    expect((await execute({ query: '{entry{label}}' })).errors?.[0]?.message).toContain(
+      'invalid Entry.states',
+    );
+  }
+});
+
+it('rejects missing or inconsistent enum declarations before execution', async () => {
+  const runtime = await roundTrip();
+  for (const enums of [{}, { State: ['ordinary', 'unknown'] }]) {
+    expect(() =>
+      createGraphqlExecutor({
+        runtime: { ...runtime, enums },
+        resolvers: [Entries],
+        resolveResolver: () => new Entries(),
+      }),
+    ).toThrow(/enum definition/);
+  }
+});

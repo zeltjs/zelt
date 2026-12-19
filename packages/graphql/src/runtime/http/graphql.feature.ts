@@ -29,7 +29,7 @@ export type GraphqlControllerMetadata = {
   readonly key: string;
   readonly path: string;
   readonly resolvers: readonly GraphqlResolverClass[];
-  readonly scalars?: readonly import('../../authoring/scalar/scalar.types').AnyGqlScalar[];
+  readonly scalars?: readonly import('../../authoring/scalar/main').AnyGqlScalar[];
   readonly schema?: GqlSchemaRef;
 };
 
@@ -62,7 +62,7 @@ const assertValidGraphqlName = (name: string): void => {
 export type GraphqlOptions = Pick<CreateGraphqlExecutorOptions, 'allowMultipleMutations'> & {
   readonly path: string;
   readonly resolvers: readonly GraphqlResolverClass[];
-  readonly scalars?: readonly import('../../authoring/scalar/scalar.types').AnyGqlScalar[];
+  readonly scalars?: readonly import('../../authoring/scalar/main').AnyGqlScalar[];
   readonly name?: string;
   readonly internalErrors?: GraphqlInternalErrorMode;
   // Presence selects the line for this endpoint: schema-first when set,

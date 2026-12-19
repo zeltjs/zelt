@@ -1,12 +1,11 @@
-import type { ModelTypeReader } from '../typescript/main';
+import type { Result, TypeReader } from '../../../../read/main';
+import { ok, rejected } from '../../../../read/main';
 import { isPromiseLike, mapEntry } from '../typescript/main';
-import type { Result } from '../typescript/read.types';
-import { ok, rejected } from '../typescript/read.types';
 import type { Parent } from './parent.lib';
 
 type Type = import('typescript').Type;
 
-const isModelId = (key: Type, model: Type, reader: ModelTypeReader): boolean => {
+const isModelId = (key: Type, model: Type, reader: TypeReader): boolean => {
   const { checker } = reader;
   const symbol = checker.getPropertyOfType(model, 'id');
   const id = symbol && checker.getTypeOfSymbol(symbol);
@@ -17,11 +16,7 @@ const isModelId = (key: Type, model: Type, reader: ModelTypeReader): boolean => 
  * The result for one parent: the return value itself for a single parent, or the value of
  * `ReadonlyMap<Model['id'], T>` for a batch of parents.
  */
-export const readPerParent = (
-  returned: Type,
-  parent: Parent,
-  reader: ModelTypeReader,
-): Result<Type> => {
+export const readPerParent = (returned: Type, parent: Parent, reader: TypeReader): Result<Type> => {
   if (!parent.batch) return ok(returned);
   const entry = mapEntry(returned, reader);
   if (!entry) return rejected('batch methods must return a Map or ReadonlyMap keyed by parent id');

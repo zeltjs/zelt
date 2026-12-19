@@ -15,7 +15,32 @@ export type GraphqlResolverMetadata = {
   kind: 'resolver';
 };
 
-export type GraphqlOperationKind = 'query' | 'mutation' | 'relation' | 'resolveMultiField';
+const OPERATION_KINDS = ['isTypeOf', 'query', 'mutation', 'relation', 'resolveMultiField'] as const;
+export type OperationKind = (typeof OPERATION_KINDS)[number];
+
+const operationKind = (value: unknown): OperationKind | undefined =>
+  OPERATION_KINDS.find((kind) => kind === value);
+
+export const listOperationDecorators = (method: string, props: readonly object[]) =>
+  props.flatMap((prop) => {
+    const kind = operationKind(Reflect.get(prop, 'kind'));
+    if (!kind) return [];
+    const fieldName: unknown = Reflect.get(prop, 'fieldName');
+    return [{ kind, fieldName: typeof fieldName === 'string' ? fieldName : method }];
+  });
+
+/** @throws {Error} */
+export const readOperationDecorator = (
+  method: string,
+  props: readonly object[],
+): { readonly kind: OperationKind; readonly fieldName: string } | undefined => {
+  const operations = listOperationDecorators(method, props);
+  if (operations.length > 1)
+    throw new Error('Only one GraphQL operation decorator is allowed per method');
+  return operations[0];
+};
+
+export type GraphqlOperationKind = Exclude<OperationKind, 'isTypeOf'>;
 
 export type GraphqlOperationMetadata = {
   readonly kind: GraphqlOperationKind;
@@ -58,10 +83,3 @@ export const Mutation = createGraphqlOperationDecorator('mutation');
 export const Relation = createGraphqlOperationDecorator('relation');
 export const ResolveMultiField = (): MethodDecoratorFn =>
   createGraphqlOperationDecorator('resolveMultiField')();
-
-// Type arguments are erased at runtime. Codegen reads the marker from the decorator expression.
-type TypeCheck<T> = MethodDecoratorFn & { readonly __zeltGraphqlIsTypeOf?: T };
-export const TYPE_CHECK_MARKER: keyof TypeCheck<object> = '__zeltGraphqlIsTypeOf';
-/** @throws {E} */
-export const IsTypeOf = <T extends object>(): TypeCheck<T> =>
-  createMethodDecorator({ kind: 'isTypeOf' } as const);

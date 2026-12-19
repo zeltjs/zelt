@@ -213,12 +213,19 @@ fail generation.
 
 For migration, change `@Query()` and `@Relation()` return types from
 `Pick<User, 'id'>` to `ModelRef<User>` wherever the result should start model
-resolution. Both carry `{ id }` at runtime. A query returning a plain Pick
+resolution. Both carry `{ id }` at runtime. The resolved reference must retain a
+required string ID assignable to the target model's ID. For example,
+`Partial<ModelRef<User>>` allows a missing ID and fails generation. A query returning a plain Pick
 now exposes exactly the selected properties. Keep Pick for provider inputs,
 provider outputs and relation inputs. Regenerate Drizzle resolvers and prebuilt
 files after upgrading. Model queries and relations store their own invocation.
 Only direct query and mutation fields can have a separate binding. Validation
 rejects bindings that override a model field or a model query.
+
+Regenerate prebuilt files for enums and object unions. Each enum stores its
+original TypeScript literals. Providers and their dependencies use those values,
+and GraphQL converts them to enum names at the output boundary. Each union
+member records its tag or check method. Startup rejects incomplete definitions.
 
 Prebuilt models in the old `provided` or `computed`
 formats must be regenerated. Regenerate prebuilt files containing model

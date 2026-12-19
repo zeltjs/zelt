@@ -1,3 +1,8 @@
+export type TypeReader = {
+  readonly checker: import('typescript').TypeChecker;
+  readonly ts: typeof import('typescript');
+};
+
 /** A checked meaning, or why the written form cannot have one. */
 export type Result<T> =
   | { kind: 'ok'; readonly value: T }

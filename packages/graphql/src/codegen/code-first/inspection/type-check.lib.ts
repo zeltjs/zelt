@@ -1,73 +1,14 @@
-import { TYPE_CHECK_MARKER } from '../../../authoring/graphql.decorator';
 import type { GeneratedGraphqlBinding } from '../../../runtime/prebuilt/manifest.types';
-import type { ModelMethod, ModelResolverInput } from '../model/resolver.types';
-import type { ModelTypeReader } from '../model/typescript/main';
-
-import type { Result } from '../model/typescript/read.types';
-import { ok, rejected } from '../model/typescript/read.types';
+import type { UnionChecks } from '../../../runtime/union/main';
+import { unionCheck } from '../../../runtime/union/main';
+import type { ModelResolverInput } from '../model/resolver.types';
 import type { GraphqlUnionMember } from '../output/output.types';
-
-const targets = (node: import('typescript').MethodDeclaration, { checker, ts }: ModelTypeReader) =>
-  (ts.getDecorators(node) ?? []).flatMap(({ expression }) => {
-    const type = checker.getTypeAtLocation(expression);
-    const marker = checker.getPropertyOfType(type, TYPE_CHECK_MARKER);
-    if (!marker) return [];
-    const target = checker.getNonNullableType(checker.getTypeOfSymbol(marker));
-    return [target];
-  });
-
-const acceptsUnknown = (
-  signature: import('typescript').Signature,
-  reader: ModelTypeReader,
-): boolean => {
-  const parameters = signature.getParameters();
-  const [param] = parameters;
-  return (
-    parameters.length === 1 &&
-    param !== undefined &&
-    Boolean(reader.checker.getTypeOfSymbol(param).flags & reader.ts.TypeFlags.Unknown)
-  );
-};
-
-export const readTypeCheck = (
-  {
-    declaration: node,
-    signature,
-    returnType,
-  }: Pick<ModelMethod, 'declaration' | 'signature' | 'returnType'>,
-  reader: ModelTypeReader,
-): Result<import('typescript').Type> => {
-  const types = targets(node, reader);
-  const [target] = types;
-  if (types.length !== 1 || !target)
-    return rejected('@IsTypeOf requires one concrete named object type');
-  if (!acceptsUnknown(signature, reader))
-    return rejected('@IsTypeOf requires one unknown parameter');
-  if (returnType !== reader.checker.getBooleanType())
-    return rejected('@IsTypeOf must return boolean or Promise<boolean>');
-  return ok(target);
-};
-
-/** @throws {Error} */
-const validateMember = (
-  name: string,
-  member: Pick<GraphqlUnionMember, 'typename'>,
-  hasCheck: boolean,
-): void => {
-  const tag = member.typename;
-  if (!tag) {
-    if (!hasCheck) throw new Error(`Union member ${name} needs __typename or @IsTypeOf<${name}>()`);
-    return;
-  }
-  if (tag.optional || tag.literal !== name)
-    throw new Error(`${name}.__typename must be the literal '${name}'`);
-};
 
 /** @throws {Error} */
 export const bindTypeChecks = (
   inputs: readonly ModelResolverInput[],
   members: ReadonlyMap<object, Pick<GraphqlUnionMember, 'name' | 'typename'>>,
-): Record<string, GeneratedGraphqlBinding> => {
+): UnionChecks => {
   const checks = new Map<string, GeneratedGraphqlBinding>();
   for (const input of inputs)
     for (const { target, invocation } of input.typeChecks) {
@@ -79,7 +20,10 @@ export const bindTypeChecks = (
       if (checks.has(name)) throw new Error(`Duplicate @IsTypeOf for ${name}`);
       checks.set(name, invocation);
     }
-  for (const member of members.values())
-    validateMember(member.name, member, checks.has(member.name));
-  return Object.fromEntries(checks);
+  return Object.fromEntries(
+    [...members.values()].map((member) => {
+      const binding = checks.get(member.name);
+      return [member.name, unionCheck(member.name, member.typename, binding)] as const;
+    }),
+  );
 };

@@ -1,16 +1,15 @@
+import type { Result, TypeReader } from '../../../../read/main';
+import { map, ok, rejected } from '../../../../read/main';
 import type { GraphqlOutputValue, GraphqlPrivateValue } from '../../../../runtime/value/main';
 import { descendList, MAX_LIST_DEPTH } from '../../../../runtime/value/main';
 import type { GraphqlTypeContext } from '../../output/codegen';
 import { resolveOutputField } from '../../output/codegen';
 import { primitiveName, readOutput } from '../../output/main';
-import type { ModelTypeReader } from '../typescript/main';
 import { arrayElement, isPromiseLike, withoutNullish } from '../typescript/main';
-import type { Result } from '../typescript/read.types';
-import { map, ok, rejected } from '../typescript/read.types';
 
 export const readModelValue = (
   type: import('typescript').Type,
-  reader: ModelTypeReader,
+  reader: TypeReader,
   ctx: GraphqlTypeContext,
   model: string,
   key: string,
@@ -27,7 +26,7 @@ export const readModelValue = (
 // Private data has no SDL definition. Only validate its primitive and list structure.
 export const readDependency = (
   type: import('typescript').Type,
-  reader: ModelTypeReader,
+  reader: TypeReader,
   seen: ReadonlySet<import('typescript').Type> = new Set(),
 ): Result<GraphqlPrivateValue> => {
   if (isPromiseLike(type, reader))
@@ -42,7 +41,7 @@ export const readDependency = (
 
 const dependencyBase = (
   raw: import('typescript').Type,
-  reader: ModelTypeReader,
+  reader: TypeReader,
   seen: ReadonlySet<import('typescript').Type>,
 ): Result<GraphqlPrivateValue['type']> => {
   if (seen.has(raw)) return ok({ kind: 'opaque' });

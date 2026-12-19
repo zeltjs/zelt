@@ -1,36 +1,18 @@
+import type { OperationKind } from '../../../authoring/graphql.decorator';
+import { readOperationDecorator } from '../../../authoring/graphql.decorator';
+import { readTypeCheck } from '../../../authoring/is-type-of/main';
+import type { TypeReader } from '../../../read/main';
 import type { Invocation } from '../../../runtime/invocation/main';
+import { isPublicName } from '../../../runtime/names/main';
 import { hasGraphqlArgsCall } from '../arguments/main';
 import type { ModelMethod, TypeCheckBinding } from '../model/resolver.types';
-import type { ModelTypeReader } from '../model/typescript/main';
 import { awaited, isPromiseLike } from '../model/typescript/main';
-import { isPublicName } from '../names/main';
-import { readTypeCheck } from './type-check.lib';
 
 type Method = import('typescript').MethodDeclaration;
 
-const OPERATION_KINDS = ['isTypeOf', 'query', 'mutation', 'relation', 'resolveMultiField'] as const;
-type OperationKind = (typeof OPERATION_KINDS)[number];
-
-const operationKind = (value: unknown): OperationKind | undefined =>
-  OPERATION_KINDS.find((kind) => kind === value);
-
-/** @throws {Error} */
-const decoration = (
-  props: readonly object[],
-): { readonly kind: OperationKind; readonly fieldName: unknown } | undefined => {
-  const operations = props.flatMap((prop) => {
-    const kind = operationKind(Reflect.get(prop, 'kind'));
-    const fieldName: unknown = Reflect.get(prop, 'fieldName');
-    return kind ? [{ kind, fieldName }] : [];
-  });
-  if (operations.length > 1)
-    throw new Error('Only one GraphQL operation decorator is allowed per method');
-  return operations[0];
-};
-
 const implementationOf = (
   method: import('typescript').Symbol,
-  reader: ModelTypeReader,
+  reader: TypeReader,
 ): Method | undefined => {
   const methods = (method.declarations ?? []).filter(reader.ts.isMethodDeclaration);
   return methods.find((method) => method.body !== undefined) ?? methods[0];
@@ -41,7 +23,7 @@ const operationSignature = (
   method: import('typescript').Symbol,
   declaration: Method,
   kind: OperationKind,
-  reader: ModelTypeReader,
+  reader: TypeReader,
 ) => {
   if (reader.checker.isImplementationOfOverload(declaration)) {
     const decorator = kind[0]?.toUpperCase() + kind.slice(1);
@@ -55,7 +37,7 @@ const inspectMethod = (
   instance: import('typescript').Type,
   name: string,
   kind: OperationKind,
-  reader: ModelTypeReader,
+  reader: TypeReader,
 ) => {
   const method = reader.checker.getPropertyOfType(instance, name);
   const declaration = method && implementationOf(method, reader);
@@ -71,7 +53,7 @@ const inspectMethod = (
 const resultMode = (
   declared: import('typescript').Type,
   returned: import('typescript').Type,
-  reader: ModelTypeReader,
+  reader: TypeReader,
 ): NonNullable<Invocation['resultMode']> => {
   if (declared === returned) return 'sync';
   const { Null, Undefined } = reader.ts.TypeFlags;
@@ -85,24 +67,21 @@ const resultMode = (
   return 'async';
 };
 
-const operationName = (fieldName: unknown, method: string): string =>
-  typeof fieldName === 'string' ? fieldName : method;
-
 /** @throws {Error} */
 export const readOperations = (
   resolver: string,
   metadata: import('@zeltjs/decorator-metadata/inspect').ClassMetadata,
   classNode: import('typescript').ClassDeclaration,
-  reader: ModelTypeReader,
+  reader: TypeReader,
 ) => {
   const typeChecks: TypeCheckBinding[] = [];
   const instance = reader.checker.getTypeAtLocation(classNode);
   const methods = metadata.methods.flatMap(({ name, props }): ModelMethod[] => {
     // Symbol-keyed methods have no GraphQL field name to resolve.
     if (typeof name !== 'string') return [];
-    const decorated = decoration(props);
+    const decorated = readOperationDecorator(name, props);
     if (!decorated) return [];
-    const { kind, fieldName } = decorated;
+    const { kind, fieldName: field } = decorated;
     const { mode, ...inspected } = inspectMethod(instance, name, kind, reader);
     const invocation = { resolver, method: name, resultMode: mode };
     if (kind === 'isTypeOf') {
@@ -111,7 +90,6 @@ export const readOperations = (
       typeChecks.push({ target: result.value, invocation });
       return [];
     }
-    const field = operationName(fieldName, name);
     if (kind !== 'resolveMultiField' && !isPublicName(field))
       throw new Error(`${resolver}.${name}: invalid GraphQL field name ${field}`);
     return [

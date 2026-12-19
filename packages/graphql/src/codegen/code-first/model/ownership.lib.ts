@@ -1,11 +1,10 @@
+import type { Result, TypeReader } from '../../../read/main';
+import { andThen, ok, rejected } from '../../../read/main';
 import type { GraphqlModelField, GraphqlProvider } from '../../../runtime/model.types';
 import type { ModelDeclaration, ModelPlan } from './declaration/main';
 import { readModelDeclaration } from './declaration/main';
 import type { ModelOperation } from './operation/main';
 import type { ModelMethod } from './resolver.types';
-import type { ModelTypeReader } from './typescript/main';
-import type { Result } from './typescript/read.types';
-import { andThen, ok, rejected } from './typescript/read.types';
 
 type Type = import('typescript').Type;
 
@@ -35,7 +34,7 @@ const referencedModels = (operation: ModelOperation): readonly Type[] => {
 /** Model types become GraphQL types under their own name, so names must be unique. */
 const collectModels = (
   operations: readonly ModelOperation[],
-  reader: ModelTypeReader,
+  reader: TypeReader,
 ): Result<Models> => {
   const models = new Map<Type, ModelDeclaration>();
   const names = new Set<string>();
@@ -102,7 +101,7 @@ const groupOperations = (
 };
 export const resolveOwnership = (
   operations: readonly ModelOperation[],
-  reader: ModelTypeReader,
+  reader: TypeReader,
 ): Result<ModelPlans> =>
   andThen(collectModels(operations, reader), (models) => {
     const grouped = groupOperations(operations, models);

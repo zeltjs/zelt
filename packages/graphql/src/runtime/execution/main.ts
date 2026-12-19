@@ -15,7 +15,6 @@ import {
   GraphQLScalarType,
   GraphQLUnionType,
   getNamedType,
-  isEnumType,
   isInterfaceType,
   isSpecifiedScalarType,
   parse,
@@ -37,13 +36,14 @@ import {
   guardTypeCheck,
 } from '../execution.errors';
 import { resolveInvocation } from '../invocation/main';
-import { ROOT_TYPE_NAMES } from '../model-contract/main';
 import type { ValidatedRuntime } from '../prebuilt/main';
 import { prepareRuntime } from '../prebuilt/main';
 import type { GeneratedGraphqlBinding, GeneratedGraphqlRuntime } from '../prebuilt/manifest.types';
+import { typenameOf } from '../union/main';
 import { createGraphqlModelExecution } from './model.lib';
 import { checkMutationLimit } from './mutation-limit.lib';
 import { readOwnEntry } from './record.lib';
+import { protectScalarInput, scalarInput } from './scalar.lib';
 
 // GraphQL over HTTP clients (Apollo, GraphiQL, ...) commonly send explicit
 // nulls for variables/operationName; both mean "not specified".
@@ -89,13 +89,6 @@ type OperationContext = {
   readonly captured: CapturedContext;
   readonly models: ReturnType<typeof createGraphqlModelExecution>;
 };
-
-const toObject = (value: unknown): object | undefined => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  return value;
-};
-
-const readProperty = (value: object, key: string): unknown => Reflect.get(value, key);
 
 /** @throws {Error} */
 const findResolverClass = (
@@ -151,16 +144,6 @@ const createResolverInvoker = (options: CreateGraphqlExecutorOptions): InvokeRes
   };
 };
 
-// Unknown strings fall through unchanged so GraphQL reports the actual
-// unrepresentable value instead of an opaque null/undefined error.
-const normalizeEnumScalar = (value: unknown, mapping: Readonly<Record<string, string>>): unknown =>
-  typeof value === 'string' ? (mapping[value] ?? value) : value;
-
-const normalizeEnumValue = (value: unknown, mapping: Readonly<Record<string, string>>): unknown =>
-  Array.isArray(value)
-    ? value.map((element: unknown) => normalizeEnumValue(element, mapping))
-    : normalizeEnumScalar(value, mapping);
-
 const attachDirectRoots = (
   schema: GraphQLSchema,
   runtime: ValidatedRuntime,
@@ -170,18 +153,17 @@ const attachDirectRoots = (
     const root = schema.getType(name);
     if (!(root instanceof GraphQLObjectType)) continue;
     const fields = root.getFields();
-    const enums = readOwnEntry(runtime.enumFields, name);
     for (const [key, binding] of Object.entries(bindings)) {
       const field = fields[key];
       if (!field) continue;
-      const mapping = isEnumType(getNamedType(field.type)) ? readOwnEntry(enums, key) : undefined;
+      const protect = protectScalarInput(field.type);
       field.resolve = async (
         _parent: unknown,
         args: Readonly<Record<string, unknown>>,
         context: OperationContext,
       ) => {
         const { value } = await invoke(binding, [], args, context.captured);
-        return mapping ? normalizeEnumValue(value, mapping) : value;
+        return protect ? protect(value) : value;
       };
     }
   }
@@ -205,51 +187,17 @@ const attachModelResolvers = (schema: GraphQLSchema, runtime: ValidatedRuntime):
     const type = schema.getType(name);
     if (!(type instanceof GraphQLObjectType)) continue;
     const fields = type.getFields();
-    const enums = readOwnEntry(runtime.enumFields, name);
     for (const key of model.sources.keys()) {
       const field = fields[key];
       if (!field) continue;
-      const mapping = isEnumType(getNamedType(field.type)) ? readOwnEntry(enums, key) : undefined;
+      const protect = protectScalarInput(field.type);
       field.resolve = async (
         parent: unknown,
         args: Readonly<Record<string, unknown>>,
         context: OperationContext,
       ) => {
-        const value = await context.models.resolveField(name, key, parent, args);
-        return mapping ? normalizeEnumValue(value, mapping) : value;
+        return context.models.resolveField(name, key, parent, args, protect);
       };
-    }
-  }
-};
-
-const resolveEnumFieldValue = (
-  parent: unknown,
-  fieldName: string,
-  mapping: Readonly<Record<string, string>>,
-): unknown => {
-  const record = toObject(parent);
-  if (!record) return undefined;
-  return normalizeEnumValue(readProperty(record, fieldName), mapping);
-};
-
-const hasFieldPlan = (runtime: ValidatedRuntime, typeName: string) =>
-  readOwnEntry(runtime.graph.models, typeName) !== undefined ||
-  ROOT_TYPE_NAMES.some((root) => root === typeName);
-
-const plainObjectFields = (schema: GraphQLSchema, runtime: ValidatedRuntime, typeName: string) => {
-  if (hasFieldPlan(runtime, typeName)) return undefined;
-  const type = schema.getType(typeName);
-  return type instanceof GraphQLObjectType ? type.getFields() : undefined;
-};
-
-const attachEnumFieldResolvers = (schema: GraphQLSchema, runtime: ValidatedRuntime): void => {
-  for (const [typeName, fields] of Object.entries(runtime.enumFields ?? {})) {
-    const graphqlFields = plainObjectFields(schema, runtime, typeName);
-    if (!graphqlFields) continue;
-    for (const [fieldName, mapping] of Object.entries(fields)) {
-      const field = graphqlFields[fieldName];
-      if (!field || !isEnumType(getNamedType(field.type))) continue;
-      field.resolve = (parent: unknown) => resolveEnumFieldValue(parent, fieldName, mapping);
     }
   }
 };
@@ -284,7 +232,8 @@ const attachScalarSerializers = (
     const { serialize } = codec;
     if (typeof serialize !== 'function')
       throw new Error(`GraphQL scalar ${type.name} has no serialize`);
-    const coerceOutput = (value: unknown): unknown => Reflect.apply(serialize, codec, [value]);
+    const coerceOutput = (value: unknown): unknown =>
+      Reflect.apply(serialize, codec, [scalarInput(value)]);
     type.coerceOutputValue = captureCallbackErrors
       ? guardGraphqlScalarOutput(coerceOutput)
       : coerceOutput;
@@ -293,15 +242,13 @@ const attachScalarSerializers = (
 
 /** @throws {Error} */
 const readTypeChecks = (
-  schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
   invoke: InvokeResolver,
   capture: boolean,
 ): ReadonlyMap<string, (value: unknown, context: OperationContext) => Promise<boolean>> => {
   const checks = new Map<string, (value: unknown, context: OperationContext) => Promise<boolean>>();
   for (const [name, binding] of Object.entries(runtime.typeChecks ?? {})) {
-    if (!(schema.getType(name) instanceof GraphQLObjectType))
-      throw new Error(`Missing GraphQL object for @IsTypeOf: ${name}`);
+    if (binding === 'typename') continue;
     /** @throws {Error} */
     const check = async (value: unknown, context: OperationContext) => {
       const { value: matched } = await invoke(binding, [value], {}, context.captured);
@@ -314,9 +261,6 @@ const readTypeChecks = (
   return checks;
 };
 
-const typenameOf = (value: unknown): unknown =>
-  typeof value === 'object' && value !== null ? Reflect.get(value, '__typename') : undefined;
-
 /**
  * A check tells union members apart; a field typed as the object itself is never re-checked.
  * @throws {Error}
@@ -327,7 +271,7 @@ const attachTypeChecks = (
   invoke: InvokeResolver,
   capture: boolean,
 ): void => {
-  const checks = readTypeChecks(schema, runtime, invoke, capture);
+  const checks = readTypeChecks(runtime, invoke, capture);
   for (const type of Object.values(schema.getTypeMap())) {
     if (!(type instanceof GraphQLUnionType)) continue;
     const members = type.getTypes();
@@ -386,11 +330,18 @@ const attachRuntimeCallbacks = (
   attachDirectRoots(schema, runtime, invoke);
   attachModelQueries(schema, runtime);
   attachModelResolvers(schema, runtime);
-  attachEnumFieldResolvers(schema, runtime);
-  if (!captureCallbackErrors) return { fieldResolver: defaultFieldResolver, invocations };
+  const fieldResolver: GraphQLFieldResolver<unknown, unknown> = (source, args, context, info) => {
+    const protect = protectScalarInput(info.returnType);
+    if (!protect) return defaultFieldResolver(source, args, context, info);
+    // GraphQL's default resolver invokes callable properties. Scalar values belong to the codec.
+    return source !== null && typeof source === 'object'
+      ? protect(Reflect.get(source, info.fieldName))
+      : undefined;
+  };
+  if (!captureCallbackErrors) return { fieldResolver, invocations };
   guardGraphqlSchemaFields(schema, invocations.lookup);
   return {
-    fieldResolver: guardGraphqlFieldResolver(defaultFieldResolver, invocations.lookup),
+    fieldResolver: guardGraphqlFieldResolver(fieldResolver, invocations.lookup),
     invocations,
   };
 };
@@ -403,6 +354,7 @@ const createOperationContext = (
   captured,
   models: createGraphqlModelExecution({
     graph: runtime.graph,
+    isEnumMember: runtime.isEnumMember,
     invoke: (binding, positional, fieldArgs) => invoke(binding, positional, fieldArgs, captured),
   }),
 });

@@ -94,7 +94,7 @@ const toSerializableRuntime = (
   bindings: runtime.bindings,
   ...(runtime.models !== undefined && { models: runtime.models }),
   ...(runtime.modelFields !== undefined && { modelFields: runtime.modelFields }),
-  ...(runtime.enumFields !== undefined && { enumFields: runtime.enumFields }),
+  ...(runtime.enums !== undefined && { enums: runtime.enums }),
   ...(runtime.typeChecks !== undefined && { typeChecks: runtime.typeChecks }),
 });
 

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { executeGraphqlRequest, Query, Relation, Resolver, readGraphqlArgs } from '../../index';
+import {
+  executeGraphqlRequest,
+  Mutation,
+  Query,
+  Relation,
+  Resolver,
+  readGraphqlArgs,
+} from '../../index';
 import { tsconfig } from '../../test/fixtures/tsconfig';
 import { generateSchemaFirstGraphqlRuntimeForResolvers } from './codegen';
 
@@ -87,9 +94,7 @@ type Product {
 
     await expect(
       generateSchemaFirstGraphqlRuntimeForResolvers([MismatchedResolver], { schemaSdl, tsconfig }),
-    ).rejects.toThrow(
-      'Schema-first binding currently requires method name to match field name: Query.missing',
-    );
+    ).rejects.toThrow('Schema-first unexpected resolver binding for Query.missing');
   });
 
   it('fails when an SDL query field has no resolver binding', async () => {
@@ -200,7 +205,7 @@ it('rejects model-only decorators even after a supported decorator', async () =>
       schemaSdl,
       tsconfig,
     }),
-  ).rejects.toThrow('Schema-first does not support @Relation()');
+  ).rejects.toThrow('Only one GraphQL operation decorator');
 });
 it('requires an own binding for prototype-named root fields', async () => {
   await expect(
@@ -209,4 +214,30 @@ it('requires an own binding for prototype-named root fields', async () => {
       tsconfig,
     }),
   ).rejects.toThrow('Schema-first resolver binding missing for Query.toString');
+});
+
+it('requires a binding for nullable extended fields', async () => {
+  await expect(
+    generateSchemaFirstGraphqlRuntimeForResolvers([SchemaFirstStorefrontResolver], {
+      schemaSdl: 'type Query { product: String } extend type Query { extra: String }',
+      tsconfig,
+    }),
+  ).rejects.toThrow('resolver binding missing for Query.extra');
+});
+
+it('rejects ambiguous operation decorators in schema-first resolvers', async () => {
+  @Resolver()
+  class Both {
+    @Query()
+    @Mutation()
+    item() {
+      return 'item';
+    }
+  }
+  await expect(
+    generateSchemaFirstGraphqlRuntimeForResolvers([Both], {
+      schemaSdl: 'type Query { item: String }',
+      tsconfig,
+    }),
+  ).rejects.toThrow('Only one GraphQL operation decorator');
 });

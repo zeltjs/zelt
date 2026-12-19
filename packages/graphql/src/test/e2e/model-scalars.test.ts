@@ -11,9 +11,17 @@ import {
   ResolveMultiField,
   Resolver,
 } from '../../index';
+import { parseGraphqlPrebuiltEntry } from '../../runtime/prebuilt/main';
 import { tsconfig } from '../fixtures/tsconfig';
 
-const millis = gqlScalar('EpochMillis', { serialize: (n: number) => `ms:${n}` });
+class MillisCodec {
+  readonly #prefix = 'ms';
+
+  serialize(n: number) {
+    return `${this.#prefix}:${n}`;
+  }
+}
+const millis = gqlScalar('EpochMillis', new MillisCodec());
 type EpochMillis = GqlOutput<typeof millis>;
 type Slot = {
   id: string;
@@ -60,9 +68,11 @@ it('uses model scalars through dependent batch providers and direct outputs', as
   });
   expect(runtime.schemaSdl).toContain('startAt: EpochMillis!');
   expect(runtime.schemaSdl).toContain('history: [EpochMillis]!');
+  const entry = parseGraphqlPrebuiltEntry({ runtime, resolversHash: 'test' });
+  if (!entry) throw new Error('prebuilt rejected');
   const resolver = new Slots();
   const execute = createGraphqlExecutor({
-    runtime,
+    runtime: entry.runtime,
     resolvers: [Slots],
     resolveResolver: () => resolver,
   });
@@ -308,5 +318,85 @@ it('shares enum definitions and wire values across direct, model and nested outp
         details: { status: 'ACTIVE', count: 1 },
       },
     },
+  });
+});
+
+const money = gqlScalar('OpaqueMoney', { serialize: (value: { cents: number }) => value.cents });
+type Money = GqlOutput<typeof money>;
+type Invoice = { id: string; total: Money };
+
+// oxlint-disable-next-line unicorn/no-thenable -- An opaque scalar may have unrelated properties.
+const opaqueMoney = Object.defineProperty({ cents: 42 }, 'then', {
+  get() {
+    throw new Error('only the codec may inspect scalar properties');
+  },
+});
+
+@Resolver()
+class Invoices {
+  @Query()
+  price(): Money {
+    return opaqueMoney;
+  }
+
+  @Query()
+  receipt(): { totals: Money[] } {
+    return { totals: [opaqueMoney] };
+  }
+
+  @Query()
+  invoice(): ModelRef<Invoice> {
+    return { id: '1' };
+  }
+
+  @ResolveMultiField()
+  load(_row: Pick<Invoice, 'id'>): Pick<Invoice, 'total'> {
+    return { total: opaqueMoney };
+  }
+}
+
+it('passes opaque scalar inputs intact to codecs on roots, lists and model fields', async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers([Invoices], {
+    tsconfig,
+    scalars: [money],
+  });
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [Invoices],
+    resolveResolver: () => new Invoices(),
+  });
+  expect(await execute({ query: '{ price receipt { totals } invoice { total } }' })).toEqual({
+    data: { price: 42, receipt: { totals: [42] }, invoice: { total: 42 } },
+  });
+});
+
+const callable = gqlScalar('Callable', { serialize: (value: unknown) => typeof value });
+type Callable = GqlOutput<typeof callable>;
+
+@Resolver()
+class Callables {
+  @Query()
+  direct(): Callable {
+    return () => 'executed';
+  }
+
+  @Query()
+  nested(): { field: Callable } {
+    return { field: () => 'executed' };
+  }
+}
+
+it('lets the codec interpret a callable scalar in direct and nested fields', async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers([Callables], {
+    tsconfig,
+    scalars: [callable],
+  });
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [Callables],
+    resolveResolver: () => new Callables(),
+  });
+  expect(await execute({ query: '{ direct nested { field } }' })).toEqual({
+    data: { direct: 'function', nested: { field: 'function' } },
   });
 });

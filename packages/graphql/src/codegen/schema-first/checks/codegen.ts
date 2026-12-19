@@ -4,11 +4,10 @@ import { dirname, relative, resolve } from 'node:path';
 import { GENERATED_FILE_HEADER_MARKER } from '@zeltjs/cli';
 import type { ClassMetadata } from '@zeltjs/decorator-metadata/inspect';
 import { getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
-import type { ObjectTypeDefinitionNode } from 'graphql';
-import { Kind, parse } from 'graphql';
+import type { GraphQLSchema } from 'graphql';
 import type { GraphqlResolverClass } from '../../../authoring/graphql.decorator';
 import type { RootOperation } from '../operation/main';
-import { readRootOperation } from '../operation/main';
+import { readRootOperation, readSchemaFirstSchema } from '../operation/main';
 
 export type GenerateSchemaFirstResolverChecksOptions = {
   readonly schemaSdl: string;
@@ -24,15 +23,6 @@ export type GenerateSchemaFirstResolverChecksResult = {
 
 type RootOperationKind = 'Query' | 'Mutation';
 
-type SchemaFirstFieldInfo = {
-  readonly hasArgs: boolean;
-};
-
-type SchemaFirstCheckIndex = {
-  readonly queryFields: ReadonlyMap<string, SchemaFirstFieldInfo>;
-  readonly mutationFields: ReadonlyMap<string, SchemaFirstFieldInfo>;
-};
-
 type ResolverCheck = {
   readonly resolverName: string;
   readonly sourceFile: string;
@@ -47,44 +37,10 @@ function toInspectableClass(cls: GraphqlResolverClass): unknown {
   return cls;
 }
 
-const collectFields = (
-  type: ObjectTypeDefinitionNode | undefined,
-): ReadonlyMap<string, SchemaFirstFieldInfo> =>
-  new Map(
-    (type?.fields ?? []).map((field) => [
-      field.name.value,
-      { hasArgs: (field.arguments ?? []).length > 0 },
-    ]),
-  );
-
-const buildSchemaIndex = (schemaSdl: string): SchemaFirstCheckIndex => {
-  const objectTypes = new Map<string, ObjectTypeDefinitionNode>();
-  for (const definition of parse(schemaSdl).definitions) {
-    if (definition.kind === Kind.OBJECT_TYPE_DEFINITION) {
-      objectTypes.set(definition.name.value, definition);
-    }
-  }
-  return {
-    queryFields: collectFields(objectTypes.get('Query')),
-    mutationFields: collectFields(objectTypes.get('Mutation')),
-  };
-};
-
 /** @throws {Error} */
 const requireIdentifier = (name: string, usage: string): void => {
   if (/^[$A-Z_a-z][$\w]*$/.test(name)) return;
   throw new Error(`Schema-first resolver checks require ${usage} to be a TypeScript identifier.`);
-};
-
-/** @throws {Error} */
-const requireRootField = (
-  fields: ReadonlyMap<string, SchemaFirstFieldInfo>,
-  typeName: RootOperationKind,
-  fieldName: string,
-): SchemaFirstFieldInfo => {
-  const field = fields.get(fieldName);
-  if (field) return field;
-  throw new Error(`Schema-first resolver checks could not find ${typeName}.${fieldName}.`);
 };
 
 const quoteTsString = (value: string): string =>
@@ -117,27 +73,26 @@ const getResolverSourceFile = (metadata: ClassMetadata, resolverName: string): s
 /** @throws {Error} */
 const addRootCheck = (
   checks: ResolverCheck[],
-  index: SchemaFirstCheckIndex,
+  schema: GraphQLSchema,
   resolverName: string,
   sourceFile: string,
   methodName: string,
   operation: RootOperation,
 ): void => {
   const rootTypeName = operation.kind === 'query' ? 'Query' : 'Mutation';
-  const fieldName = operation.fieldName ?? methodName;
+  const { fieldName } = operation;
   requireIdentifier(fieldName, `${rootTypeName}.${fieldName}`);
-  const field = requireRootField(
-    operation.kind === 'query' ? index.queryFields : index.mutationFields,
-    rootTypeName,
-    fieldName,
-  );
+  const root = operation.kind === 'query' ? schema.getQueryType() : schema.getMutationType();
+  const field = root?.getFields()[fieldName];
+  if (!field)
+    throw new Error(`Schema-first resolver checks could not find ${rootTypeName}.${fieldName}.`);
   checks.push({
     resolverName,
     sourceFile,
     methodName,
     rootTypeName,
     fieldName,
-    hasArgs: field.hasArgs,
+    hasArgs: field.args.length > 0,
   });
 };
 
@@ -145,7 +100,7 @@ const addRootCheck = (
 const collectResolverChecks = async (
   options: GenerateSchemaFirstResolverChecksOptions,
 ): Promise<readonly ResolverCheck[]> => {
-  const index = buildSchemaIndex(options.schemaSdl);
+  const schema = readSchemaFirstSchema(options.schemaSdl);
   const checks: ResolverCheck[] = [];
 
   for (const resolver of new Set(options.resolvers)) {
@@ -167,7 +122,7 @@ const collectResolverChecks = async (
       if (typeof method.name !== 'string') continue;
       const operation = readRootOperation(method);
       if (!operation) continue;
-      addRootCheck(checks, index, resolver.name, sourceFile, method.name, operation);
+      addRootCheck(checks, schema, resolver.name, sourceFile, method.name, operation);
     }
   }
 

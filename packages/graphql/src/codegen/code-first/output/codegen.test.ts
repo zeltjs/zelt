@@ -293,3 +293,26 @@ it('starts a new list depth at an object field', () => {
   expect(result.type).toBe('[Page!]!');
   expect(result.definitions[0]).toContain(`items: ${'['.repeat(MAX_LIST_DEPTH)}`);
 });
+
+it.each(['Query', 'Mutation', 'Subscription'])(
+  'rejects a reserved but undefined reference to %s',
+  (name) => {
+    expect(() => typeInfoToGraphqlType({ kind: 'ref', name })).toThrow(/unregistered/i);
+  },
+);
+
+it.each(['null', 'undefined'] as const)(
+  'preserves boolean literals when TypeInfo also includes %s',
+  (type) => {
+    expect(
+      typeInfoToGraphqlType({
+        kind: 'union',
+        types: [
+          { kind: 'literal', value: false },
+          { kind: 'literal', value: true },
+          { kind: 'primitive', type },
+        ],
+      }),
+    ).toEqual({ type: 'Boolean', nullable: true, definitions: [] });
+  },
+);

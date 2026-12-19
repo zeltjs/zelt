@@ -45,6 +45,22 @@ const literalScalar = (value: string | number | boolean): GraphqlBaseOutput => {
 };
 
 /** @throws {Error} */
+const literalUnion = (t: Extract<TypeInfo, { kind: 'union' }>): GraphqlBaseOutput => {
+  if (
+    t.types.length &&
+    t.types.every((member) => member.kind === 'literal' && typeof member.value === 'boolean')
+  )
+    return scalar('boolean');
+  const values = t.types.map((member) =>
+    member.kind === 'literal' && typeof member.value === 'string' ? member.value : undefined,
+  );
+  if (values.length === 0) throw new Error('Bare null GraphQL output type is not supported');
+  if (!values.every((value) => value !== undefined))
+    throw new Error('GraphQL output union support is limited to nullable values and string enums');
+  return { kind: 'enum', source: t, name: undefined, values };
+};
+
+/** @throws {Error} */
 const base = (type: TypeInfo, depth: number): GraphqlOutput['type'] =>
   match(type)
     .returnType<GraphqlOutput['type']>()
@@ -72,17 +88,7 @@ const base = (type: TypeInfo, depth: number): GraphqlOutput['type'] =>
       }),
       typename: undefined,
     }))
-    .with({ kind: 'union' }, (t) => {
-      const values = t.types.map((member) =>
-        member.kind === 'literal' && typeof member.value === 'string' ? member.value : undefined,
-      );
-      if (values.length === 0) throw new Error('Bare null GraphQL output type is not supported');
-      if (!values.every((value) => value !== undefined))
-        throw new Error(
-          'GraphQL output union support is limited to nullable values and string enums',
-        );
-      return { kind: 'enum', source: t, name: undefined, values };
-    })
+    .with({ kind: 'union' }, literalUnion)
     .with({ kind: 'named' }, { kind: 'ref' }, (t) => ({ kind: 'ref', name: t.name }))
     .with({ kind: 'promise' }, () => {
       throw new Error('Promise is only allowed as the outer resolver return type');

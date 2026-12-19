@@ -1,8 +1,6 @@
-type TS = typeof import('typescript');
-type Type = import('typescript').Type;
-type Checker = import('typescript').TypeChecker;
+import type { TypeReader } from '../../../../read/main';
 
-export type ModelTypeReader = { readonly checker: Checker; readonly ts: TS };
+type Type = import('typescript').Type;
 
 const LIB_FILE = /[\\/]typescript[\\/]lib[\\/]lib\..*\.d\.ts$/;
 
@@ -35,19 +33,19 @@ export const builtInName = (type: Type): string | undefined => {
     : undefined;
 };
 
-export const typeText = (type: Type, reader: ModelTypeReader): string =>
+export const typeText = (type: Type, reader: TypeReader): string =>
   reader.checker.typeToString(type);
 
-export const awaited = (type: Type, reader: ModelTypeReader): Type =>
+export const awaited = (type: Type, reader: TypeReader): Type =>
   reader.checker.getAwaitedType(type) ?? type;
 
-export const isPromiseLike = (type: Type, reader: ModelTypeReader): boolean =>
+export const isPromiseLike = (type: Type, reader: TypeReader): boolean =>
   awaited(type, reader) !== type;
 
 /** Splits `T | null | undefined` into `T` and whether `null` / `undefined` were present. */
 export const withoutNullish = (
   type: Type,
-  reader: ModelTypeReader,
+  reader: TypeReader,
 ): { readonly type: Type; readonly nullable: boolean; readonly undefinable: boolean } => {
   if (!type.isUnion()) return { type, nullable: false, undefinable: false };
   return {
@@ -57,12 +55,12 @@ export const withoutNullish = (
   };
 };
 
-export const arrayElement = (type: Type, reader: ModelTypeReader): Type | undefined =>
+export const arrayElement = (type: Type, reader: TypeReader): Type | undefined =>
   reader.checker.isArrayType(type)
     ? reader.checker.getIndexTypeOfType(type, reader.ts.IndexKind.Number)
     : undefined;
 
-const parameterTypes = (type: Type, reader: ModelTypeReader): readonly Type[] => {
+const parameterTypes = (type: Type, reader: TypeReader): readonly Type[] => {
   const [signature] = type.getCallSignatures();
   return (signature?.getParameters() ?? []).map((parameter) =>
     reader.checker.getTypeOfSymbol(parameter),
@@ -73,10 +71,7 @@ const parameterTypes = (type: Type, reader: ModelTypeReader): readonly Type[] =>
  * Returns `[key, value]` of a TypeScript `Map` / `ReadonlyMap`; look-alike types are rejected.
  * The entry types are read from `forEach`'s callback because it exposes `V` and `K` unchanged.
  */
-export const mapEntry = (
-  type: Type,
-  reader: ModelTypeReader,
-): readonly [Type, Type] | undefined => {
+export const mapEntry = (type: Type, reader: TypeReader): readonly [Type, Type] | undefined => {
   const symbol = type.getSymbol();
   if (!isLibSymbol(symbol, 'Map') && !isLibSymbol(symbol, 'ReadonlyMap')) return undefined;
   const forEach = reader.checker.getPropertyOfType(type, 'forEach');
@@ -92,7 +87,7 @@ export const mapEntry = (
  */
 export const isOutputMember = (
   member: import('typescript').Symbol,
-  { ts }: ModelTypeReader,
+  { ts }: TypeReader,
 ): boolean => {
   if (member.name.startsWith('__@')) return false;
   if (!(member.flags & (ts.SymbolFlags.Property | ts.SymbolFlags.GetAccessor))) return false;

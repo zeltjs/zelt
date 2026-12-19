@@ -8,7 +8,7 @@ const required = (type: unknown) => ({ type, nullable: false, undefinable: false
 
 describe('model property value', () => {
   it('rejects an ID marker attached to a numeric type', () => {
-    const { type, reader } = read("number & Readonly<{ __zeltGraphqlScalar?: 'ID' }>");
+    const { type, reader } = read('number & Omit<ID, keyof string>');
     expect(readModelValue(type, reader, createGraphqlTypeContext(), 'Thing', 'value')).toEqual({
       kind: 'rejected',
       reason: 'ID must be a string',

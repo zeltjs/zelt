@@ -522,6 +522,10 @@ class ChainResolver {
 }
 @Resolver()
 class ProviderWithoutIdResolver {
+  @QueryDecorator()
+  thing(): ModelRef<Thing> {
+    return { id: '1' };
+  }
   @ResolveMultiField()
   load(
     _refs: readonly Pick<Thing, 'id'>[],
@@ -801,7 +805,7 @@ describe('model code generation', () => {
       [rejecting.duplicateProvider, rejecting.suppliedTwice],
       'duplicate field Thing.',
     ],
-    ['a numeric id', [rejecting.numericId], 'requires a non-null scalar id'],
+    ['a numeric id', [rejecting.numericId], 'ModelRef requires a mandatory id'],
     ['an undeclared field', [rejecting.undeclaredField], 'provider result must be'],
     ['an unsupplied dependency', [rejecting.unsuppliedDependency], 'unknown source dependency'],
     ['a provider returning null', [rejecting.nullableProvider], 'provider result cannot be null'],
@@ -935,10 +939,7 @@ it('records runtime enum mappings for root fields returning string literal union
   accountState: AccountState!
   accountStates: [AccountState!]!
 }`);
-  expect(runtime.enumFields?.['Query']).toEqual({
-    accountState: { active: 'ACTIVE', disabled: 'DISABLED' },
-    accountStates: { active: 'ACTIVE', disabled: 'DISABLED' },
-  });
+  expect(runtime.enums).toEqual({ AccountState: ['active', 'disabled'] });
 });
 
 it('emits custom scalar SDL and runtime refs from GqlOutput scalar fields', async () => {

@@ -1,3 +1,4 @@
+import { buildSchema, isObjectType } from 'graphql';
 import { expect, it } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
 import type { GraphqlResolverClass, ModelRef } from '../../index';
@@ -49,7 +50,8 @@ it('resolves only explicit references and lets Pick select direct fields, includ
   expect(runtime.models?.['Account']).toBeDefined();
   expect(runtime.models?.['Entity']).toBeUndefined();
   expect(runtime.schemaSdl).not.toContain('internal');
-  expect(runtime.schemaSdl).not.toContain('__zeltGraphqlModelRef');
+  const account = buildSchema(runtime.schemaSdl).getType('Account');
+  expect(isObjectType(account) && Object.keys(account.getFields()).sort()).toEqual(['id', 'name']);
   const execute = createGraphqlExecutor({
     runtime,
     resolvers: [Accounts],
@@ -252,21 +254,41 @@ it.each([
   ).toThrow(/binding/i);
 });
 
-it('does not let enum metadata rewrite ordinary model values', async () => {
+it('rejects enum metadata for ordinary model values', async () => {
   const generated = await generateGraphqlRuntimeForResolvers([Accounts], { tsconfig });
-  const runtime = {
-    ...generated,
-    enumFields: {
-      ...generated.enumFields,
-      Account: { name: { 'User 1': 'wrong' }, id: { '1': 'wrong' } },
-    },
-  };
-  const execute = createGraphqlExecutor({
-    runtime,
-    resolvers: [Accounts],
-    resolveResolver: () => new Accounts(),
-  });
-  expect(await execute({ query: '{account{id name}}' })).toEqual({
-    data: { account: { id: '1', name: 'User 1' } },
-  });
+  expect(() =>
+    createGraphqlExecutor({
+      runtime: { ...generated, enums: { Account: ['name', 'id'] } },
+      resolvers: [Accounts],
+      resolveResolver: () => new Accounts(),
+    }),
+  ).toThrow(/enum definition/);
 });
+
+it.each(['customScalar', 'object', 'enum'] as const)(
+  'rejects a String property disguised as %s before execution',
+  async (kind) => {
+    const generated = await generateGraphqlRuntimeForResolvers([Accounts], { tsconfig });
+    const model = generated.models?.['Account'];
+    if (!model) throw new Error('missing Account');
+    const properties = model.properties.map((p) =>
+      p.name === 'name' ? { ...p, value: { ...p.value, type: { kind, name: 'String' } } } : p,
+    );
+    const entry = parseGraphqlPrebuiltEntry(
+      JSON.parse(
+        JSON.stringify({
+          resolversHash: 'test',
+          runtime: { ...generated, models: { Account: { ...model, properties } } },
+        }),
+      ),
+    );
+    if (!entry) throw new Error('invalid fixture');
+    expect(() =>
+      createGraphqlExecutor({
+        runtime: entry.runtime,
+        resolvers: [Accounts],
+        resolveResolver: () => new Accounts(),
+      }),
+    ).toThrow('source type mismatch: Account.name');
+  },
+);

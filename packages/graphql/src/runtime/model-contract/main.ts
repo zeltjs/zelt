@@ -1,4 +1,6 @@
 import { match, P } from 'ts-pattern';
+import type { Result } from '../../read/main';
+import { rejected } from '../../read/main';
 import type {
   GraphqlModelDefinition,
   GraphqlModelField,
@@ -7,9 +9,8 @@ import type {
   GraphqlModels,
   GraphqlProvider,
 } from '../model.types';
+import { ROOT_TYPE_NAMES } from '../names/main';
 import { MAX_LIST_DEPTH, withinListDepth } from '../value/main';
-
-export const ROOT_TYPE_NAMES = ['Query', 'Mutation', 'Subscription'] as const;
 
 const modelProof = Symbol('validated model');
 const graphProof = Symbol('validated model graph');
@@ -31,10 +32,8 @@ export type ValidatedModelGraph = {
   [graphProof]: true;
 };
 
-type Result<T> = { kind: 'ok'; readonly value: T } | { kind: 'rejected'; readonly reason: string };
 type Fields = ReadonlyMap<string, GraphqlModelField>;
 type Sources = ReadonlyMap<string, ValidatedProvider>;
-const rejected = (reason: string): Result<never> => ({ kind: 'rejected', reason });
 
 const validId = (property: GraphqlModelProperty): boolean =>
   match(property)

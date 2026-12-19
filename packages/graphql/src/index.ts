@@ -22,22 +22,22 @@ export type {
   GraphqlResolverMetadata,
 } from './authoring/graphql.decorator';
 export {
-  IsTypeOf,
   Mutation,
   Query,
   Relation,
   ResolveMultiField,
   Resolver,
 } from './authoring/graphql.decorator';
-export type { ID } from './authoring/id.types';
-export type { ModelRef } from './authoring/model-ref.types';
-export { gqlScalar, isGqlScalar } from './authoring/scalar/main';
+export { IsTypeOf } from './authoring/is-type-of/main';
+export type { ModelRef } from './authoring/model-ref/main';
 export type {
   AnyGqlScalar,
   GqlOutput,
   GqlScalar,
   GqlScalarCodec,
-} from './authoring/scalar/scalar.types';
+  ID,
+} from './authoring/scalar/main';
+export { gqlScalar, isGqlScalar } from './authoring/scalar/main';
 export type {
   CreateGraphqlExecutorOptions,
   ExecuteGraphqlRequestOptions,

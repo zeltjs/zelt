@@ -172,5 +172,5 @@ it('rejects model-only decorators even after a supported decorator', async () =>
       out: resolve(__dirname, 'generated/graphql-resolver-checks.ts'),
       gqlTypesImport: './graphql',
     }),
-  ).rejects.toThrow('Schema-first does not support @Relation()');
+  ).rejects.toThrow('Only one GraphQL operation decorator');
 });

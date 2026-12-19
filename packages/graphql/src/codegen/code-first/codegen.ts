@@ -7,6 +7,7 @@ import {
 } from '../../runtime/model.types';
 import type { ValidatedModel, ValidatedModelGraph } from '../../runtime/model-contract/main';
 import type { GeneratedGraphqlRuntime } from '../../runtime/prebuilt/manifest.types';
+import { readOperationSchema, validateRootBindings } from '../../runtime/root-operations/main';
 import { addRuntimeBinding } from '../bindings/main';
 import { renderGraphqlArgs } from './arguments/codegen';
 import { resolveGraphqlArgs } from './arguments/main';
@@ -30,8 +31,6 @@ type RootFields = {
   readonly query: Map<string, string>;
   readonly mutation: Map<string, string>;
 };
-
-type RuntimeEnumFields = Record<string, Record<string, Readonly<Record<string, string>>>>;
 
 const fallbackTypeName = (fieldName: string): string =>
   `${fieldName.slice(0, 1).toUpperCase()}${fieldName.slice(1)}Payload`;
@@ -70,16 +69,6 @@ const buildSdl = (roots: RootFields, definitions: readonly string[]): string => 
   ].flatMap((part) => (part === undefined ? [] : [part]));
 
   return parts.length > 0 ? `${parts.join('\n\n')}\n` : '';
-};
-
-const buildRuntimeEnumFields = (
-  ctx: ReturnType<typeof createGraphqlTypeContext>,
-): RuntimeEnumFields => {
-  const enumFields: RuntimeEnumFields = {};
-  for (const [typeName, fields] of ctx.enumFields.entries()) {
-    enumFields[typeName] = Object.fromEntries(fields.entries());
-  }
-  return enumFields;
 };
 
 type AnalysisState = {
@@ -197,16 +186,25 @@ export const generateGraphqlRuntimeForResolvers = async (
       renderModelDefinition(name, model),
     ),
   ]);
+  const typeChecks = bindTypeChecks(inputs, typeCtx.unionMembers);
+  validateRootBindings(readOperationSchema(schemaSdl), {
+    bindings: state.bindings,
+    modelFields: analysis.graph.modelFields,
+  });
   return {
     schemaSdl,
     bindings: state.bindings,
     ...(Object.keys(analysis.graph.models).length
       ? { models: analysis.graph.models, modelFields: analysis.graph.modelFields }
       : {}),
-    enumFields: buildRuntimeEnumFields(state.typeCtx),
+    enums: Object.fromEntries(
+      [...typeCtx.definitions].flatMap(([name, definition]) =>
+        definition.kind === 'enum' ? [[name, definition.values] as const] : [],
+      ),
+    ),
     scalars: Object.fromEntries(
       [...scalars].filter(([name]) => state.typeCtx.definitions.get(name)?.kind === 'scalar'),
     ),
-    typeChecks: bindTypeChecks(inputs, typeCtx.unionMembers),
+    typeChecks,
   };
 };

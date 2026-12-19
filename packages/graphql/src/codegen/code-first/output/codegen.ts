@@ -1,8 +1,9 @@
 import type { TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { match } from 'ts-pattern';
+import { isPublicName } from '../../../runtime/names/main';
+import { isTypename } from '../../../runtime/union/main';
 import type { GraphqlModelScalar, GraphqlOutputValue } from '../../../runtime/value/main';
 import { renderOutputValue } from '../../../runtime/value/main';
-import { isPublicName } from '../names/main';
 import type { Definitions } from './definitions.lib';
 import {
   claimDefinition,
@@ -24,7 +25,6 @@ import { fromTypeInfo } from './type-info.lib';
 
 type GraphqlTypeRef<T = GraphqlOutputValue> = {
   readonly value: T;
-  readonly enumValues?: readonly string[];
 };
 
 type BaseRef = GraphqlTypeRef<GraphqlOutputValue['type']>;
@@ -36,7 +36,6 @@ export type GraphqlTypeContext = {
   /** Objects whose fields are not converted yet; converting them in a loop keeps the stack flat. */
   readonly pendingObjects: PendingObject[];
   readonly unionMembers: Map<object, Pick<GraphqlUnionMember, 'name' | 'typename'>>;
-  readonly enumFields: Map<string, Map<string, Readonly<Record<string, string>>>>;
   readonly referencedTypes: Set<string>;
 };
 
@@ -61,25 +60,12 @@ export const createGraphqlTypeContext = (
   outputTypes: createOutputGraph(),
   pendingObjects: [],
   unionMembers: new Map(),
-  enumFields: new Map(),
   referencedTypes: new Set(),
 });
 
 const scalarRef = (name: GraphqlModelScalar): BaseRef => ({
   value: { kind: 'scalar', name },
 });
-
-const isInternalProperty = (name: string): boolean => name === '__typename';
-
-const toEnumValue = (value: string): string => {
-  const normalized = value
-    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .replace(/[^A-Za-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .toUpperCase();
-  const name = normalized.length > 0 ? normalized : 'VALUE';
-  return /^[A-Z_]/.test(name) ? name : `_${name}`;
-};
 
 /** @throws {Error} */
 const ensureEnum = (
@@ -88,18 +74,9 @@ const ensureEnum = (
   hint: string | undefined,
 ): BaseRef => {
   const { name: enumName, fresh } = claimDefinition(ctx.definitions, type, hint ?? 'GraphqlEnum');
-  const { values } = type;
-  if (!fresh) return { value: { kind: 'enum', name: enumName }, enumValues: values };
-  const enumValues = values.map(toEnumValue);
-  if (new Set(enumValues).size !== enumValues.length)
-    throw new Error(
-      `Duplicate GraphQL enum value in ${enumName} after normalization: ${enumValues.join(', ')}`,
-    );
-  ctx.definitions.set(enumName, { kind: 'enum', source: type.source, values: enumValues });
-  return {
-    value: { kind: 'enum', name: enumName },
-    enumValues: values,
-  };
+  if (fresh)
+    ctx.definitions.set(enumName, { kind: 'enum', source: type.source, values: type.values });
+  return { value: { kind: 'enum', name: enumName } };
 };
 
 /**
@@ -120,24 +97,6 @@ const ensureScalar = (ctx: GraphqlTypeContext, name: string): BaseRef => {
   }
   ctx.definitions.set(name, { kind: 'scalar' });
   return { value: { kind: 'customScalar', name } };
-};
-
-// Records the TS literal -> GraphQL enum value mapping so the generated
-// runtime can convert resolver return values (e.g. 'low_stock' -> LOW_STOCK).
-// Used for both object fields and Query/Mutation root fields.
-const addEnumFieldMapping = (
-  ctx: GraphqlTypeContext,
-  objectName: string,
-  fieldName: string,
-  values: readonly string[],
-): void => {
-  const objectFields =
-    ctx.enumFields.get(objectName) ?? new Map<string, Readonly<Record<string, string>>>();
-  objectFields.set(
-    fieldName,
-    Object.fromEntries(values.map((value) => [value, toEnumValue(value)])),
-  );
-  ctx.enumFields.set(objectName, objectFields);
 };
 
 /**
@@ -172,16 +131,10 @@ const defineObject = (
 const definePendingObjects = (ctx: GraphqlTypeContext): void => {
   for (const next of ctx.pendingObjects) {
     for (const field of next.fields) {
-      if (isInternalProperty(field.name)) continue;
+      if (isTypename(field.name)) continue;
       if (!isPublicName(field.name))
         throw new Error(`Invalid GraphQL field name: ${next.name}.${field.name}`);
-      const ref = convertField(
-        ctx,
-        next.name,
-        field.name,
-        field.type,
-        next.name + toPascalCase(field.name),
-      );
+      const ref = convertType(field.type, ctx, next.name + toPascalCase(field.name));
       if (next.resolved.has(field.name))
         throw new Error(`Duplicate GraphQL field: ${next.name}.${field.name}`);
       next.resolved.set(field.name, ref.value);
@@ -231,7 +184,7 @@ const convertType = (
   nameHint: string | undefined,
 ): GraphqlTypeRef => {
   const ref = convertBase(type, ctx, nameHint);
-  return { ...ref, value: { type: ref.value, nullable, undefinable } };
+  return { value: { type: ref.value, nullable, undefinable } };
 };
 
 /** @throws {Error} */
@@ -249,7 +202,6 @@ const convertBase = (
       const inner = convertType(t.item, ctx, nameHint);
       return {
         value: { kind: 'array', item: inner.value },
-        ...(inner.enumValues && { enumValues: inner.enumValues }),
       };
     })
     .with({ kind: 'object' }, (t) => ({
@@ -275,19 +227,6 @@ export const convertOutput = (
 };
 
 /** @throws {Error} */
-const convertField = (
-  ctx: GraphqlTypeContext,
-  owner: string,
-  field: string,
-  type: GraphqlOutput,
-  hint: string,
-): GraphqlTypeRef => {
-  const ref = convertType(type, ctx, hint);
-  if (ref.enumValues) addEnumFieldMapping(ctx, owner, field, ref.enumValues);
-  return ref;
-};
-
-/** @throws {Error} */
 export const resolveOutputField = (
   ctx: GraphqlTypeContext,
   owner: string,
@@ -295,18 +234,12 @@ export const resolveOutputField = (
   type: GraphqlOutput,
   hint?: string,
 ): GraphqlTypeRef => {
-  const ref = convertField(ctx, owner, field, type, hint ?? owner + toPascalCase(field));
-  definePendingObjects(ctx);
-  return ref;
+  return convertOutput(type, ctx, hint ?? owner + toPascalCase(field));
 };
 
 /** @throws {Error} */
 export const renderGraphqlDefinitions = (ctx: GraphqlTypeContext): readonly string[] => {
-  for (const name of ctx.referencedTypes) {
-    if (!ctx.definitions.has(name))
-      throw new Error(`Unregistered GraphQL type referenced: ${name}`);
-  }
-  return renderDefinitions(ctx.definitions);
+  return renderDefinitions(ctx.definitions, ctx.referencedTypes);
 };
 
 /** @throws {Error} */

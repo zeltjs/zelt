@@ -1,3 +1,4 @@
+import type { GraphqlTypenameTag } from '../../../runtime/union/main';
 import type { Value } from '../../../runtime/value/main';
 
 export type GraphqlOutput = Value<GraphqlBaseOutput>;
@@ -18,12 +19,6 @@ export type GraphqlBaseOutput =
   | { kind: 'ref'; readonly name: string };
 
 export type GraphqlField = { readonly name: string; readonly type: GraphqlOutput };
-
-/** `__typename` is runtime metadata for union resolution, not a GraphQL field. */
-export type GraphqlTypenameTag = {
-  readonly literal: string | undefined;
-  readonly optional: boolean;
-};
 
 export type GraphqlObjectOutput = {
   kind: 'object';

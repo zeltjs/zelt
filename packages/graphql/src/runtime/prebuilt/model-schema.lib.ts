@@ -3,6 +3,7 @@ import { GraphQLObjectType } from 'graphql';
 import type { GraphqlModelFields } from '../model.types';
 import { renderGraphqlModelProperty, renderGraphqlModelResult } from '../model.types';
 import type { ValidatedModel, ValidatedModelGraph } from '../model-contract/main';
+import { matchesOutputType } from '../value/main';
 
 /** @throws {Error} from model-schema.lib.ts:validateModelFieldNames */
 const validateModelFieldNames = (
@@ -31,11 +32,13 @@ const validateSources = (models: ValidatedModelGraph['models'], schema: GraphQLS
       throw new Error(`GraphQL model type missing: ${name}`);
     const fields = type.getFields();
     validateModelFieldNames(name, model, fields);
-    for (const property of model.properties) {
-      if (property.visibility === 'private') continue;
+    for (const property of model.properties.filter((p) => p.visibility === 'public')) {
       const field = fields[property.name];
       if (!field) throw new Error(`GraphQL model source field missing: ${name}.${property.name}`);
-      if (String(field.type) !== renderGraphqlModelProperty(property)) {
+      if (
+        String(field.type) !== renderGraphqlModelProperty(property) ||
+        !matchesOutputType(property.value, field.type)
+      ) {
         throw new Error(`GraphQL model source type mismatch: ${name}.${property.name}`);
       }
     }

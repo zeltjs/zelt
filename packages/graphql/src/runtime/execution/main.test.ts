@@ -115,14 +115,7 @@ enum StockStatus {
       viewer: { resolver: 'RuntimeViewerResolver', method: 'viewer' },
     },
   },
-  enumFields: {
-    Query: {
-      stockStatus: { in_stock: 'IN_STOCK', low_stock: 'LOW_STOCK' },
-    },
-    ViewerPublic: {
-      status: { in_stock: 'IN_STOCK', low_stock: 'LOW_STOCK' },
-    },
-  },
+  enums: { StockStatus: ['in_stock', 'low_stock'] },
 } satisfies GeneratedGraphqlRuntime;
 
 describe('executeGraphqlRequest enum conversion', () => {
@@ -158,11 +151,7 @@ enum StockStatus {
           allStatuses: { resolver: 'ArrayEnumResolver', method: 'allStatuses' },
         },
       },
-      enumFields: {
-        Query: {
-          allStatuses: { in_stock: 'IN_STOCK', low_stock: 'LOW_STOCK' },
-        },
-      },
+      enums: { StockStatus: ['in_stock', 'low_stock'] },
     } satisfies GeneratedGraphqlRuntime;
 
     @Resolver()
@@ -204,11 +193,7 @@ enum StockStatus {
           viewer: { resolver: 'PlainEnumResolver', method: 'viewer' },
         },
       },
-      enumFields: {
-        ViewerPublic: {
-          status: { in_stock: 'IN_STOCK', low_stock: 'LOW_STOCK' },
-        },
-      },
+      enums: { StockStatus: ['in_stock', 'low_stock'] },
     } satisfies GeneratedGraphqlRuntime;
 
     @Resolver()
@@ -289,6 +274,7 @@ type PricePublic {
 
   it('resolves union members from explicit __typename values', async () => {
     const unionRuntime = {
+      typeChecks: { ProductSearchResult: 'typename', CategorySearchResult: 'typename' },
       schemaSdl: `type Query {
   search: [SearchResult!]!
 }
@@ -534,3 +520,25 @@ type UserPublic {
     });
   });
 });
+
+it.each([
+  ['type Query { missing: String }', {}, 'binding missing for Query.missing'],
+  [
+    'type Query { ok: String }',
+    { Query: { extra: { resolver: 'Test', method: 'extra' } } },
+    'Query.extra',
+  ],
+  ['schema { query: Root } type Root { item: String }', {}, 'root types'],
+  ['type Mutation { save: String }', {}, 'Query root type'],
+] as const)(
+  'rejects inconsistent root operations before execution for %s',
+  (schemaSdl, bindings, reason) => {
+    expect(() =>
+      createGraphqlExecutor({
+        runtime: { schemaSdl, bindings },
+        resolvers: [],
+        resolveResolver: () => ({}),
+      }),
+    ).toThrow(reason);
+  },
+);

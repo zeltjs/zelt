@@ -1,6 +1,10 @@
+import { readModelRef } from '../../../authoring/model-ref/main';
+import { readScalarName } from '../../../authoring/scalar/main';
+import type { Result, TypeReader } from '../../../read/main';
+import { map, ok, rejected } from '../../../read/main';
+import { isTypename, readTypename } from '../../../runtime/union/main';
 import { descendList, MAX_LIST_DEPTH } from '../../../runtime/value/main';
-import { MISPLACED_MODEL_REF, readReferenceTarget } from '../model/reference/main';
-import type { ModelTypeReader } from '../model/typescript/main';
+import { MISPLACED_MODEL_REF } from '../model/reference/main';
 import {
   arrayElement,
   builtInName,
@@ -9,16 +13,11 @@ import {
   isPromiseLike,
   withoutNullish,
 } from '../model/typescript/main';
-import type { Result } from '../model/typescript/read.types';
-import { map, ok, rejected } from '../model/typescript/read.types';
-import type { ScalarBrand } from '../scalar/main';
-import { readScalarBrand } from '../scalar/main';
 import type {
   GraphqlBaseOutput,
   GraphqlField,
   GraphqlObjectOutput,
   GraphqlOutput,
-  GraphqlTypenameTag,
   GraphqlUnionMember,
   GraphqlUnionOutput,
 } from './output.types';
@@ -50,19 +49,19 @@ type PendingObject = {
   readonly fields: GraphqlField[];
 };
 
-type OutputReader = ModelTypeReader & {
+type OutputReader = TypeReader & {
   readonly graph: OutputGraph;
   readonly enclosing?: Enclosing | undefined;
   readonly pending: PendingObject[];
 };
 
 /** For diagnostics only: schema names come from `declaredName` or the field position. */
-const typeName = (type: Type, reader: ModelTypeReader): string =>
+const typeName = (type: Type, reader: TypeReader): string =>
   declaredName(type) ?? reader.checker.typeToString(type);
 
 type PrimitiveName = 'string' | 'number' | 'boolean';
 
-const primitiveOf = (type: Type, reader: ModelTypeReader): PrimitiveName | undefined => {
+const primitiveOf = (type: Type, reader: TypeReader): PrimitiveName | undefined => {
   const { TypeFlags } = reader.ts;
   if (type.flags & TypeFlags.StringLike) return 'string';
   if (type.flags & TypeFlags.NumberLike) return 'number';
@@ -74,7 +73,7 @@ const primitiveOf = (type: Type, reader: ModelTypeReader): PrimitiveName | undef
  * (`string & { __brand: 'UserId' }`) is that primitive: `'only'` is a String, not a one-value
  * enum. A union is a primitive only as `boolean`, which TypeScript writes as `true | false`.
  */
-export const primitiveName = (type: Type, reader: ModelTypeReader): PrimitiveName | undefined => {
+export const primitiveName = (type: Type, reader: TypeReader): PrimitiveName | undefined => {
   if (type.flags & reader.ts.TypeFlags.Boolean) return 'boolean';
   if (type.isUnion()) return undefined;
   const members = type.isIntersection() ? type.types : [type];
@@ -82,14 +81,14 @@ export const primitiveName = (type: Type, reader: ModelTypeReader): PrimitiveNam
 };
 
 // `boolean & Brand` and `('a' | 'b') & Brand` distribute into a union of branded literals.
-const literalOf = (type: Type, reader: ModelTypeReader): Type | undefined => {
+const literalOf = (type: Type, reader: TypeReader): Type | undefined => {
   const members = type.isIntersection() ? type.types : [type];
   return members.find((member) => member.flags & reader.ts.TypeFlags.Literal);
 };
 
 export const readOutput = (
   type: Type,
-  reader: ModelTypeReader,
+  reader: TypeReader,
   graph: OutputGraph,
 ): Result<GraphqlOutput> => {
   const state: OutputReader = { ...reader, graph, pending: [] };
@@ -127,21 +126,15 @@ const definitionOf = (type: Type, original: Type) => {
 };
 type Definition = ReturnType<typeof definitionOf>;
 
-const toScalar = (brand: ScalarBrand): GraphqlBaseOutput => ({
-  kind: 'graphqlScalar',
-  name: brand.kind === 'id' ? 'ID' : brand.name,
-});
-
 /** A `ModelRef` or scalar brand decides the type before its structure does. */
-const readBranded = (
-  type: Type,
-  reader: ModelTypeReader,
-): Result<GraphqlBaseOutput> | undefined => {
-  const reference = readReferenceTarget(type, reader);
+const readBranded = (type: Type, reader: TypeReader): Result<GraphqlBaseOutput> | undefined => {
+  const reference = readModelRef(type, reader);
   if (reference.kind !== 'absent')
     return reference.kind === 'ok' ? rejected(MISPLACED_MODEL_REF) : reference;
-  const brand = readScalarBrand(type, reader);
-  return brand.kind === 'absent' ? undefined : map(brand, toScalar);
+  const scalar = readScalarName(type, reader);
+  return scalar.kind === 'absent'
+    ? undefined
+    : map(scalar, (name) => ({ kind: 'graphqlScalar', name }));
 };
 
 const classify = (
@@ -232,21 +225,9 @@ const objectUnion = (
   return ok(union);
 };
 
-const isObjectLike = (type: Type, reader: ModelTypeReader): boolean => {
+const isObjectLike = (type: Type, reader: TypeReader): boolean => {
   if (type.isIntersection()) return type.types.every((member) => isObjectLike(member, reader));
   return Boolean(type.flags & reader.ts.TypeFlags.Object);
-};
-
-const readTypename = (
-  symbol: Symbol | undefined,
-  reader: ModelTypeReader,
-): GraphqlTypenameTag | undefined => {
-  if (!symbol) return undefined;
-  const type = reader.checker.getTypeOfSymbol(symbol);
-  return {
-    literal: type.isStringLiteral() ? type.value : undefined,
-    optional: Boolean(symbol.flags & reader.ts.SymbolFlags.Optional),
-  };
 };
 
 const objectAt = (reader: OutputReader, definition: Definition) => {
@@ -257,7 +238,7 @@ const objectAt = (reader: OutputReader, definition: Definition) => {
   return undefined;
 };
 
-const outputMembers = (type: Type, reader: ModelTypeReader) =>
+const outputMembers = (type: Type, reader: TypeReader) =>
   isObjectLike(type, reader)
     ? reader.checker.getPropertiesOfType(type).filter((symbol) => isOutputMember(symbol, reader))
     : [];
@@ -274,7 +255,7 @@ const readObject = (
   const builtIn = builtInName(type);
   if (builtIn) return rejected(`${builtIn} is a built-in type; expose it through a scalar brand`);
   const members = outputMembers(type, reader);
-  const symbols = members.filter((symbol) => symbol.name !== '__typename');
+  const symbols = members.filter((symbol) => !isTypename(symbol.name));
   if (members.length === 0) return rejected(`unsupported output type ${typeName(type, reader)}`);
   if (reader.graph.objectCount >= MAX_OBJECT_TYPES)
     return rejected(
@@ -286,7 +267,7 @@ const readObject = (
     ...definition,
     fields,
     typename: readTypename(
-      members.find((symbol) => symbol.name === '__typename'),
+      members.find((symbol) => isTypename(symbol.name)),
       reader,
     ),
   };

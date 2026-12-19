@@ -1,5 +1,6 @@
 import DataLoader from 'dataloader';
-import { match } from 'ts-pattern';
+import { readModelRefId } from '../../authoring/model-ref/main';
+import type { EnumMembership } from '../enum/main';
 import type { MethodResult } from '../invocation/main';
 import { observeNativePromise } from '../invocation/main';
 import type {
@@ -7,10 +8,9 @@ import type {
   GraphqlModelField,
   GraphqlModelProperty,
   GraphqlModelResultShape,
-  GraphqlModelScalar,
-  GraphqlModelValue,
 } from '../model.types';
 import type { FieldSource, ValidatedModelGraph, ValidatedProvider } from '../model-contract/main';
+import { matchesValue } from '../value/main';
 import { readOwnEntry } from './record.lib';
 
 type Source = Readonly<Record<string, unknown>>;
@@ -22,6 +22,7 @@ type Invoke = (
 ) => Promise<MethodResult>;
 type Options = {
   readonly graph: ValidatedModelGraph;
+  readonly isEnumMember: EnumMembership;
   readonly invoke: Invoke;
 };
 type FieldPlan = ValidatedProvider | Extract<GraphqlModelField, { kind: 'relation' }>;
@@ -33,53 +34,40 @@ type BatchFieldLoader = {
 type Handle = { readonly id: string };
 /** `present: false` keeps an omitted optional property apart from an explicit `undefined`. */
 type Slot = { readonly present: boolean; readonly value: unknown };
-type Operation = {
-  readonly options: Options;
-  readonly providers: Map<ValidatedProvider, Map<string, Promise<ReadonlyMap<string, unknown>>>>;
-  readonly fields: Map<FieldPlan, BatchFieldLoader>;
+type Cache<Key, T> = Map<Key, Map<string, Promise<T>>>;
+
+const oncePerId = <Key, T>(
+  cache: Cache<Key, T>,
+  plan: Key,
+  id: string,
+  load: () => Promise<T>,
+): Promise<T> => {
+  let rows = cache.get(plan);
+  if (!rows) {
+    rows = new Map();
+    cache.set(plan, rows);
+  }
+  const existing = rows.get(id);
+  if (existing) return existing;
+  const pending = load();
+  rows.set(id, pending);
+  return pending;
 };
 
-const isModelId = (value: unknown): boolean => typeof value === 'string';
+type Operation = {
+  readonly options: Options;
+  readonly providers: Cache<ValidatedProvider, ReadonlyMap<string, unknown>>;
+  readonly relations: Cache<Extract<GraphqlModelField, { kind: 'relation' }>, MethodResult>;
+  readonly fields: Map<FieldPlan, BatchFieldLoader>;
+};
 
 /**
  * @throws {Error} from model.lib.ts:identity
  */
 const identity = (value: unknown): string => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error('GraphQL model reference must be an object');
-  }
-  const id: unknown = Reflect.get(value, 'id');
-  if (typeof id === 'string') return id;
-  throw new Error('GraphQL model reference must have a string id');
-};
-
-const matchesPrimitive = (value: unknown, name: GraphqlModelScalar): boolean =>
-  match(name)
-    .with('ID', () => isModelId(value))
-    .with('string', () => typeof value === 'string')
-    .with('number', () => typeof value === 'number')
-    .with('boolean', () => typeof value === 'boolean')
-    .exhaustive();
-
-const matchesOutputScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
-  matchesPrimitive(value, name) && (name !== 'number' || Number.isFinite(value));
-
-const matchesValue = (value: unknown, descriptor: GraphqlModelValue): boolean => {
-  if (value === null) return descriptor.nullable;
-  if (value === undefined) return descriptor.undefinable;
-  return match(descriptor.type)
-    .with({ kind: 'enum' }, () => typeof value === 'string')
-    .with({ kind: 'object' }, () => typeof value === 'object' && !Array.isArray(value))
-    .with({ kind: 'customScalar' }, { kind: 'opaque' }, () => true)
-    .with({ kind: 'primitive' }, ({ name }) => matchesPrimitive(value, name))
-    .with({ kind: 'scalar' }, ({ name }) => matchesOutputScalar(value, name))
-    .with(
-      { kind: 'array' },
-      ({ item }) =>
-        Array.isArray(value) &&
-        Array.from(value).every((entry: unknown) => matchesValue(entry, item)),
-    )
-    .exhaustive();
+  const result = readModelRefId(value);
+  if (result.kind === 'rejected') throw new Error(result.reason);
+  return result.value;
 };
 
 /** @throws {Error} from model.lib.ts:nativeMap */
@@ -131,6 +119,7 @@ const requireData = (model: string, id: string, value: unknown): object => {
 
 /** @throws {Error} */
 const validateSource = (
+  isEnumMember: EnumMembership,
   model: string,
   properties: readonly GraphqlModelProperty[],
   id: string,
@@ -144,7 +133,7 @@ const validateSource = (
       throw new Error(`GraphQL provider omitted ${model}.${property.name}`);
     }
     const supplied: unknown = Reflect.get(row, property.name);
-    if (!matchesValue(supplied, property.value))
+    if (!matchesValue(supplied, property.value, isEnumMember))
       throw new Error(`GraphQL provider returned invalid ${model}.${property.name}`);
     source.set(property.name, supplied);
   }
@@ -244,7 +233,7 @@ const loadSource = async (
   id: string,
 ): Promise<ReadonlyMap<string, unknown>> => {
   const result = await invokeField(operation, model, group, id, {});
-  return validateSource(model, group.properties, id, result.value);
+  return validateSource(operation.options.isEnumMember, model, group.properties, id, result.value);
 };
 
 /** @throws {Error} */
@@ -258,17 +247,9 @@ const readProperty = async (
   if (owner.kind === 'identity') return { present: true, value: id };
   if (owner.kind !== 'provider') throw new Error(`Invalid model dependency: ${model}.${name}`);
   const group = owner.provider;
-  let rows = operation.providers.get(group);
-  if (!rows) {
-    rows = new Map();
-    operation.providers.set(group, rows);
-  }
-  let pending = rows.get(id);
-  if (!pending) {
-    pending = loadSource(operation, model, group, id);
-    rows.set(id, pending);
-  }
-  const source = await pending;
+  const source = await oncePerId(operation.providers, group, id, () =>
+    loadSource(operation, model, group, id),
+  );
   return { present: source.has(name), value: source.get(name) };
 };
 
@@ -292,6 +273,7 @@ export const createGraphqlModelExecution = (options: Options) => {
   const operation: Operation = {
     options,
     providers: new Map(),
+    relations: new Map(),
     fields: new Map(),
   };
   return {
@@ -311,13 +293,18 @@ export const createGraphqlModelExecution = (options: Options) => {
       fieldName: string,
       parent: unknown,
       args: Readonly<Record<string, unknown>>,
+      mapValue?: (value: unknown) => unknown,
     ): Promise<unknown> => {
       const id = identity(parent);
       const owner = sourceOf(operation, typeName, fieldName);
-      if (owner.kind !== 'relation')
-        return (await readProperty(operation, typeName, id, fieldName, owner)).value;
+      if (owner.kind !== 'relation') {
+        const { value } = await readProperty(operation, typeName, id, fieldName, owner);
+        return mapValue ? mapValue(value) : value;
+      }
       const descriptor = owner.relation;
-      const result = await invokeField(operation, typeName, descriptor, id, args);
+      const result = await oncePerId(operation.relations, descriptor, id, () =>
+        invokeField(operation, typeName, descriptor, id, args),
+      );
       return hydrate(result.value, descriptor.shape);
     },
   };

@@ -1,10 +1,9 @@
 import { getClassMetadata } from '@zeltjs/decorator-metadata';
 import type { GraphqlResolverClass } from '../../../authoring/graphql.decorator';
+import { listOperationDecorators } from '../../../authoring/graphql.decorator';
 
 const compareText = (left: string, right: string): number =>
   left < right ? -1 : Number(left > right);
-
-const operationKinds = new Set(['isTypeOf', 'query', 'mutation', 'resolveMultiField', 'relation']);
 
 const resolverDeclaration = (resolver: GraphqlResolverClass) => {
   // Use the same effective methods as codegen, including undecorated base classes.
@@ -12,12 +11,11 @@ const resolverDeclaration = (resolver: GraphqlResolverClass) => {
   const operations = methods.flatMap((method) => {
     const methodName = method.name;
     if (typeof methodName !== 'string') return [];
-    return method.props.flatMap((prop) => {
-      const kind: unknown = Reflect.get(prop, 'kind');
-      if (typeof kind !== 'string' || !operationKinds.has(kind)) return [];
-      const fieldName: unknown = Reflect.get(prop, 'fieldName');
-      return [[methodName, kind, typeof fieldName === 'string' ? fieldName : methodName]];
-    });
+    return listOperationDecorators(methodName, method.props).map(({ kind, fieldName }) => [
+      methodName,
+      kind,
+      fieldName,
+    ]);
   });
   operations.sort((left, right) => compareText(left[0] ?? '', right[0] ?? ''));
   return { name: resolver.name, operations };

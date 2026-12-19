@@ -154,6 +154,7 @@ const fixture = (
   };
   const execute = async (source: string) => {
     const operation = createGraphqlModelExecution({
+      isEnumMember: () => false,
       graph: graphOf(definitions, fieldDefinitions),
       invoke: async (selected, positional) => {
         calls.push({ method: selected.method, positional });
@@ -445,7 +446,7 @@ describe('model execution contracts', () => {
         { id: 'a', friend: null },
       ]);
       expect(calls.filter((call) => call.method === 'friend')).toHaveLength(
-        mode === 'batch' ? 1 : 3,
+        mode === 'batch' ? 1 : 2,
       );
     },
   );
@@ -478,7 +479,7 @@ describe('model execution contracts', () => {
       );
       const result = await execute('{ users { id friend { id } } }');
       expect(result.data?.['users']).toEqual(['a', 'b', 'a'].map((id) => ({ id, friend: null })));
-      expect(result.errors?.map((error) => error.path)).toEqual([
+      expect(result.errors?.map((error) => error.path).sort(byJson)).toEqual([
         ['users', 0, 'friend'],
         ['users', 1, 'friend'],
         ['users', 2, 'friend'],
@@ -713,6 +714,7 @@ describe('model execution contracts', () => {
   it('keeps identical IDs in different model caches independent', async () => {
     const calls: string[] = [];
     const execution = createGraphqlModelExecution({
+      isEnumMember: () => false,
       graph: graphOf(
         {
           User: models.User,

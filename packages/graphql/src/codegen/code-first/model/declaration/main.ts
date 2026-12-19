@@ -1,13 +1,12 @@
+import type { Result, TypeReader } from '../../../../read/main';
+import { map, ok, rejected } from '../../../../read/main';
 import type {
   GraphqlModelDefinition,
   GraphqlModelProperty,
   GraphqlProvider,
 } from '../../../../runtime/model.types';
-import { isPublicName } from '../../names/main';
-import type { ModelTypeReader } from '../typescript/main';
+import { isPublicName } from '../../../../runtime/names/main';
 import { declaredName, isOutputMember, typeText } from '../typescript/main';
-import type { Result } from '../typescript/read.types';
-import { map, ok, rejected } from '../typescript/read.types';
 import { readDependency, readModelValue } from './value.lib';
 
 type Type = import('typescript').Type;
@@ -21,16 +20,13 @@ export type ModelDeclaration = {
   readonly properties: ReadonlyMap<string, Symbol>;
 };
 
-const namedObject = (type: Type, reader: ModelTypeReader): string | undefined => {
+const namedObject = (type: Type, reader: TypeReader): string | undefined => {
   const isGeneric = (type.aliasTypeArguments ?? []).length > 0;
   if (!(type.flags & reader.ts.TypeFlags.Object) || isGeneric) return undefined;
   return declaredName(type);
 };
 
-export const readModelDeclaration = (
-  type: Type,
-  reader: ModelTypeReader,
-): Result<ModelDeclaration> => {
+export const readModelDeclaration = (type: Type, reader: TypeReader): Result<ModelDeclaration> => {
   const name = namedObject(type, reader);
   const location = (type.aliasSymbol ?? type.getSymbol())?.declarations?.[0];
   if (name === undefined || !location)
@@ -49,7 +45,7 @@ export const readModelDeclaration = (
 const readModelProperty = (
   model: ModelDeclaration,
   name: string,
-  reader: ModelTypeReader,
+  reader: TypeReader,
   ctx: import('../../output/codegen').GraphqlTypeContext,
 ): Result<GraphqlModelProperty> => {
   const symbol = model.properties.get(name);
@@ -74,7 +70,7 @@ const readModelProperty = (
 
 export const readModelDefinition = (
   plan: ModelPlan,
-  reader: ModelTypeReader,
+  reader: TypeReader,
   ctx: import('../../output/codegen').GraphqlTypeContext,
 ): Result<GraphqlModelDefinition> => {
   const properties: GraphqlModelProperty[] = [];

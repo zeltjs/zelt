@@ -30,3 +30,14 @@ describe('model reference', () => {
     expect(outcome(readReference(type, reader))).toBe(expected);
   });
 });
+
+it.each([
+  "Omit<ModelRef<Thing>, 'id'>",
+  'ModelRef<Thing> & { id: never }',
+  'readonly Partial<ModelRef<Thing>>[]',
+  'ModelRef<Other> & string[]',
+  'ModelRef<Other> & (() => void)',
+])('rejects %s when the resolved type cannot guarantee a single reference', (form) => {
+  const { type, reader } = read(form);
+  expect(readReference(type, reader).kind).toBe('rejected');
+});

@@ -1,18 +1,13 @@
+import type { Result, TypeReader } from '../../../../read/main';
+import { ok, rejected } from '../../../../read/main';
 import { PICK_HINT, readPick } from '../selection/main';
-import type { ModelTypeReader } from '../typescript/main';
 import { withoutNullish } from '../typescript/main';
-import type { Result } from '../typescript/read.types';
-import { ok, rejected } from '../typescript/read.types';
 
 type Type = import('typescript').Type;
 
 const NOT_A_SUPPLY = 'provider result must be Pick<Model, keys>';
 
-const pickedKeys = (
-  type: Type,
-  model: Type,
-  reader: ModelTypeReader,
-): Result<readonly string[]> => {
+const pickedKeys = (type: Type, model: Type, reader: TypeReader): Result<readonly string[]> => {
   const pick = readPick(type, reader);
   if (pick.kind === 'rejected') return pick;
   if (pick.kind === 'absent') return rejected(`${NOT_A_SUPPLY}. ${PICK_HINT}`);
@@ -24,7 +19,7 @@ const pickedKeys = (
 export const readSupply = (
   value: Type,
   model: Type,
-  reader: ModelTypeReader,
+  reader: TypeReader,
 ): Result<readonly string[]> => {
   const split = withoutNullish(value, reader);
   if (split.nullable)
