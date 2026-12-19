@@ -1,12 +1,11 @@
 import DataLoader from 'dataloader';
-import { readModelRefId, snapshotReference } from '../../authoring/model-ref/main';
+import { readModelRefId } from '../../authoring/model-ref/main';
 import type { EnumMembership } from '../enum/main';
 import type { MethodResult } from '../invocation/main';
 import { observeNativePromise } from '../invocation/main';
 import type { GraphqlModelBinding, GraphqlModelField, GraphqlModelProperty } from '../model.types';
 import type { FieldSource, ValidatedModelGraph, ValidatedProvider } from '../model-contract/main';
-import type { Supplied } from '../value/main';
-import { captureValue } from '../value/main';
+import { matchesValue } from '../value/main';
 import { readOwnEntry } from './record.lib';
 
 type Source = Readonly<Record<string, unknown>>;
@@ -26,11 +25,12 @@ type BatchFieldLoader = {
   readonly parents: Map<string, Source>;
   readonly loader: DataLoader<string, MethodResult>;
 };
-/** A model reference as GraphQL carries it; every other property is read on demand. */
-type Handle = { readonly id: string };
-/** `present: false` keeps an omitted optional property apart from an explicit `undefined`. */
-
-type Slot = { readonly present: boolean } & Supplied;
+type Slot = {
+  readonly present: boolean;
+  readonly value: unknown;
+  readonly property?: GraphqlModelProperty;
+};
+type ProviderRow = ReadonlyMap<string, () => Promise<Slot>>;
 type Cache<Key, T> = Map<Key, Map<string, Promise<T>>>;
 
 const oncePerId = <Key, T>(
@@ -53,7 +53,7 @@ const oncePerId = <Key, T>(
 
 type Operation = {
   readonly options: Options;
-  readonly providers: Cache<ValidatedProvider, ReadonlyMap<string, Supplied>>;
+  readonly providers: Cache<ValidatedProvider, ProviderRow>;
   readonly relations: Cache<GraphqlModelField, MethodResult>;
   readonly fields: Map<FieldPlan, BatchFieldLoader>;
 };
@@ -114,24 +114,33 @@ const requireData = (model: string, id: string, value: unknown): object => {
   return value;
 };
 
+// Cache a declared property only when a selection or dependency asks for it.
+const propertyReader = (row: object, property: GraphqlModelProperty) => {
+  let pending: Promise<Slot> | undefined;
+  return () => {
+    pending ??= Promise.resolve().then(() => {
+      const value: unknown = Reflect.get(row, property.name);
+      return { present: true, value, property };
+    });
+    return pending;
+  };
+};
+
 /** @throws {Error} */
-const validateSource = (
-  isEnumMember: EnumMembership,
+const providerRow = (
   model: string,
   properties: readonly GraphqlModelProperty[],
   id: string,
   value: unknown,
-): ReadonlyMap<string, Supplied> => {
+): ProviderRow => {
   const row = requireData(model, id, value);
-  const source = new Map<string, Supplied>();
+  const source = new Map<string, () => Promise<Slot>>();
   for (const property of properties) {
     if (!Reflect.has(row, property.name)) {
       if (property.optional) continue;
       throw new Error(`GraphQL provider omitted ${model}.${property.name}`);
     }
-    const supplied = captureValue(Reflect.get(row, property.name), property.value, isEnumMember);
-    if (!supplied) throw new Error(`GraphQL provider returned invalid ${model}.${property.name}`);
-    source.set(property.name, supplied);
+    source.set(property.name, propertyReader(row, property));
   }
   return source;
 };
@@ -139,9 +148,6 @@ const validateSource = (
 const schedule = (callback: () => void): void => {
   setTimeout(callback, 0);
 };
-
-/** @throws {Error} */
-export const modelHandle = (value: unknown): Handle => ({ id: identity(value) });
 
 /** @throws {Error} */
 const sourceOf = (operation: Operation, model: string, name: string): FieldSource => {
@@ -198,9 +204,9 @@ const loadSource = async (
   model: string,
   group: ValidatedProvider,
   id: string,
-): Promise<ReadonlyMap<string, Supplied>> => {
+): Promise<ProviderRow> => {
   const result = await invokeField(operation, model, group, id, {});
-  return validateSource(operation.options.isEnumMember, model, group.properties, id, result.value);
+  return providerRow(model, group.properties, id, result.value);
 };
 
 /** @throws {Error} */
@@ -211,16 +217,13 @@ const readProperty = async (
   name: string,
   owner: FieldSource,
 ): Promise<Slot> => {
-  if (owner.kind === 'identity') return { present: true, value: id, valid: true };
+  if (owner.kind === 'identity') return { present: true, value: id };
   if (owner.kind !== 'provider') throw new Error(`Invalid model dependency: ${model}.${name}`);
   const group = owner.provider;
   const source = await oncePerId(operation.providers, group, id, () =>
     loadSource(operation, model, group, id),
   );
-  const supplied = source.get(name);
-  return supplied
-    ? { present: true, ...supplied }
-    : { present: false, value: undefined, valid: true };
+  return source.get(name)?.() ?? { present: false, value: undefined };
 };
 
 /** @throws {Error} from model.lib.ts:dependencies */
@@ -233,29 +236,16 @@ const dependencies = async (
   const slots = await Promise.all(
     names.map((name) => readProperty(operation, model, id, name, sourceOf(operation, model, name))),
   );
-  const invalid = slots.findIndex((slot) => !slot.valid);
-  if (invalid !== -1)
-    throw new Error(`GraphQL provider returned invalid ${model}.${names[invalid]}`);
+  for (const [index, slot] of slots.entries()) {
+    if (
+      slot.property &&
+      !matchesValue(slot.value, slot.property.value, operation.options.isEnumMember)
+    )
+      throw new Error(`GraphQL provider returned invalid ${model}.${names[index]}`);
+  }
   return Object.fromEntries(
     names.flatMap((name, index) => (slots[index]?.present ? [[name, slots[index].value]] : [])),
   );
-};
-
-/** @throws {Error} from model.lib.ts:invokeField */
-const loadRelation = async (
-  operation: Operation,
-  model: string,
-  relation: GraphqlModelField,
-  id: string,
-  args: Readonly<Record<string, unknown>>,
-): Promise<MethodResult> => {
-  const { value } = await invokeField(operation, model, relation, id, args);
-  return {
-    value:
-      relation.shape.kind === 'many' && Array.isArray(value)
-        ? value.map(snapshotReference)
-        : snapshotReference(value),
-  };
 };
 
 /** Creates loaders whose lifetime is exactly one GraphQL operation. */
@@ -272,17 +262,14 @@ export const createGraphqlModelExecution = (options: Options) => {
       fieldName: string,
       parent: unknown,
       args: Readonly<Record<string, unknown>>,
-      mapValue?: (value: unknown) => unknown,
-    ): Promise<unknown> => {
+    ): Promise<MethodResult & { readonly property?: GraphqlModelProperty }> => {
       const id = identity(parent);
       const owner = sourceOf(operation, typeName, fieldName);
-      const { value } =
-        owner.kind === 'relation'
-          ? await oncePerId(operation.relations, owner.relation, id, () =>
-              loadRelation(operation, typeName, owner.relation, id, args),
-            )
-          : await readProperty(operation, typeName, id, fieldName, owner);
-      return mapValue ? mapValue(value) : value;
+      if (owner.kind === 'relation')
+        return oncePerId(operation.relations, owner.relation, id, () =>
+          invokeField(operation, typeName, owner.relation, id, args),
+        );
+      return readProperty(operation, typeName, id, fieldName, owner);
     },
   };
 };

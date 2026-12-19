@@ -54,19 +54,43 @@ export const readModelRef = (type: Type, reader: TypeReader): Read<Type> => {
   return ok(model);
 };
 
-const referenceData = (value: unknown): { readonly id: unknown } | undefined => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const id: unknown = Reflect.get(value, 'id');
-  return { id };
-};
-
-// A provider or relation can return an ID getter. Cache the ID it supplied, not the getter.
-export const snapshotReference = (value: unknown): unknown => referenceData(value) ?? value;
+export const hasReferenceProperty = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && Reflect.has(value, 'id');
 
 export const readModelRefId = (value: unknown): Result<string> => {
-  const data = referenceData(value);
-  if (!data) return rejected('GraphQL model reference must be an object');
-  return typeof data.id === 'string'
-    ? ok(data.id)
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return rejected('GraphQL model reference must be an object');
+  const id: unknown = Reflect.get(value, 'id');
+  return typeof id === 'string'
+    ? ok(id)
     : rejected('GraphQL model reference must have a string id');
+};
+
+type Resolution =
+  | { kind: 'ok'; value: { readonly id: string } }
+  | { kind: 'failed'; error: unknown };
+
+const resolveReference = (value: object): Resolution => {
+  try {
+    const id = readModelRefId(value);
+    return id.kind === 'ok'
+      ? { kind: 'ok', value: { id: id.value } }
+      : { kind: 'failed', error: new Error(id.reason) };
+  } catch (error) {
+    return { kind: 'failed', error };
+  }
+};
+
+// Only the output handle is shared. A provider keeps the original object, including its prototype.
+export const createReferenceResolver = () => {
+  const resolved = new WeakMap<object, Resolution>();
+  /** @throws {Error} */
+  return (value: unknown) => {
+    if (typeof value !== 'object' || value === null)
+      throw new Error('GraphQL model reference must be an object');
+    const result = resolved.get(value) ?? resolveReference(value);
+    resolved.set(value, result);
+    if (result.kind === 'failed') throw result.error;
+    return result.value;
+  };
 };

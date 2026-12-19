@@ -26,17 +26,26 @@ const generate = (form: string, exactOptionalPropertyTypes: boolean) => {
   const { type, reader } = read(form, declarations, { exactOptionalPropertyTypes });
   const declaration = readModelDeclaration(type, reader);
   if (declaration.kind === 'rejected') throw new Error(declaration.reason);
+  const keys = [...declaration.value.properties.keys()].filter((key) => key !== 'id');
+  const providers: import('../../../../runtime/model.types').GraphqlProvider[] = [
+    {
+      invocation: { resolver: 'Users', method: 'load' },
+      mode: 'single',
+      dependencies: ['id'],
+      outputs: keys.filter((key) => key !== 'required'),
+    },
+  ];
+  if (keys.includes('required'))
+    providers.push({
+      invocation: { resolver: 'Users', method: 'consume' },
+      mode: 'single',
+      dependencies: ['$nick', '$note'],
+      outputs: ['required'],
+    });
   const result = readModelDefinition(
     {
       declaration: declaration.value,
-      providers: [
-        {
-          invocation: { resolver: 'Users', method: 'load' },
-          mode: 'single',
-          dependencies: ['id'],
-          outputs: [...declaration.value.properties.keys()].filter((key) => key !== 'id'),
-        },
-      ],
+      providers,
       relations: new Set(),
     },
     reader,
@@ -87,7 +96,10 @@ class Users {
     return { id: '1' };
   }
   load() {
-    return { required: undefined, ...this.values };
+    return this.values;
+  }
+  consume() {
+    return { required: undefined };
   }
 }
 
@@ -114,8 +126,8 @@ it.each([true, false])(
         runtime: entry.runtime,
         resolvers: [Users],
         resolveResolver: () => new Users(row),
-      })({ query: '{ user { nick note } }' });
-    const missing = { data: { user: { nick: null, note: null } } };
+      })({ query: '{ user { nick note required } }' });
+    const missing = { data: { user: { nick: null, note: null, required: null } } };
     expect(await run({})).toEqual(missing);
     expect(await run({ note: undefined, $note: undefined })).toEqual(missing);
     for (const key of ['nick', '$nick']) {

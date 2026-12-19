@@ -8,7 +8,7 @@ import {
   isUnionType,
 } from 'graphql';
 import { match } from 'ts-pattern';
-import { readModelRefId, snapshotReference } from '../../authoring/model-ref/main';
+import { hasReferenceProperty } from '../../authoring/model-ref/main';
 import type { EnumMembership } from '../enum/main';
 
 const scalarNames = {
@@ -78,7 +78,7 @@ const matchesPrimitive = (value: unknown, name: GraphqlModelScalar): boolean =>
 const matchesOutputScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
   matchesPrimitive(value, name) && (name !== 'number' || Number.isFinite(value));
 
-const matchesValue = (
+export const matchesValue = (
   value: unknown,
   descriptor: GraphqlModelValue,
   isEnumMember: EnumMembership,
@@ -87,7 +87,7 @@ const matchesValue = (
   if (value === undefined) return descriptor.undefinable;
   return match(descriptor.type)
     .with({ kind: 'enum' }, ({ name }) => isEnumMember(name, value))
-    .with({ kind: 'modelRef' }, () => readModelRefId(value).kind === 'ok')
+    .with({ kind: 'modelRef' }, () => hasReferenceProperty(value))
     .with({ kind: 'object' }, () => typeof value === 'object' && !Array.isArray(value))
     .with({ kind: 'customScalar' }, { kind: 'opaque' }, () => true)
     .with({ kind: 'primitive' }, ({ name }) => matchesPrimitive(value, name))
@@ -107,29 +107,6 @@ export const outputBase = <T extends GraphqlOutputBase | GraphqlPrivateBase>(
   let leaf = value.type;
   while (leaf.kind === 'array') leaf = leaf.item.type;
   return leaf;
-};
-
-const snapshotReferences = (value: unknown, descriptor: GraphqlModelValue): unknown => {
-  const { type } = descriptor;
-  if (type.kind !== 'array') return snapshotReference(value);
-  return Array.isArray(value)
-    ? value.map((item: unknown) => snapshotReferences(item, type.item))
-    : value;
-};
-
-export type Supplied = { readonly value: unknown; readonly valid: boolean };
-
-export const captureValue = (
-  raw: unknown,
-  descriptor: GraphqlModelValue,
-  isEnumMember: EnumMembership,
-): Supplied | undefined => {
-  if (outputBase<GraphqlOutputBase | GraphqlPrivateBase>(descriptor).kind === 'modelRef') {
-    const value = snapshotReferences(raw, descriptor);
-    // Output completion reports each bad list item at its own path. A dependency needs the entire value.
-    return { value, valid: matchesValue(value, descriptor, isEnumMember) };
-  }
-  return matchesValue(raw, descriptor, isEnumMember) ? { value: raw, valid: true } : undefined;
 };
 
 export const matchesOutputType = (

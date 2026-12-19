@@ -726,7 +726,7 @@ describe('model execution contracts', () => {
       execution.resolveField('User', 'name', { id: 'a' }, {}),
       execution.resolveField('Other', 'name', { id: 'a' }, {}),
     ]);
-    expect(names).toEqual(['A', 'Other']);
+    expect(names.map(({ value }) => value)).toEqual(['A', 'Other']);
     expect(calls).toContain('provide');
     expect(calls).toContain('otherProvider');
   });

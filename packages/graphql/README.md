@@ -144,6 +144,13 @@ including inside objects, nullable fields and lists. For example, in
 `{ user: ModelRef<User>; snapshot: { id: string } }`, only `user` uses
 the providers for `User`. Both properties may contain the same `{ id }` value.
 
+Dependent providers receive the original property values. For example,
+`ModelRef<User> & { code: string }` retains `code` for a provider that needs it.
+When resolving output fields, Zelt reads the ID of each reference object once
+per operation, including inside objects and lists. A failed ID lookup belongs
+to that output position. Code that reads the original object's getters itself
+still observes their ordinary JavaScript behavior.
+
 In schema-first mode it binds a root Query field in the supplied SDL.
 
 ## Model IDs and field providers

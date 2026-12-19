@@ -88,6 +88,7 @@ export type GraphqlExecution = {
 };
 
 type OperationContext = {
+  readonly outputFor: OutputProjector;
   readonly captured: CapturedContext;
   readonly models: ReturnType<typeof createGraphqlModelExecution>;
 };
@@ -149,7 +150,6 @@ const createResolverInvoker = (options: CreateGraphqlExecutorOptions): InvokeRes
 const attachRoots = (
   schema: GraphQLSchema,
   roots: ValidatedRuntime['bindings'],
-  outputFor: OutputProjector,
   invoke: InvokeResolver,
 ): void => {
   for (const [name, bindings] of Object.entries(roots)) {
@@ -159,13 +159,13 @@ const attachRoots = (
     for (const [key, binding] of Object.entries(bindings)) {
       const field = fields[key];
       if (!field) continue;
-      const project = outputFor(field.type);
       field.resolve = async (
         _parent: unknown,
         args: Readonly<Record<string, unknown>>,
         context: OperationContext,
       ) => {
         const { value } = await invoke(binding, [], args, context.captured);
+        const project = context.outputFor(field.type);
         return project ? project(value) : value;
       };
     }
@@ -175,7 +175,6 @@ const attachRoots = (
 const attachModelResolvers = (
   schema: GraphQLSchema,
   models: ValidatedRuntime['graph']['models'],
-  outputFor: OutputProjector,
 ): void => {
   for (const [name, model] of Object.entries(models)) {
     const type = schema.getType(name);
@@ -184,13 +183,18 @@ const attachModelResolvers = (
     for (const key of model.sources.keys()) {
       const field = fields[key];
       if (!field) continue;
-      const project = outputFor(field.type);
       field.resolve = async (
         parent: unknown,
         args: Readonly<Record<string, unknown>>,
         context: OperationContext,
       ) => {
-        return context.models.resolveField(name, key, parent, args, project);
+        const { value, property } = await context.models.resolveField(name, key, parent, args);
+        const project = context.outputFor(
+          field.type,
+          property?.visibility === 'public' ? property.value : undefined,
+          `${name}.${key}`,
+        );
+        return project ? project(value) : value;
       };
     }
   }
@@ -313,7 +317,7 @@ const attachRuntimeCallbacks = (
   invoke: InvokeResolver,
   internal: GraphqlExecutionInternalOptions,
 ): {
-  fieldResolver: GraphQLFieldResolver<unknown, unknown>;
+  fieldResolver: (outputFor: OutputProjector) => GraphQLFieldResolver<unknown, unknown>;
   invocations: GraphqlInvocationTracker;
 } => {
   const captureCallbackErrors = internal.captureCallbackErrors === true;
@@ -321,23 +325,21 @@ const attachRuntimeCallbacks = (
 
   attachScalarSerializers(schema, runtime, captureCallbackErrors);
   attachTypeChecks(schema, runtime, invoke, captureCallbackErrors);
-  const outputFor = createOutputProjector(runtime.graph);
-  attachRoots(schema, runtime.bindings, outputFor, invoke);
-  attachModelResolvers(schema, runtime.graph.models, outputFor);
-  const fieldResolver: GraphQLFieldResolver<unknown, unknown> = (source, args, context, info) => {
-    const project = outputFor(info.returnType);
-    if (!project) return defaultFieldResolver(source, args, context, info);
-    // GraphQL's default resolver invokes callable properties. Read declared output data without invoking it.
-    return source !== null && typeof source === 'object'
-      ? project(Reflect.get(source, info.fieldName))
-      : undefined;
+  attachRoots(schema, runtime.bindings, invoke);
+  attachModelResolvers(schema, runtime.graph.models);
+  const fieldResolver = (outputFor: OutputProjector) => {
+    const resolve: GraphQLFieldResolver<unknown, unknown> = (source, args, context, info) => {
+      const project = outputFor(info.returnType);
+      if (!project) return defaultFieldResolver(source, args, context, info);
+      // GraphQL's default resolver invokes callable properties. Read declared output data without invoking it.
+      return source !== null && typeof source === 'object'
+        ? project(Reflect.get(source, info.fieldName))
+        : undefined;
+    };
+    return captureCallbackErrors ? guardGraphqlFieldResolver(resolve, invocations.lookup) : resolve;
   };
-  if (!captureCallbackErrors) return { fieldResolver, invocations };
-  guardGraphqlSchemaFields(schema, invocations.lookup);
-  return {
-    fieldResolver: guardGraphqlFieldResolver(fieldResolver, invocations.lookup),
-    invocations,
-  };
+  if (captureCallbackErrors) guardGraphqlSchemaFields(schema, invocations.lookup);
+  return { fieldResolver, invocations };
 };
 
 const createOperationContext = (
@@ -346,6 +348,7 @@ const createOperationContext = (
   captured: CapturedContext,
 ): OperationContext => ({
   captured,
+  outputFor: createOutputProjector(runtime.graph, runtime.isEnumMember),
   models: createGraphqlModelExecution({
     graph: runtime.graph,
     isEnumMember: runtime.isEnumMember,
@@ -374,7 +377,7 @@ export const createGraphqlExecution = (
     if (error) return { errors: [error] };
     const context = createOperationContext(runtime, invoke, captured);
     const finish = callbacks.invocations.track(context);
-    const fieldResolver = callbacks.fieldResolver;
+    const fieldResolver = callbacks.fieldResolver(context.outputFor);
     const result = await execute({ fieldResolver, ...args, schema, contextValue: context });
     return enrichValidationErrors(finish(result));
   };
