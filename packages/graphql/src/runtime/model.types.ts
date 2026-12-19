@@ -1,40 +1,26 @@
-import { match } from 'ts-pattern';
+import type { Invocation } from './invocation/main';
+import type { GraphqlOutputValue, GraphqlPrivateValue } from './value/main';
+import { renderOutputValue } from './value/main';
 
-// Recursive generics can produce a new type at every level. Only list edges count.
-export const MAX_LIST_DEPTH = 256;
-
-const scalarNames = {
-  ID: 'ID',
-  string: 'String',
-  number: 'Float',
-  boolean: 'Boolean',
-} as const;
-export type GraphqlModelScalar = keyof typeof scalarNames;
-
-export type GraphqlModelBinding = {
-  readonly resolver: string;
-  readonly method: string;
-};
-
-export type GraphqlModelValue =
-  | { kind: 'primitive'; readonly name: 'string' | 'number' | 'boolean' }
-  | { kind: 'enum' | 'object'; readonly name: string }
-  | { kind: 'customScalar'; readonly name: string }
-  | { kind: 'scalar'; readonly name: GraphqlModelScalar }
-  | { kind: 'array'; readonly item: GraphqlModelValue }
-  | { kind: 'nullable'; readonly inner: GraphqlModelValue }
-  | { kind: 'optional'; readonly inner: GraphqlModelValue }
-  | { kind: 'opaque' };
+export type {
+  GraphqlModelScalar,
+  GraphqlModelValue,
+  GraphqlOutputValue,
+  GraphqlPrivateValue,
+} from './value/main';
+export { MAX_LIST_DEPTH, renderOutputValue } from './value/main';
+export type GraphqlModelBinding = Invocation;
 
 export type GraphqlModelProperty = {
   readonly name: string;
   readonly optional: boolean;
-  readonly value: GraphqlModelValue;
-};
+} & (
+  | { visibility: 'public'; readonly value: GraphqlOutputValue }
+  | { visibility: 'private'; readonly value: GraphqlPrivateValue }
+);
 
 export type GraphqlProvider = {
-  awaitResult?: true;
-  readonly provider: GraphqlModelBinding;
+  readonly invocation: Invocation;
   readonly dependencies: readonly string[];
   readonly outputs: readonly string[];
   readonly mode: 'single' | 'batch';
@@ -76,26 +62,9 @@ export type GraphqlModelFields = Readonly<
 const nullableType = (type: string, nullable: boolean): string =>
   nullable ? type.replace(/!$/, '') : type;
 
-/**
- * @throws {Error} from model.types.ts:anonymous_L20
- */
-export const renderOutputValue = (value: GraphqlModelValue): string =>
-  match(value)
-    .with({ kind: 'scalar' }, ({ name }) => `${scalarNames[name]}!`)
-    .with({ kind: 'enum' }, { kind: 'object' }, { kind: 'customScalar' }, ({ name }) => `${name}!`)
-    .with({ kind: 'array' }, ({ item }) => `[${renderOutputValue(item)}]!`)
-    .with({ kind: 'nullable' }, ({ inner }) => nullableType(renderOutputValue(inner), true))
-    .with({ kind: 'optional' }, ({ inner }) => nullableType(renderOutputValue(inner), true))
-    .with({ kind: 'primitive' }, { kind: 'opaque' }, () => {
-      throw new Error('Opaque model data cannot be exposed in GraphQL');
-    })
-    .exhaustive();
-
-/**
- * @throws {Error} from model.types.ts:anonymous_L20
- */
-export const renderGraphqlModelProperty = (property: GraphqlModelProperty): string =>
-  nullableType(renderOutputValue(property.value), property.optional);
+export const renderGraphqlModelProperty = (
+  property: Extract<GraphqlModelProperty, { visibility: 'public' }>,
+): string => nullableType(renderOutputValue(property.value), property.optional);
 
 export const renderGraphqlModelResult = (
   target: string,

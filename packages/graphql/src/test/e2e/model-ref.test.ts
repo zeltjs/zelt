@@ -164,3 +164,60 @@ it('awaits a declared PromiseLike provider after a prebuilt round trip', async (
     data: { account: { name: 'User 1' } },
   });
 });
+
+@Resolver()
+class MixedAccount {
+  @Query() accounts(): ModelRef<Account>[] {
+    return [{ id: 'sync' }, { id: 'async' }];
+  }
+  @ResolveMultiField()
+  details(row: Pick<Account, 'id'>): Pick<Account, 'name'> | Promise<Pick<Account, 'name'>> {
+    if (row.id === 'async') return Promise.resolve({ name: 'resolved' });
+    const data = Object.defineProperty({ name: 'immediate' }, 'then', {
+      get() {
+        throw new Error('unselected then');
+      },
+    });
+    return data;
+  }
+}
+it('reads mixed results per invocation without observing an unselected then getter', async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers([MixedAccount], { tsconfig });
+  const entry = parseGraphqlPrebuiltEntry(
+    JSON.parse(JSON.stringify({ runtime, resolversHash: 'test' })),
+  );
+  if (!entry) throw new Error('Invalid generated prebuilt');
+  const execute = createGraphqlExecutor({
+    runtime: entry.runtime,
+    resolvers: [MixedAccount],
+    resolveResolver: () => new MixedAccount(),
+  });
+  expect(await execute({ query: '{accounts{name}}' })).toEqual({
+    data: { accounts: [{ name: 'immediate' }, { name: 'resolved' }] },
+  });
+});
+
+it('rejects a provider cycle both in serialized and direct runtime inputs', async () => {
+  const generated = await generateGraphqlRuntimeForResolvers([Accounts], { tsconfig });
+  const account = generated.models?.['Account'];
+  if (account?.kind !== 'grouped') throw new Error('Expected Account providers');
+  const runtime = {
+    ...generated,
+    models: {
+      Account: {
+        ...account,
+        providers: account.providers.map((provider) => ({ ...provider, dependencies: ['name'] })),
+      },
+    },
+  };
+  expect(
+    parseGraphqlPrebuiltEntry(JSON.parse(JSON.stringify({ runtime, resolversHash: 'test' }))),
+  ).toBeUndefined();
+  expect(() =>
+    createGraphqlExecutor({
+      runtime,
+      resolvers: [Accounts],
+      resolveResolver: () => new Accounts(),
+    }),
+  ).toThrow('Invalid GraphQL model manifest');
+});

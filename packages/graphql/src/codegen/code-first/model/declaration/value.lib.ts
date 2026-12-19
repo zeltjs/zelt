@@ -1,5 +1,5 @@
-import type { GraphqlModelValue } from '../../../../runtime/model.types';
-import { MAX_LIST_DEPTH } from '../../../../runtime/model.types';
+import type { GraphqlOutputValue, GraphqlPrivateValue } from '../../../../runtime/value/main';
+import { descendList, MAX_LIST_DEPTH } from '../../../../runtime/value/main';
 import type { GraphqlTypeContext } from '../../output/codegen';
 import { resolveOutputField } from '../../output/codegen';
 import { primitiveName, readOutput } from '../../output/main';
@@ -14,7 +14,7 @@ export const readModelValue = (
   ctx: GraphqlTypeContext,
   model: string,
   key: string,
-): Result<GraphqlModelValue> => {
+): Result<GraphqlOutputValue> => {
   const output = readOutput(type, reader, ctx.outputTypes);
   if (output.kind === 'rejected') return output;
   try {
@@ -29,28 +29,29 @@ export const readDependency = (
   type: import('typescript').Type,
   reader: ModelTypeReader,
   seen: ReadonlySet<import('typescript').Type> = new Set(),
-): Result<GraphqlModelValue> => {
+): Result<GraphqlPrivateValue> => {
   if (isPromiseLike(type, reader))
     return rejected('Promise is only allowed as the outer resolver return type');
   const split = withoutNullish(type, reader);
-  return map(dependencyBase(split.type, reader, seen), (value) => {
-    const inner: GraphqlModelValue = split.nullable ? { kind: 'nullable', inner: value } : value;
-    return split.undefinable ? { kind: 'optional', inner } : inner;
-  });
+  return map(dependencyBase(split.type, reader, seen), (base) => ({
+    type: base,
+    nullable: reader.checker.isTypeAssignableTo(reader.checker.getNullType(), type),
+    undefinable: reader.checker.isTypeAssignableTo(reader.checker.getUndefinedType(), type),
+  }));
 };
 
 const dependencyBase = (
   raw: import('typescript').Type,
   reader: ModelTypeReader,
   seen: ReadonlySet<import('typescript').Type>,
-): Result<GraphqlModelValue> => {
+): Result<GraphqlPrivateValue['type']> => {
   if (seen.has(raw)) return ok({ kind: 'opaque' });
   const item = arrayElement(raw, reader);
   if (!item) {
     const name = primitiveName(reader.checker.getBaseTypeOfLiteralType(raw), reader);
     return ok(name ? { kind: 'primitive', name } : { kind: 'opaque' });
   }
-  if (seen.size >= MAX_LIST_DEPTH)
+  if (descendList(seen.size) === undefined)
     return rejected(`dependency exceeds ${MAX_LIST_DEPTH} nested lists`);
   return map(readDependency(item, reader, new Set([...seen, raw])), (value) => ({
     kind: 'array',

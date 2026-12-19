@@ -38,6 +38,5 @@ export const readParent = (method: ModelMethod, reader: ModelTypeReader): Read<P
   if (pick.kind !== 'ok') return pick;
   const problem = parameterProblem(method);
   if (problem) return rejected(problem);
-  if (element && !pick.value.keys.includes('id')) return rejected('batch parent Pick requires id');
   return ok({ ref: pick.value, batch: element !== undefined });
 };

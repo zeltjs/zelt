@@ -1,7 +1,7 @@
 import type { TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { match } from 'ts-pattern';
-import type { GraphqlModelScalar, GraphqlModelValue } from '../../../runtime/model.types';
-import { renderOutputValue } from '../../../runtime/model.types';
+import type { GraphqlModelScalar, GraphqlOutputValue } from '../../../runtime/value/main';
+import { renderOutputValue } from '../../../runtime/value/main';
 import { isPublicName } from '../names/main';
 import type { Definitions } from './definitions.lib';
 import {
@@ -14,7 +14,7 @@ import {
 import type { OutputGraph } from './main';
 import { createOutputGraph, MAX_OBJECT_TYPES } from './main';
 import type {
-  GraphqlNullableOutput,
+  GraphqlBaseOutput,
   GraphqlObjectOutput,
   GraphqlOutput,
   GraphqlUnionMember,
@@ -22,11 +22,12 @@ import type {
 } from './output.types';
 import { fromTypeInfo } from './type-info.lib';
 
-type GraphqlTypeRef = {
-  readonly value: GraphqlModelValue;
+type GraphqlTypeRef<T = GraphqlOutputValue> = {
+  readonly value: T;
   readonly enumValues?: readonly string[];
 };
 
+type BaseRef = GraphqlTypeRef<GraphqlOutputValue['type']>;
 export type GraphqlTypeContext = {
   readonly definitions: Definitions;
   readonly objectNames: Map<GraphqlObjectOutput, string>;
@@ -42,7 +43,7 @@ export type GraphqlTypeContext = {
 type PendingObject = {
   readonly name: string;
   readonly fields: GraphqlObjectOutput['fields'];
-  readonly resolved: Map<string, GraphqlModelValue>;
+  readonly resolved: Map<string, GraphqlOutputValue>;
 };
 
 export type GraphqlTypeResult = {
@@ -64,7 +65,7 @@ export const createGraphqlTypeContext = (
   referencedTypes: new Set(),
 });
 
-const scalarRef = (name: GraphqlModelScalar): GraphqlTypeRef => ({
+const scalarRef = (name: GraphqlModelScalar): BaseRef => ({
   value: { kind: 'scalar', name },
 });
 
@@ -83,9 +84,9 @@ const toEnumValue = (value: string): string => {
 /** @throws {Error} */
 const ensureEnum = (
   ctx: GraphqlTypeContext,
-  type: Extract<GraphqlOutput, { kind: 'enum' }>,
+  type: Extract<GraphqlBaseOutput, { kind: 'enum' }>,
   hint: string | undefined,
-): GraphqlTypeRef => {
+): BaseRef => {
   const { name: enumName, fresh } = claimDefinition(ctx.definitions, type, hint ?? 'GraphqlEnum');
   const { values } = type;
   if (!fresh) return { value: { kind: 'enum', name: enumName }, enumValues: values };
@@ -106,7 +107,7 @@ const ensureEnum = (
  * and the registration.
  * @throws {Error}
  */
-const ensureScalar = (ctx: GraphqlTypeContext, name: string): GraphqlTypeRef => {
+const ensureScalar = (ctx: GraphqlTypeContext, name: string): BaseRef => {
   if (name === 'ID') return scalarRef('ID');
   if (!ctx.registeredScalars.has(name)) {
     throw new Error(`GraphQL scalar ${name} is not registered; add it to graphql({ scalars })`);
@@ -156,7 +157,7 @@ const defineObject = (
     if (ctx.objectNames.size >= MAX_OBJECT_TYPES)
       throw new Error(`GraphQL schema exceeds ${MAX_OBJECT_TYPES} object types at ${name}`);
     ctx.objectNames.set(type, name);
-    const fields = new Map<string, GraphqlModelValue>();
+    const fields = new Map<string, GraphqlOutputValue>();
     ctx.definitions.set(name, { kind: 'object', source: type.source, fields });
     ctx.pendingObjects.push({
       name,
@@ -189,16 +190,6 @@ const definePendingObjects = (ctx: GraphqlTypeContext): void => {
   ctx.pendingObjects.length = 0;
 };
 
-// GraphQL has one nullable marker, while provider validation distinguishes null from undefined.
-const wrapNullable = (
-  ref: GraphqlTypeRef,
-  accepts: GraphqlNullableOutput['accepts'],
-): GraphqlTypeRef => {
-  const inner: GraphqlModelValue =
-    accepts === 'undefined' ? ref.value : { kind: 'nullable', inner: ref.value };
-  return { ...ref, value: accepts === 'null' ? inner : { kind: 'optional', inner } };
-};
-
 /** @throws {Error} */
 const registerMembers = (
   ctx: GraphqlTypeContext,
@@ -220,7 +211,7 @@ const ensureUnion = (
   type: GraphqlUnionOutput,
   ctx: GraphqlTypeContext,
   nameHint: string | undefined,
-): GraphqlTypeRef => {
+): BaseRef => {
   const { name: unionName, fresh } = claimDefinition(ctx.definitions, type, nameHint);
   if (fresh) {
     const members: string[] = [];
@@ -235,18 +226,27 @@ const ensureUnion = (
  * @throws {Error}
  */
 const convertType = (
-  type: GraphqlOutput,
+  { type, nullable, undefinable }: GraphqlOutput,
   ctx: GraphqlTypeContext,
   nameHint: string | undefined,
-): GraphqlTypeRef =>
+): GraphqlTypeRef => {
+  const ref = convertBase(type, ctx, nameHint);
+  return { ...ref, value: { type: ref.value, nullable, undefinable } };
+};
+
+/** @throws {Error} */
+const convertBase = (
+  type: GraphqlOutput['type'],
+  ctx: GraphqlTypeContext,
+  nameHint: string | undefined,
+): BaseRef =>
   match(type)
-    .returnType<GraphqlTypeRef>()
-    .with({ kind: 'nullable' }, (t) => wrapNullable(convertType(t.inner, ctx, nameHint), t.accepts))
+    .returnType<BaseRef>()
     .with({ kind: 'scalar' }, (t) => scalarRef(t.name))
     .with({ kind: 'graphqlScalar' }, (t) => ensureScalar(ctx, t.name))
     .with({ kind: 'enum' }, (t) => ensureEnum(ctx, t, nameHint))
-    .with({ kind: 'list' }, (t) => {
-      const inner = convertType(t.items, ctx, nameHint);
+    .with({ kind: 'array' }, (t) => {
+      const inner = convertType(t.item, ctx, nameHint);
       return {
         value: { kind: 'array', item: inner.value },
         ...(inner.enumValues && { enumValues: inner.enumValues }),
@@ -315,7 +315,7 @@ export const typeInfoToGraphqlType = (type: TypeInfo, nameHint?: string): Graphq
   const ref = convertOutput(fromTypeInfo(type), ctx, nameHint);
   return {
     type: renderOutputValue(ref.value),
-    nullable: ref.value.kind === 'nullable' || ref.value.kind === 'optional',
+    nullable: ref.value.nullable || ref.value.undefinable,
     definitions: renderGraphqlDefinitions(ctx),
   };
 };

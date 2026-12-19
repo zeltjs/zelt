@@ -149,7 +149,7 @@ const rejecting = {
     @Resolver()
     class BatchWithoutId {
       @ResolveMultiField()
-      load(_ref: Pick<Thing, 'id'>): Pick<Thing, keyof Thing> {
+      load(_ref: Pick<Thing, 'id'>): Pick<Thing, '$code'> {
         throw new Error('not found');
       }
       @ResolveMultiField()
@@ -671,15 +671,15 @@ describe('model code generation', () => {
     expect(runtime.schemaSdl).toContain('name: String!');
     expect(runtime.schemaSdl).not.toContain('$');
     expect(providerFor(runtime, 'Author', 'firstName')).toMatchObject({
-      provider: { resolver: 'AuthorResolver', method: 'values' },
+      invocation: { resolver: 'AuthorResolver', method: 'values' },
       mode: 'batch',
     });
     expect(propertyNames(runtime, 'Author')).toEqual([
       'id',
+      'name',
       'firstName',
       'lastName',
       '$familyNameFirst',
-      'name',
     ]);
     expect(fieldIn(runtime, 'Author', 'posts')).toEqual({
       kind: 'relation',
@@ -701,16 +701,11 @@ describe('model code generation', () => {
     const runtime = await generate([SampleResolver]);
     const property = (name: string) => propertyIn(runtime, 'Sample', name);
     expect(providerFor(runtime, 'Sample', 'maybe')).toMatchObject({ mode: 'single' });
-    expect(property('id')?.value).toEqual({ kind: 'scalar', name: 'string' });
-    expect(property('maybe')?.value).toEqual({
-      kind: 'optional',
-      inner: { kind: 'scalar', name: 'string' },
-    });
-    expect(property('both')?.value).toEqual({
-      kind: 'optional',
-      inner: { kind: 'nullable', inner: { kind: 'scalar', name: 'string' } },
-    });
-    expect(property('$secret')?.value.kind).toBe('opaque');
+    const type = { kind: 'scalar', name: 'string' };
+    expect(property('id')?.value).toEqual({ type, nullable: false, undefinable: false });
+    expect(property('maybe')?.value).toEqual({ type, nullable: false, undefinable: true });
+    expect(property('both')?.value).toEqual({ type, nullable: true, undefinable: true });
+    expect(property('$secret')?.value.type.kind).toBe('opaque');
     expect(runtime.schemaSdl).toContain('id: String!');
     expect(runtime.schemaSdl).toContain('flag: Boolean\n');
     expect(runtime.schemaSdl).toContain('optional: Float\n');
@@ -728,19 +723,19 @@ describe('model code generation', () => {
 
   it('analyzes computed method names', async () => {
     const runtime = await generate([MethodShapeResolver]);
-    expect(propertyNames(runtime, 'Thing')).toEqual(['id', '$code', 'label']);
+    expect(propertyNames(runtime, 'Thing')).toEqual(['id', 'label', '$code']);
     expect(providerFor(runtime, 'Thing', 'label')).toMatchObject({ dependencies: ['$code'] });
   });
 
   it('accepts a provider Pick without id because the id is its input', async () => {
     const runtime = await generate([ProviderWithoutIdResolver]);
-    expect(propertyNames(runtime, 'Thing')).toEqual(['id', '$code', 'label']);
+    expect(propertyNames(runtime, 'Thing')).toEqual(['id', 'label', '$code']);
   });
 
   it('accepts an alias for ModelRef with explicit provider selections', async () => {
     const runtime = await generate([ModelRefAliasResolver]);
     expect(hasQuery(runtime, 'thing')).toBe(true);
-    expect(propertyNames(runtime, 'Thing')).toEqual(['id', '$code', 'label']);
+    expect(propertyNames(runtime, 'Thing')).toEqual(['id', 'label', '$code']);
     expect(providerFor(runtime, 'Thing', 'label')).toMatchObject({ dependencies: ['$code'] });
   });
 

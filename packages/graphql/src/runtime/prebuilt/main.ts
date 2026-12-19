@@ -1,6 +1,8 @@
 import type { GraphQLSchema } from 'graphql';
 import { buildSchema } from 'graphql';
 import { parseGqlScalar } from '../../authoring/scalar/main';
+import { parseInvocation } from '../invocation/main';
+import type { ValidatedModelGraph } from '../model-contract/main';
 import type {
   GeneratedGraphqlBinding,
   GeneratedGraphqlRuntime,
@@ -27,15 +29,6 @@ const parseStringRecord = (value: unknown): Record<string, string> | undefined =
   return output;
 };
 
-const parseGeneratedGraphqlBinding = (value: unknown): GeneratedGraphqlBinding | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const resolver = readProperty(record, 'resolver');
-  const method = readProperty(record, 'method');
-  if (typeof resolver !== 'string' || typeof method !== 'string') return undefined;
-  return { resolver, method };
-};
-
 const parseGeneratedGraphqlBindings = (
   value: unknown,
 ): GeneratedGraphqlRuntime['bindings'] | undefined => {
@@ -47,7 +40,7 @@ const parseGeneratedGraphqlBindings = (
     if (!fields) return undefined;
     output[typeName] = {};
     for (const [fieldName, bindingValue] of Object.entries(fields)) {
-      const binding = parseGeneratedGraphqlBinding(bindingValue);
+      const binding = parseInvocation(bindingValue);
       if (!binding) return undefined;
       output[typeName][fieldName] = binding;
     }
@@ -128,7 +121,7 @@ const addTypeChecks = (
   if (!checks) return undefined;
   const entries: [string, GeneratedGraphqlBinding][] = [];
   for (const [name, value] of Object.entries(checks)) {
-    const binding = parseGeneratedGraphqlBinding(value);
+    const binding = parseInvocation(value);
     if (!binding) return undefined;
     entries.push([name, binding]);
   }
@@ -170,9 +163,26 @@ export const parseGraphqlPrebuiltEntry = (value: unknown): GraphqlPrebuiltEntry 
   return { runtime, resolversHash };
 };
 
+export type ValidatedRuntime = Omit<GeneratedGraphqlRuntime, 'models' | 'modelFields'> & {
+  readonly graph: ValidatedModelGraph;
+};
+
 /** @throws {Error} */
-export const buildRuntimeSchema = (runtime: GeneratedGraphqlRuntime): GraphQLSchema => {
+export const prepareRuntime = (
+  source: GeneratedGraphqlRuntime,
+): { schema: GraphQLSchema; runtime: ValidatedRuntime } => {
+  const { models, modelFields, ...rest } = source;
+  const graph =
+    models === undefined && modelFields === undefined
+      ? parseGraphqlModelManifest({}, {})
+      : parseGraphqlModelManifest(models, modelFields);
+  if (!graph) throw new Error('Invalid GraphQL model manifest; rebuild the endpoint');
+  const runtime = { ...rest, graph };
   const schema = buildSchema(runtime.schemaSdl);
   validateGraphqlModelSchema(runtime, schema);
-  return schema;
+  return { schema, runtime };
 };
+
+/** @throws {Error} */
+export const buildRuntimeSchema = (source: GeneratedGraphqlRuntime): GraphQLSchema =>
+  prepareRuntime(source).schema;

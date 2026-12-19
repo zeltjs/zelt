@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_LIST_DEPTH } from '../model.types';
+import { MAX_LIST_DEPTH } from '../value/main';
 import { parseGraphqlModelManifest } from './model-manifest.lib';
 
-const id = { name: 'id', optional: false, value: { kind: 'scalar', name: 'string' } };
+const descriptor = (type: unknown, nullable = false, undefinable = false) => ({
+  type,
+  nullable,
+  undefinable,
+});
+const id = {
+  name: 'id',
+  visibility: 'public',
+  optional: false,
+  value: descriptor({ kind: 'scalar', name: 'string' }),
+};
 const provider = { resolver: 'Users', method: 'provide' };
 const model = { kind: 'identity', properties: [id] };
-const group = { provider, mode: 'batch', dependencies: ['id'], outputs: ['label'] };
+const group = { invocation: provider, mode: 'batch', dependencies: ['id'], outputs: ['label'] };
 const grouped = { kind: 'grouped', properties: [id, { ...id, name: 'label' }], providers: [group] };
 const models = { User: model };
 const query = { kind: 'query', target: 'User', shape: { kind: 'one', nullable: false } };
@@ -21,7 +31,7 @@ const fields = { Query: { user: query }, User: { friends: relation } };
 const parseValue = (value: unknown) =>
   parseGraphqlModelManifest(
     {
-      User: { ...grouped, properties: [id, { name: 'label', optional: false, value }] },
+      User: { ...grouped, properties: [id, { ...id, name: 'label', value }] },
     },
     fields,
   );
@@ -33,14 +43,20 @@ describe('GraphQL model manifest boundary', () => {
         providers: [{ ...group, outputs: ['$private', 'values'] }],
         properties: [
           id,
-          { name: '$private', optional: true, value: { kind: 'opaque' } },
+          {
+            name: '$private',
+            visibility: 'private',
+            optional: true,
+            value: descriptor({ kind: 'opaque' }),
+          },
           {
             name: 'values',
+            visibility: 'public',
             optional: false,
-            value: {
-              kind: 'nullable',
-              inner: { kind: 'array', item: { kind: 'scalar', name: 'number' } },
-            },
+            value: descriptor(
+              { kind: 'array', item: descriptor({ kind: 'scalar', name: 'number' }) },
+              true,
+            ),
           },
         ],
       },
@@ -55,8 +71,9 @@ describe('GraphQL model manifest boundary', () => {
   it('keeps primitive validation descriptors private', () => {
     const dependency = {
       name: '$limit',
+      visibility: 'private',
       optional: false,
-      value: { kind: 'primitive', name: 'number' },
+      value: descriptor({ kind: 'primitive', name: 'number' }),
     };
     const parse = (name: string) =>
       parseGraphqlModelManifest(
@@ -94,7 +111,7 @@ describe('GraphQL model manifest boundary', () => {
     const idModels = {
       User: {
         ...model,
-        properties: [{ ...id, value: { kind: 'scalar', name: 'ID' } }],
+        properties: [{ ...id, value: descriptor({ kind: 'scalar', name: 'ID' }) }],
       },
     };
     expect(parseGraphqlModelManifest(idModels, fields)?.models).toEqual(idModels);
@@ -112,8 +129,22 @@ describe('GraphQL model manifest boundary', () => {
 
   it.each([
     { kind: 'provided', provider, mode: 'batch', properties: [id] },
-    { ...grouped, providers: [{ ...group, provider: { resolver: 'Users' } }] },
+    { ...grouped, providers: [{ ...group, invocation: { resolver: 'Users' } }] },
     { ...grouped, providers: [{ ...group, mode: 'invalid' }] },
+    { ...grouped, providers: [{ ...group, invocation: { ...provider, resultMode: 'unknown' } }] },
+    { ...grouped, providers: [{ ...group, dependencies: ['id', 'label'] }] },
+    { ...grouped, providers: [{ ...group, outputs: ['label', 'label'] }] },
+    { ...grouped, providers: [{ ...group, dependencies: ['id', 'id'] }] },
+    { ...grouped, properties: [id, { ...id, name: 'label', visibility: 'unknown' }] },
+    {
+      ...grouped,
+      properties: [
+        id,
+        { ...id, name: 'label', visibility: 'private', value: descriptor({ kind: 'opaque' }) },
+      ],
+    },
+    { ...model, properties: [{ ...id, value: { ...id.value, nullable: true } }] },
+    { ...model, properties: [{ ...id, value: { ...id.value, undefinable: true } }] },
     { ...grouped, providers: [{ ...group, mode: undefined }] },
     { ...grouped, providers: [{ ...group, outputs: ['id'] }] },
     { ...grouped, providers: [{ ...group, dependencies: ['friends'] }] },
@@ -123,8 +154,8 @@ describe('GraphQL model manifest boundary', () => {
     { ...model, properties: [] },
     { ...model, properties: [id, id] },
     { ...model, properties: [{ ...id, optional: true }] },
-    { ...model, properties: [{ ...id, value: { kind: 'scalar', name: 'number' } }] },
-    { ...model, properties: [{ ...id, value: { kind: 'scalar', name: 'unknown' } }] },
+    { ...model, properties: [{ ...id, value: descriptor({ kind: 'scalar', name: 'number' }) }] },
+    { ...model, properties: [{ ...id, value: descriptor({ kind: 'scalar', name: 'unknown' }) }] },
     { ...model, properties: [{ ...id, value: { kind: 'array' } }] },
     { ...model, properties: [{ ...id, value: { kind: 'nullable' } }] },
     { ...model, properties: [{ ...id, value: { kind: 'invalid' } }] },
@@ -191,21 +222,50 @@ describe('GraphQL model manifest boundary', () => {
     });
   });
 
+  it('rejects cycles spanning multiple provider groups', () => {
+    const cyclic = {
+      kind: 'grouped',
+      properties: [id, { ...id, name: 'a' }, { ...id, name: 'b' }],
+      providers: [
+        { ...group, dependencies: ['id', 'a'], outputs: ['b'] },
+        {
+          ...group,
+          invocation: { ...provider, method: 'other' },
+          dependencies: ['id', 'b'],
+          outputs: ['a'],
+        },
+      ],
+    };
+    expect(parseGraphqlModelManifest({ User: cyclic }, fields)).toBeUndefined();
+  });
+
+  it.each(['async', 'mixed'])(
+    'preserves the %s invocation contract separately from provider cardinality',
+    (resultMode) => {
+      const named = { ...provider, resultMode };
+      const rows = { User: { ...grouped, providers: [{ ...group, invocation: named }] } };
+      expect(parseGraphqlModelManifest(rows, fields)?.models).toEqual(rows);
+    },
+  );
+
   it('counts only arrays when bounding optional and nullable lists', () => {
-    const both = (inner: unknown) => ({ kind: 'optional', inner: { kind: 'nullable', inner } });
-    let value = both(id.value);
-    for (let i = 0; i < MAX_LIST_DEPTH; i++) value = both({ kind: 'array', item: value });
+    let value = descriptor({ kind: 'scalar', name: 'number' }, true, true);
+    for (let i = 0; i < MAX_LIST_DEPTH; i++)
+      value = descriptor({ kind: 'array', item: value }, true, true);
     expect(parseValue(value)).toBeDefined();
-    expect(parseValue({ kind: 'array', item: value })).toBeUndefined();
+    expect(parseValue(descriptor({ kind: 'array', item: value }))).toBeUndefined();
   });
 
   it.each([
-    { kind: 'nullable', inner: { kind: 'nullable', inner: id.value } },
-    { kind: 'optional', inner: { kind: 'optional', inner: id.value } },
-    { kind: 'nullable', inner: { kind: 'optional', inner: id.value } },
-    { kind: 'optional', inner: { kind: 'array', item: { kind: 'opaque' } } },
-    { kind: 'nullable', inner: { kind: 'primitive', name: 'number' } },
-  ])('rejects malformed wrappers and nested private values', (value) => {
+    { kind: 'nullable', inner: id.value },
+    { type: id.value.type, nullable: true },
+    { type: id.value.type, undefinable: true },
+    { ...id.value, nullable: 0 },
+    { ...id.value, undefinable: 'yes' },
+    descriptor({ kind: 'nullable', inner: id.value }),
+    descriptor({ kind: 'array', item: descriptor({ kind: 'opaque' }) }),
+    descriptor({ kind: 'primitive', name: 'number' }),
+  ])('rejects malformed attributes and nested private values', (value) => {
     expect(parseValue(value)).toBeUndefined();
   });
 });

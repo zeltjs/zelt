@@ -55,19 +55,18 @@ const readModelProperty = (
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
   const type = reader.checker.getTypeOfSymbol(symbol);
   if (name.startsWith('$'))
-    return map(readDependency(type, reader), (value) => ({ name, optional, value }));
+    return map(readDependency(type, reader), (value) => ({
+      name,
+      optional,
+      visibility: 'private',
+      value,
+    }));
   if (!isPublicName(name)) return rejected(`invalid public property ${name}`);
   const result = readModelValue(type, reader, ctx, model.name, name);
   if (result.kind === 'rejected')
     return rejected(`unsupported public property ${model.name}.${name}: ${result.reason}`);
-  return ok({ name, optional, value: result.value });
+  return ok({ name, optional, visibility: 'public', value: result.value });
 };
-
-const isScalarId = (property: GraphqlModelProperty): boolean =>
-  property.name === 'id' &&
-  !property.optional &&
-  property.value.kind === 'scalar' &&
-  (property.value.name === 'ID' || property.value.name === 'string');
 
 export const readModelDefinition = (
   plan: ModelPlan,
@@ -75,13 +74,12 @@ export const readModelDefinition = (
   ctx: import('../../output/codegen').GraphqlTypeContext,
 ): Result<GraphqlModelDefinition> => {
   const properties: GraphqlModelProperty[] = [];
-  for (const key of plan.keys) {
+  for (const key of plan.declaration.properties.keys()) {
+    if (plan.relations.has(key)) continue;
     const property = readModelProperty(plan.declaration, key, reader, ctx);
     if (property.kind === 'rejected') return property;
     properties.push(property.value);
   }
-  if (!properties.some(isScalarId))
-    return rejected(`model ${plan.declaration.name} requires a non-null scalar id`);
   return ok(
     plan.providers.length === 0
       ? { kind: 'identity', properties }
@@ -91,6 +89,6 @@ export const readModelDefinition = (
 
 export type ModelPlan = {
   readonly declaration: ModelDeclaration;
-  readonly keys: readonly string[];
+  readonly relations: ReadonlySet<string>;
   readonly providers: readonly GraphqlProvider[];
 };

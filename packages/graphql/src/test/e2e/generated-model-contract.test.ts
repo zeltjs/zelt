@@ -228,15 +228,13 @@ beforeEach(() => {
 });
 
 it.each([
-  [DuplicateColumnResolver, 'duplicate field GeneratedUser.firstName'],
-  [WrongMapKeyResolver, 'Map key must match model id type'],
-  [UnsupportedComputedResolver, 'unsupported public property OpaqueModel.date'],
-  [BigintComputedResolver, 'unsupported public property BigModel.big'],
-  [MissingAugmentedResolver, 'GeneratedUser.displayName has no resolver'],
-])('rejects invalid generated-model extensions: %s', async (resolver, message) => {
-  await expect(generateGraphqlRuntimeForResolvers([resolver], { tsconfig })).rejects.toThrow(
-    message,
-  );
+  [[DuplicateColumnResolver, PostResolver], 'duplicate field GeneratedUser.firstName'],
+  [[WrongMapKeyResolver], 'Map key must match model id type'],
+  [[UnsupportedComputedResolver], 'unsupported public property OpaqueModel.date'],
+  [[BigintComputedResolver], 'unsupported public property BigModel.big'],
+  [[MissingAugmentedResolver, PostResolver], 'GeneratedUser.displayName has no resolver'],
+] as const)('rejects invalid generated-model extensions: %s', async (classes, message) => {
+  await expect(generateGraphqlRuntimeForResolvers(classes, { tsconfig })).rejects.toThrow(message);
 });
 
 it('preserves generic ID assignability and rejects incompatible brands', () => {

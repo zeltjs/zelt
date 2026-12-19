@@ -217,7 +217,10 @@ resolution. Both carry `{ id }` at runtime. A query returning a plain Pick
 now exposes exactly the selected properties. Keep Pick for provider inputs,
 provider outputs and relation inputs. Regenerate Drizzle resolvers and prebuilt
 files after upgrading. Prebuilt models in the old `provided` or `computed`
-formats must be regenerated.
+formats must be regenerated. Regenerate prebuilt files containing model
+properties as well. Each value now records null and undefined separately at
+each list level. An optional property may be absent even when a present value
+must be defined.
 
 Replace `@ResolveField()` methods on models with
 `@ResolveMultiField()` and return an object even for one field. Replace full
@@ -303,6 +306,12 @@ Regenerate prebuilt files after migrating from field-based inference. A
 union of `ModelRef<Model>` references is unsupported. Code-first GraphQL
 methods cannot be overloaded. Only the method's outer return value may
 be asynchronous. Resolve promises inside objects and lists before returning.
+
+A method declared to always return a promise can return a `PromiseLike<T>`.
+When a provider can return either a row or a promise, use a native promise
+for its asynchronous branch. Zelt checks for native promises without reading
+a synchronous row's `then` property. For a custom thenable, declare the method
+as always asynchronous and wrap synchronous results in a promise.
 
 ## HTTP transport and dependencies
 

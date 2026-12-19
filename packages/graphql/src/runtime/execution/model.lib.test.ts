@@ -1,6 +1,7 @@
 import { runInNewContext } from 'node:vm';
 import { buildSchema, defaultFieldResolver, graphql } from 'graphql';
 import { describe, expect, it } from 'vitest';
+import { resolveInvocation } from '../invocation/main';
 import type {
   GraphqlModelBinding,
   GraphqlModelFields,
@@ -8,6 +9,7 @@ import type {
   GraphqlModels,
   GraphqlProvider,
 } from '../model.types';
+import { validateModelGraph } from '../model-contract/main';
 import { createGraphqlModelExecution } from './model.lib';
 
 const binding = (method: string): GraphqlModelBinding => ({ resolver: 'Users', method });
@@ -32,20 +34,30 @@ const provider = (
   dependencies: readonly string[],
   outputs: readonly string[] = [method],
 ): GraphqlProvider => ({
-  provider: binding(method),
+  invocation: binding(method),
   mode,
   dependencies,
   outputs,
 });
-const textProperty = (name: string): GraphqlModelProperty => ({
-  name,
-  optional: false,
-  value: { kind: 'scalar', name: 'string' },
-});
+const textProperty = (name: string): GraphqlModelProperty =>
+  name.startsWith('$')
+    ? {
+        name,
+        optional: false,
+        visibility: 'private',
+        value: { type: { kind: 'primitive', name: 'string' }, nullable: false, undefinable: false },
+      }
+    : {
+        name,
+        optional: false,
+        visibility: 'public',
+        value: { type: { kind: 'scalar', name: 'string' }, nullable: false, undefinable: false },
+      };
 const idProperty: GraphqlModelProperty = {
   name: 'id',
   optional: false,
-  value: { kind: 'scalar', name: 'ID' },
+  visibility: 'public',
+  value: { type: { kind: 'scalar', name: 'ID' }, nullable: false, undefinable: false },
 };
 const provide = provider('provide', 'batch', ['id'], ['name', '$friend']);
 const labelProvider = provider('label', 'single', ['name']);
@@ -94,6 +106,11 @@ const schema = buildSchema(`
   type User { id: ID!, name: String!, label: String!, shout: String!, maybeLabel: String, friend: User, peers: [User!]! }
 `);
 type Invocation = { readonly method: string; readonly positional: readonly unknown[] };
+const graphOf = (models: GraphqlModels, fields: GraphqlModelFields) => {
+  const result = validateModelGraph(models, fields);
+  if (result.kind === 'rejected') throw new Error(result.reason);
+  return result.value;
+};
 const fixture = (
   overrides: Readonly<Record<string, (positional: readonly unknown[]) => unknown>> = {},
   definitions: GraphqlModels = models,
@@ -136,15 +153,14 @@ const fixture = (
   };
   const execute = async (source: string) => {
     const operation = createGraphqlModelExecution({
-      models: definitions,
-      modelFields: fieldDefinitions,
+      graph: graphOf(definitions, fieldDefinitions),
       bindings: bindingsOf(fieldDefinitions),
       invoke: async (selected, positional) => {
         calls.push({ method: selected.method, positional });
         const method = methods[selected.method];
         if (!method) throw new Error('Missing fixture method');
         const value: unknown = method(positional);
-        return { value };
+        return resolveInvocation(selected, { value });
       },
     });
     return graphql({
@@ -209,7 +225,8 @@ describe('model execution contracts', () => {
         {
           name: 'nickname',
           optional: true,
-          value: { kind: 'optional', inner: { kind: 'scalar', name: 'string' } },
+          visibility: 'public',
+          value: { nullable: false, undefinable: true, type: { kind: 'scalar', name: 'string' } },
         },
       ],
     );
@@ -504,7 +521,8 @@ describe('model execution contracts', () => {
           {
             name: 'maybeLabel',
             optional: false,
-            value: { kind: 'nullable', inner: { kind: 'scalar', name: 'string' } },
+            visibility: 'public',
+            value: { nullable: true, undefinable: false, type: { kind: 'scalar', name: 'string' } },
           },
         ],
       );
@@ -569,41 +587,44 @@ describe('model execution contracts', () => {
   it.each([
     {
       optional: false,
-      value: { kind: 'optional', inner: { kind: 'scalar', name: 'string' } },
+      value: { nullable: false, undefinable: true, type: { kind: 'primitive', name: 'string' } },
       supplied: { $friend: undefined },
       valid: true,
     },
     {
       optional: false,
-      value: { kind: 'optional', inner: { kind: 'scalar', name: 'string' } },
+      value: { nullable: false, undefinable: true, type: { kind: 'primitive', name: 'string' } },
       supplied: {},
       valid: false,
     },
     {
       optional: false,
-      value: { kind: 'optional', inner: { kind: 'scalar', name: 'string' } },
+      value: { nullable: false, undefinable: true, type: { kind: 'primitive', name: 'string' } },
       supplied: { $friend: null },
       valid: false,
     },
     {
       optional: true,
-      value: { kind: 'optional', inner: { kind: 'scalar', name: 'string' } },
+      value: { nullable: false, undefinable: true, type: { kind: 'primitive', name: 'string' } },
       supplied: {},
       valid: true,
     },
     {
       optional: false,
-      value: { kind: 'nullable', inner: { kind: 'scalar', name: 'string' } },
+      value: { nullable: true, undefinable: false, type: { kind: 'primitive', name: 'string' } },
       supplied: { $friend: null },
       valid: true,
     },
     {
       optional: false,
-      value: { kind: 'nullable', inner: { kind: 'scalar', name: 'string' } },
+      value: { nullable: true, undefinable: false, type: { kind: 'primitive', name: 'string' } },
       supplied: { $friend: undefined },
       valid: false,
     },
-  ] satisfies readonly (Omit<GraphqlModelProperty, 'name'> & {
+  ] satisfies readonly (Pick<
+    Extract<GraphqlModelProperty, { visibility: 'private' }>,
+    'optional' | 'value'
+  > & {
     supplied: object;
     valid: boolean;
   })[])(
@@ -614,7 +635,11 @@ describe('model execution contracts', () => {
           { ...provide, outputs: ['$friend'] },
           { ...labelProvider, dependencies: ['$friend'] },
         ],
-        [idProperty, { name: '$friend', optional, value }, textProperty('label')],
+        [
+          idProperty,
+          { name: '$friend', visibility: 'private', optional, value },
+          textProperty('label'),
+        ],
       );
       const { execute } = fixture(
         {
@@ -687,20 +712,22 @@ describe('model execution contracts', () => {
   it('keeps identical IDs in different model caches independent', async () => {
     const calls: string[] = [];
     const execution = createGraphqlModelExecution({
-      models: {
-        User: models.User,
-        Other: {
-          kind: 'grouped',
-          providers: [provider('otherProvider', 'batch', ['id'], ['name'])],
-          properties: models.User.properties.slice(0, 2),
+      graph: graphOf(
+        {
+          User: models.User,
+          Other: {
+            kind: 'grouped',
+            providers: [provider('otherProvider', 'batch', ['id'], ['name'])],
+            properties: models.User.properties.slice(0, 2),
+          },
         },
-      },
-      modelFields: {
-        Query: {
-          first: { kind: 'query', target: 'User', shape: { kind: 'one', nullable: false } },
-          second: { kind: 'query', target: 'Other', shape: { kind: 'one', nullable: false } },
+        {
+          Query: {
+            first: { kind: 'query', target: 'User', shape: { kind: 'one', nullable: false } },
+            second: { kind: 'query', target: 'Other', shape: { kind: 'one', nullable: false } },
+          },
         },
-      },
+      ),
       bindings: {},
       invoke: async (selected) => {
         calls.push(selected.method);

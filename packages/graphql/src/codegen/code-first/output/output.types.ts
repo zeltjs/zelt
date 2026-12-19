@@ -1,15 +1,6 @@
-/**
- * A GraphQL output type decided once from its source type.
- * Nullability wraps a base type and never decides which base type it is.
- */
-export type GraphqlOutput = GraphqlNullableOutput | GraphqlBaseOutput;
+import type { Value } from '../../../runtime/value/main';
 
-/** Runtime validation tells `null` from `undefined`; the SDL has one nullable marker. */
-export type GraphqlNullableOutput = {
-  kind: 'nullable';
-  readonly accepts: 'null' | 'undefined' | 'both';
-  readonly inner: GraphqlBaseOutput;
-};
+export type GraphqlOutput = Value<GraphqlBaseOutput>;
 
 export type GraphqlBaseOutput =
   | { kind: 'scalar'; readonly name: 'string' | 'number' | 'boolean' }
@@ -21,7 +12,6 @@ export type GraphqlBaseOutput =
       readonly name: string | undefined;
       readonly values: readonly string[];
     }
-  | { kind: 'list'; readonly items: GraphqlOutput }
   | GraphqlObjectOutput
   | GraphqlUnionOutput
   /** A type defined elsewhere in the schema, referenced by name. */

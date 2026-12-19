@@ -1,4 +1,10 @@
-import type { GraphqlModelDefinition, GraphqlModelField } from '../../../runtime/model.types';
+import type {
+  GraphqlModelBinding,
+  GraphqlModelFields,
+  GraphqlModels,
+} from '../../../runtime/model.types';
+import type { ValidatedModelGraph } from '../../../runtime/model-contract/main';
+import { validateModelGraph } from '../../../runtime/model-contract/main';
 import { readModelDefinition } from './declaration/main';
 import type { ModelOperation } from './operation/main';
 import { readModelOperation } from './operation/main';
@@ -6,9 +12,8 @@ import { resolveOwnership } from './ownership.lib';
 import type { ModelResolverInput } from './resolver.types';
 
 export type ModelAnalysis = {
-  readonly models: Record<string, GraphqlModelDefinition>;
-  readonly fields: Record<string, Record<string, GraphqlModelField>>;
-  readonly bindings: Record<string, Record<string, { resolver: string; method: string }>>;
+  readonly graph: ValidatedModelGraph;
+  readonly bindings: Record<string, Record<string, GraphqlModelBinding>>;
   /** Method names per resolver that are served as model operations; others are direct values. */
   readonly modelMethods: ReadonlyMap<string, ReadonlySet<string>>;
 };
@@ -42,6 +47,12 @@ const groupByResolver = (
 const record = <T, U>(entries: ReadonlyMap<string, T>, map: (value: T) => U): Record<string, U> =>
   Object.fromEntries([...entries].map(([key, value]) => [key, map(value)]));
 
+/** @throws {Error} from codegen.ts:fail */
+const validated = (models: GraphqlModels, fields: GraphqlModelFields): ValidatedModelGraph => {
+  const graph = validateModelGraph(models, fields);
+  return graph.kind === 'ok' ? graph.value : fail(graph.reason);
+};
+
 /**
  * Validates model resolvers against the model types they reference and produces the single
  * representation that both SDL rendering and the runtime manifest consume.
@@ -54,7 +65,7 @@ export const analyzeGraphqlModels = (
 ): ModelAnalysis => {
   const operations = inputs.flatMap(modelOperations);
   const [first] = inputs;
-  if (!first) return { models: {}, fields: {}, bindings: {}, modelMethods: new Map() };
+  if (!first) return { graph: validated({}, {}), bindings: {}, modelMethods: new Map() };
   const contract = resolveOwnership(operations, first);
   if (contract.kind === 'rejected') fail(contract.reason);
   const { models, fields } = contract.value;
@@ -63,11 +74,13 @@ export const analyzeGraphqlModels = (
     typeCtx.definitions.set(name, { kind: 'model' });
   }
   return {
-    models: record(models, (plan) => {
-      const definition = readModelDefinition(plan, first, typeCtx);
-      return definition.kind === 'ok' ? definition.value : fail(definition.reason);
-    }),
-    fields: record(fields, (owned) => record(owned, ({ field }) => field)),
+    graph: validated(
+      record(models, (plan) => {
+        const definition = readModelDefinition(plan, first, typeCtx);
+        return definition.kind === 'ok' ? definition.value : fail(definition.reason);
+      }),
+      record(fields, (owned) => record(owned, ({ field }) => field)),
+    ),
     bindings: record(fields, (owned) => record(owned, ({ binding }) => binding)),
     modelMethods: groupByResolver(operations),
   };

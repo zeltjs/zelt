@@ -1,7 +1,7 @@
 import { hasGraphqlArgsCall } from '../arguments/main';
 import type { ModelMethod, TypeCheckBinding } from '../model/resolver.types';
 import type { ModelTypeReader } from '../model/typescript/main';
-import { awaited } from '../model/typescript/main';
+import { awaited, isPromiseLike } from '../model/typescript/main';
 import { isPublicName } from '../names/main';
 import { readTypeCheck } from './type-check.lib';
 
@@ -63,8 +63,32 @@ const inspectMethod = (
   if (!signature) throw new Error(`Cannot read GraphQL signature for ${name}`);
   const declared = signature.getReturnType();
   const returnType = awaited(declared, reader);
-  return { declaration, signature, returnType, awaitResult: declared !== returnType };
+  const mode = resultMode(declared, returnType, reader);
+  return { declaration, signature, returnType, mode };
 };
+
+const resultMode = (
+  declared: import('typescript').Type,
+  returned: import('typescript').Type,
+  reader: ModelTypeReader,
+): 'async' | 'mixed' | undefined => {
+  if (declared === returned) return undefined;
+  const { Null, Undefined } = reader.ts.TypeFlags;
+  if (
+    declared.isUnion() &&
+    declared.types.some(
+      (type) => !(type.flags & (Null | Undefined)) && !isPromiseLike(type, reader),
+    )
+  )
+    return 'mixed';
+  return 'async';
+};
+
+const invocationOf = (
+  resolver: string,
+  method: string,
+  resultMode: 'async' | 'mixed' | undefined,
+) => (resultMode ? { resolver, method, resultMode } : { resolver, method });
 
 const operationName = (fieldName: unknown, method: string): string =>
   typeof fieldName === 'string' ? fieldName : method;
@@ -84,11 +108,12 @@ export const readOperations = (
     const decorated = decoration(props);
     if (!decorated) return [];
     const { kind, fieldName } = decorated;
-    const inspected = inspectMethod(instance, name, kind, reader);
+    const { mode, ...inspected } = inspectMethod(instance, name, kind, reader);
+    const invocation = invocationOf(resolver, name, mode);
     if (kind === 'isTypeOf') {
       const result = readTypeCheck(inspected, reader);
       if (result.kind === 'rejected') throw new Error(`${resolver}.${name}: ${result.reason}`);
-      typeChecks.push({ target: result.value, resolver, method: name });
+      typeChecks.push({ target: result.value, invocation });
       return [];
     }
     const field = operationName(fieldName, name);
@@ -101,6 +126,7 @@ export const readOperations = (
         kind,
         fieldName: field,
         ...inspected,
+        invocation,
         hasArgs: hasGraphqlArgsCall(
           inspected.declaration,
           inspected.declaration.getSourceFile(),

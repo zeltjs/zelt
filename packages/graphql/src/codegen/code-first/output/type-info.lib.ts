@@ -1,6 +1,6 @@
 import type { TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { match } from 'ts-pattern';
-import { acceptNullish, nullishAccepts } from './nullable.lib';
+import { descendList, MAX_LIST_DEPTH } from '../../../runtime/value/main';
 import type { GraphqlBaseOutput, GraphqlOutput } from './output.types';
 
 type PrimitiveName = 'string' | 'number' | 'boolean';
@@ -17,16 +17,23 @@ const scalar = (name: PrimitiveName): GraphqlBaseOutput => ({ kind: 'scalar', na
  * @throws {Error}
  */
 export const fromTypeInfo = (type: TypeInfo): GraphqlOutput =>
-  readInfo(type.kind === 'promise' ? type.inner : type);
+  readInfo(type.kind === 'promise' ? type.inner : type, 0);
 
 /** @throws {Error} */
-const readInfo = (type: TypeInfo): GraphqlOutput => {
-  if (type.kind !== 'union') return base(type);
+const readInfo = (type: TypeInfo, depth: number): GraphqlOutput => {
+  if (type.kind !== 'union')
+    return { type: base(type, depth), nullable: false, undefinable: false };
   const rest = type.types.filter((member) => !isNullish(member));
   const [only] = rest;
-  const inner = only && rest.length === 1 ? readInfo(only) : base({ ...type, types: rest });
-  const accepts = nullishAccepts(includes(type.types, 'null'), includes(type.types, 'undefined'));
-  return accepts ? acceptNullish(inner, accepts) : inner;
+  const inner =
+    only && rest.length === 1
+      ? readInfo(only, depth)
+      : { type: base({ ...type, types: rest }, depth), nullable: false, undefinable: false };
+  return {
+    type: inner.type,
+    nullable: inner.nullable || includes(type.types, 'null'),
+    undefinable: inner.undefinable || includes(type.types, 'undefined'),
+  };
 };
 
 const includes = (types: readonly TypeInfo[], name: 'null' | 'undefined'): boolean =>
@@ -38,25 +45,29 @@ const literalScalar = (value: string | number | boolean): GraphqlBaseOutput => {
 };
 
 /** @throws {Error} */
-const base = (type: TypeInfo): GraphqlBaseOutput =>
+const base = (type: TypeInfo, depth: number): GraphqlOutput['type'] =>
   match(type)
-    .returnType<GraphqlBaseOutput>()
+    .returnType<GraphqlOutput['type']>()
     .with({ kind: 'primitive' }, (t) => {
       if (t.type === 'null' || t.type === 'undefined')
         throw new Error(`Bare ${t.type} GraphQL output type is not supported`);
       return scalar(t.type);
     })
     .with({ kind: 'literal' }, (t) => literalScalar(t.value))
-    .with({ kind: 'array' }, (t) => ({ kind: 'list', items: readInfo(t.items) }))
+    .with({ kind: 'array' }, (t) => {
+      const next = descendList(depth);
+      if (next === undefined) throw new Error(`output exceeds ${MAX_LIST_DEPTH} nested lists`);
+      return { kind: 'array', item: readInfo(t.items, next) };
+    })
     .with({ kind: 'object' }, (t) => ({
       kind: 'object',
       name: undefined,
       source: t,
       fields: t.properties.map((property) => {
-        const value = readInfo(property.type);
+        const value = readInfo(property.type, 0);
         return {
           name: property.name,
-          type: property.optional ? acceptNullish(value, 'undefined') : value,
+          type: property.optional ? { ...value, undefinable: true } : value,
         };
       }),
       typename: undefined,

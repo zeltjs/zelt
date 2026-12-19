@@ -1,165 +1,129 @@
 import { match, P } from 'ts-pattern';
+import { parseInvocation } from '../invocation/main';
 import type {
-  GraphqlModelBinding,
   GraphqlModelDefinition,
   GraphqlModelField,
-  GraphqlModelFields,
   GraphqlModelProperty,
   GraphqlModelResultShape,
-  GraphqlModels,
-  GraphqlModelValue,
   GraphqlProvider,
 } from '../model.types';
-import { MAX_LIST_DEPTH } from '../model.types';
+import type { ValidatedModelGraph } from '../model-contract/main';
+import { validateModelGraph } from '../model-contract/main';
+import type { GraphqlOutputBase, GraphqlPrivateBase, Value } from '../value/main';
+import { descendList } from '../value/main';
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value))
     : undefined;
 
-const parseBinding = (value: unknown): GraphqlModelBinding | undefined => {
-  const entry = record(value);
-  if (!entry || typeof entry['resolver'] !== 'string' || typeof entry['method'] !== 'string') {
-    return undefined;
-  }
-  return { resolver: entry['resolver'], method: entry['method'] };
-};
-
-const unwrap = (entry: Record<string, unknown> | undefined, kind: 'optional' | 'nullable') => {
-  const present = entry?.['kind'] === kind;
-  return { present, value: present ? record(entry['inner']) : entry };
-};
-
-// Each level can be optional, nullable, or both. Only arrays consume the list budget.
-const parseValue = (
-  value: unknown,
-  internal: boolean,
-  listDepth = 0,
-): GraphqlModelValue | undefined => {
-  const optional = unwrap(record(value), 'optional');
-  const nullable = unwrap(optional.value, 'nullable');
-  if (!nullable.value) return undefined;
-  const base = parseBase(nullable.value, internal, listDepth);
-  if (!base) return undefined;
-  const inner: GraphqlModelValue = nullable.present ? { kind: 'nullable', inner: base } : base;
-  return optional.present ? { kind: 'optional', inner } : inner;
-};
-
-const parseBase = (
-  entry: Record<string, unknown>,
-  internal: boolean,
-  listDepth: number,
-): GraphqlModelValue | undefined => {
-  if (entry['kind'] === 'array') {
-    if (listDepth >= MAX_LIST_DEPTH) return undefined;
-    const item = parseValue(entry['item'], internal, listDepth + 1);
-    return item ? { kind: 'array', item } : undefined;
-  }
-  if (!internal && (entry['kind'] === 'primitive' || entry['kind'] === 'opaque')) return undefined;
-  return match(entry)
-    .returnType<GraphqlModelValue | undefined>()
+const parseOutput = (value: unknown) =>
+  match(value)
+    .returnType<GraphqlOutputBase | undefined>()
     .with({ kind: 'customScalar', name: P.string }, ({ name }) => ({ kind: 'customScalar', name }))
     .with({ kind: P.union('enum', 'object'), name: P.string }, ({ kind, name }) => ({ kind, name }))
-    .with({ kind: 'primitive', name: P.union('string', 'number', 'boolean') }, ({ name }) => ({
-      kind: 'primitive',
-      name,
-    }))
-    .with({ kind: 'opaque' }, () => ({ kind: 'opaque' }))
     .with({ kind: 'scalar', name: P.union('ID', 'string', 'number', 'boolean') }, ({ name }) => ({
       kind: 'scalar',
       name,
     }))
     .otherwise(() => undefined);
+
+const parsePrivate = (value: unknown) =>
+  match(value)
+    .returnType<GraphqlPrivateBase | undefined>()
+    .with({ kind: 'primitive', name: P.union('string', 'number', 'boolean') }, ({ name }) => ({
+      kind: 'primitive',
+      name,
+    }))
+    .with({ kind: 'opaque' }, () => ({ kind: 'opaque' }))
+    .otherwise(() => undefined);
+
+const parseValue = <T extends GraphqlOutputBase | GraphqlPrivateBase>(
+  value: unknown,
+  leaf: (entry: unknown) => T | undefined,
+  depth = 0,
+): Value<T> | undefined => {
+  const entry = record(value);
+  if (!entry) return undefined;
+  const nullable = entry['nullable'];
+  const undefinable = entry['undefinable'];
+  if (typeof nullable !== 'boolean' || typeof undefinable !== 'boolean') return undefined;
+  const type = parseType(entry['type'], leaf, depth);
+  return type && { nullable, undefinable, type };
+};
+
+const parseType = <T extends GraphqlOutputBase | GraphqlPrivateBase>(
+  raw: unknown,
+  leaf: (entry: unknown) => T | undefined,
+  depth: number,
+): Value<T>['type'] | undefined => {
+  const entry = record(raw);
+  if (!entry) return undefined;
+  if (entry['kind'] !== 'array') return leaf(entry);
+  const next = descendList(depth);
+  if (next === undefined) return undefined;
+  const item = parseValue(entry['item'], leaf, next);
+  return item && { kind: 'array', item };
 };
 
 const parseProperty = (value: unknown): GraphqlModelProperty | undefined => {
   const entry = record(value);
-  if (!entry || typeof entry['name'] !== 'string' || typeof entry['optional'] !== 'boolean') {
-    return undefined;
-  }
-  const propertyValue = parseValue(entry['value'], entry['name'].startsWith('$'));
-  if (!propertyValue) return undefined;
-  return { name: entry['name'], optional: entry['optional'], value: propertyValue };
+  if (!entry) return undefined;
+  const name = entry['name'];
+  const optional = entry['optional'];
+  if (typeof name !== 'string' || typeof optional !== 'boolean') return undefined;
+  return match(entry['visibility'])
+    .returnType<GraphqlModelProperty | undefined>()
+    .with('private', (visibility) => {
+      const typed = parseValue(entry['value'], parsePrivate);
+      return typed && { name, optional, visibility, value: typed };
+    })
+    .with('public', (visibility) => {
+      const typed = parseValue(entry['value'], parseOutput);
+      return typed && { name, optional, visibility, value: typed };
+    })
+    .otherwise(() => undefined);
 };
 
-const parseProperties = (value: unknown): readonly GraphqlModelProperty[] | undefined => {
+const parseArray = <T>(
+  value: unknown,
+  parse: (item: unknown) => T | undefined,
+): readonly T[] | undefined => {
   if (!Array.isArray(value)) return undefined;
-  const properties: GraphqlModelProperty[] = [];
-  const names = new Set<string>();
+  const parsed: T[] = [];
   for (const raw of value) {
-    const property = parseProperty(raw);
-    if (!property || names.has(property.name)) return undefined;
-    names.add(property.name);
-    properties.push(property);
+    const item = parse(raw);
+    if (item === undefined) return undefined;
+    parsed.push(item);
   }
-  return properties;
+  return parsed;
 };
 
-const hasScalarId = (properties: readonly GraphqlModelProperty[]): boolean =>
-  match(properties.find((property) => property.name === 'id'))
-    .with({ optional: false, value: { kind: 'scalar', name: P.union('ID', 'string') } }, () => true)
-    .otherwise(() => false);
+const parseNames = (raw: unknown) =>
+  parseArray(raw, (name) => (typeof name === 'string' ? name : undefined));
 
 const parseGroup = (item: unknown): GraphqlProvider | undefined => {
   const group = record(item);
   if (!group) return undefined;
-  const provider = parseBinding(group['provider']);
   const mode = group['mode'];
-  const dependencies = parseDependencies(group['dependencies']);
-  const outputs = parseDependencies(group['outputs']);
-  if (!provider || !dependencies || !outputs) return undefined;
-  return providerMode({ provider, dependencies, outputs }, mode, group['awaitResult']);
-};
-
-const providerMode = (
-  group: Pick<GraphqlProvider, 'provider' | 'dependencies' | 'outputs'>,
-  mode: unknown,
-  awaitResult: unknown,
-): GraphqlProvider | undefined => {
   if (mode !== 'single' && mode !== 'batch') return undefined;
-  if (awaitResult === undefined) return { ...group, mode };
-  if (mode !== 'single' || awaitResult !== true) return undefined;
-  return { ...group, mode, awaitResult };
+  const invocation = parseInvocation(group['invocation']);
+  const dependencies = parseNames(group['dependencies']);
+  const outputs = parseNames(group['outputs']);
+  if (!invocation || !dependencies || !outputs) return undefined;
+  return { invocation, mode, dependencies, outputs };
 };
-const parseGroups = (
-  raw: unknown,
-  properties: readonly GraphqlModelProperty[],
-): GraphqlModelDefinition | undefined => {
-  if (!Array.isArray(raw)) return undefined;
-  const providers: GraphqlProvider[] = [];
-  const available = new Set(properties.map((p) => p.name));
-  const supplied = new Set(['id']);
-  for (const item of raw) {
-    const group = parseGroup(item);
-    if (!group || !validGroup(group, available, supplied)) return undefined;
-    providers.push(group);
-    for (const key of group.outputs) supplied.add(key);
-  }
-  return supplied.size === available.size ? { kind: 'grouped', providers, properties } : undefined;
-};
-const validGroup = (
-  group: GraphqlProvider,
-  available: ReadonlySet<string>,
-  supplied: ReadonlySet<string>,
-): boolean =>
-  (group.mode !== 'batch' || group.dependencies.includes('id')) &&
-  group.dependencies.every((k) => available.has(k)) &&
-  group.outputs.some((k) => k !== 'id') &&
-  group.outputs.every((k) => available.has(k) && (k === 'id' || !supplied.has(k)));
 
-const parseModel = (value: unknown): GraphqlModelDefinition | undefined => {
-  const entry = record(value);
-  const properties = entry && parseProperties(entry['properties']);
-  if (!entry || !properties || !hasScalarId(properties)) return undefined;
-  return match(entry['kind'])
-    .returnType<GraphqlModelDefinition | undefined>()
-    .with('identity', () =>
-      properties.length === 1 ? { kind: 'identity', properties } : undefined,
-    )
-    .with('grouped', () =>
-      properties.length > 1 ? parseGroups(entry['providers'], properties) : undefined,
-    )
-    .otherwise(() => undefined);
+const parseModel = (raw: unknown): GraphqlModelDefinition | undefined => {
+  const entry = record(raw);
+  if (!entry) return undefined;
+  const properties = parseArray(entry['properties'], parseProperty);
+  if (!properties) return undefined;
+  const kind = entry['kind'];
+  if (kind === 'identity') return { kind, properties };
+  if (kind !== 'grouped') return undefined;
+  const providers = parseArray(entry['providers'], parseGroup);
+  return providers && { kind, properties, providers };
 };
 
 const parseShape = (value: unknown): GraphqlModelResultShape | undefined => {
@@ -170,16 +134,6 @@ const parseShape = (value: unknown): GraphqlModelResultShape | undefined => {
     return { kind: 'many', nullable: entry['nullable'], itemNullable: entry['itemNullable'] };
   }
   return undefined;
-};
-
-const parseDependencies = (value: unknown): readonly string[] | undefined => {
-  if (!Array.isArray(value)) return undefined;
-  const dependencies: string[] = [];
-  for (const key of value) {
-    if (typeof key !== 'string' || dependencies.includes(key)) return undefined;
-    dependencies.push(key);
-  }
-  return dependencies;
 };
 
 const parseField = (value: unknown): GraphqlModelField | undefined => {
@@ -205,7 +159,7 @@ const parseRelation = (
 ): GraphqlModelField | undefined => {
   const shape = parseShape(entry['shape']);
   if (!shape) return undefined;
-  const dependencies = parseDependencies(entry['dependencies']);
+  const dependencies = parseNames(entry['dependencies']);
   return dependencies ? { kind: 'relation', target, shape, dependencies, mode } : undefined;
 };
 
@@ -224,43 +178,13 @@ const parseRecord = <T>(
   return Object.fromEntries(output);
 };
 
-const hasValidFieldReferences = (
-  models: GraphqlModels,
-  names: ReadonlySet<string>,
-  owner: string,
-  field: GraphqlModelField,
-): boolean => {
-  if (!names.has(field.target)) return false;
-  if (field.kind === 'query') return owner === 'Query';
-  const parent = models[owner];
-  if (!parent || !names.has(owner)) return false;
-  return hasValidDependencies(parent, field);
-};
-
-const hasValidDependencies = (
-  parent: GraphqlModelDefinition,
-  field: Exclude<GraphqlModelField, { kind: 'query' }>,
-): boolean => {
-  if (field.mode === 'batch' && !field.dependencies.includes('id')) return false;
-  const keys = new Set(parent.properties.map((property) => property.name));
-  return field.dependencies.every((key) => keys.has(key));
-};
-
-const hasValidReferences = (models: GraphqlModels, fields: GraphqlModelFields): boolean => {
-  const names = new Set(Object.keys(models));
-  return Object.entries(fields).every(([owner, definitions]) =>
-    Object.values(definitions).every((field) =>
-      hasValidFieldReferences(models, names, owner, field),
-    ),
-  );
-};
-
 export const parseGraphqlModelManifest = (
   modelsValue: unknown,
   fieldsValue: unknown,
-): { readonly models: GraphqlModels; readonly modelFields: GraphqlModelFields } | undefined => {
+): ValidatedModelGraph | undefined => {
   const models = parseRecord(modelsValue, parseModel);
   const modelFields = parseRecord(fieldsValue, (value) => parseRecord(value, parseField));
-  if (!models || !modelFields || !hasValidReferences(models, modelFields)) return undefined;
-  return { models, modelFields };
+  if (!models || !modelFields) return undefined;
+  const checked = validateModelGraph(models, modelFields);
+  return checked.kind === 'ok' ? checked.value : undefined;
 };

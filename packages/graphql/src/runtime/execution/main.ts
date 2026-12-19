@@ -35,8 +35,10 @@ import {
   guardGraphqlSchemaFields,
   guardTypeCheck,
 } from '../execution.errors';
-import type { GraphqlModelField, GraphqlModels } from '../model.types';
-import { buildRuntimeSchema } from '../prebuilt/main';
+import { resolveInvocation } from '../invocation/main';
+import type { GraphqlModelField } from '../model.types';
+import type { ValidatedRuntime } from '../prebuilt/main';
+import { prepareRuntime } from '../prebuilt/main';
 import type { GeneratedGraphqlBinding, GeneratedGraphqlRuntime } from '../prebuilt/manifest.types';
 import { createGraphqlModelExecution } from './model.lib';
 import { checkMutationLimit } from './mutation-limit.lib';
@@ -139,11 +141,12 @@ const createResolverInvoker = (options: CreateGraphqlExecutorOptions): InvokeRes
       if (resolverCache.get(resolverClass) === pending) resolverCache.delete(resolverClass);
       throw error;
     });
-    return captured.run(() =>
+    const result = captured.run(() =>
       runWithGraphqlArgs(args, () => ({
         value: callResolverMethod(instance, binding.method, positionalArgs),
       })),
     );
+    return resolveInvocation(binding, result);
   };
 };
 
@@ -178,8 +181,7 @@ const createBoundFieldResolver = (
     if (modelField) {
       return context.models.resolveField(typeName, fieldName, parent, args);
     }
-    const result = await invoke(binding, [], args, context.captured);
-    const value = await result.value;
+    const { value } = await invoke(binding, [], args, context.captured);
     return enumMapping ? normalizeEnumValue(value, enumMapping) : value;
   };
 };
@@ -187,12 +189,12 @@ const createBoundFieldResolver = (
 const attachTypeBindings = (
   type: GraphQLObjectType,
   bindings: Readonly<Record<string, GeneratedGraphqlBinding>>,
-  runtime: GeneratedGraphqlRuntime,
+  runtime: ValidatedRuntime,
   invoke: InvokeResolver,
 ): void => {
   const fields = type.getFields();
   const enumFields = readOwnEntry(runtime.enumFields, type.name);
-  const modelFields = readOwnEntry(runtime.modelFields, type.name);
+  const modelFields = readOwnEntry(runtime.graph.modelFields, type.name);
   for (const [fieldName, binding] of Object.entries(bindings)) {
     const field = fields[fieldName];
     if (!field) continue;
@@ -209,7 +211,7 @@ const attachTypeBindings = (
 
 const attachBindingResolvers = (
   schema: GraphQLSchema,
-  runtime: GeneratedGraphqlRuntime,
+  runtime: ValidatedRuntime,
   invoke: InvokeResolver,
 ): void => {
   for (const [typeName, bindings] of Object.entries(runtime.bindings)) {
@@ -222,11 +224,8 @@ const attachBindingResolvers = (
  * Supplied model properties have no binding, yet GraphQL parents carry only the id, so they are
  * read through the operation, which calls the provider only once a selection needs it.
  */
-const attachModelPropertyResolvers = (
-  schema: GraphQLSchema,
-  runtime: GeneratedGraphqlRuntime,
-): void => {
-  for (const [typeName, model] of Object.entries(runtime.models ?? {})) {
+const attachModelPropertyResolvers = (schema: GraphQLSchema, runtime: ValidatedRuntime): void => {
+  for (const [typeName, model] of Object.entries(runtime.graph.models)) {
     const type = schema.getType(typeName);
     if (type instanceof GraphQLObjectType)
       attachPropertyResolvers(type, model.properties, readOwnEntry(runtime.enumFields, typeName));
@@ -235,7 +234,7 @@ const attachModelPropertyResolvers = (
 
 const attachPropertyResolvers = (
   type: GraphQLObjectType,
-  properties: GraphqlModels[string]['properties'],
+  properties: ValidatedRuntime['graph']['models'][string]['properties'],
   enumFields: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined,
 ): void => {
   const graphqlFields = type.getFields();
@@ -332,8 +331,7 @@ const readTypeChecks = (
       throw new Error(`Missing GraphQL object for @IsTypeOf: ${name}`);
     /** @throws {Error} */
     const check = async (value: unknown, context: OperationContext) => {
-      const result = await invoke(binding, [value], {}, context.captured);
-      const matched = await result.value;
+      const { value: matched } = await invoke(binding, [value], {}, context.captured);
       if (typeof matched !== 'boolean')
         throw new Error(`@IsTypeOf for ${name} must return boolean`);
       return matched;
@@ -400,7 +398,7 @@ const enrichValidationErrors = (result: ExecutionResult): ExecutionResult => {
 /** @throws {Error} */
 const attachRuntimeCallbacks = (
   schema: GraphQLSchema,
-  runtime: GeneratedGraphqlRuntime,
+  runtime: ValidatedRuntime,
   invoke: InvokeResolver,
   internal: GraphqlExecutionInternalOptions,
 ): {
@@ -424,14 +422,13 @@ const attachRuntimeCallbacks = (
 };
 
 const createOperationContext = (
-  runtime: GeneratedGraphqlRuntime,
+  runtime: ValidatedRuntime,
   invoke: InvokeResolver,
   captured: CapturedContext,
 ): OperationContext => ({
   captured,
   models: createGraphqlModelExecution({
-    models: runtime.models ?? {},
-    modelFields: runtime.modelFields ?? {},
+    graph: runtime.graph,
     bindings: runtime.bindings,
     invoke: (binding, positional, fieldArgs) => invoke(binding, positional, fieldArgs, captured),
   }),
@@ -444,9 +441,9 @@ export const createGraphqlExecution = (
   options: CreateGraphqlExecutorOptions,
   internal: GraphqlExecutionInternalOptions = {},
 ): GraphqlExecution => {
-  const schema = buildRuntimeSchema(options.runtime);
+  const { schema, runtime } = prepareRuntime(options.runtime);
   const invoke = createResolverInvoker(options);
-  const callbacks = attachRuntimeCallbacks(schema, options.runtime, invoke, internal);
+  const callbacks = attachRuntimeCallbacks(schema, runtime, invoke, internal);
   const validationRules = options.validationRules ?? [];
   const allowMultipleMutations = options.allowMultipleMutations === true;
 
@@ -456,7 +453,7 @@ export const createGraphqlExecution = (
   ): Promise<ExecutionResult> => {
     const error = allowMultipleMutations ? undefined : checkMutationLimit(args);
     if (error) return { errors: [error] };
-    const context = createOperationContext(options.runtime, invoke, captured);
+    const context = createOperationContext(runtime, invoke, captured);
     const finish = callbacks.invocations.track(context);
     const fieldResolver = callbacks.fieldResolver;
     const result = await execute({ fieldResolver, ...args, schema, contextValue: context });

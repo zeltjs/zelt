@@ -1,4 +1,4 @@
-import { MAX_LIST_DEPTH } from '../../../runtime/model.types';
+import { descendList, MAX_LIST_DEPTH } from '../../../runtime/value/main';
 import { MISPLACED_MODEL_REF, readReferenceTarget } from '../model/reference/main';
 import type { ModelTypeReader } from '../model/typescript/main';
 import {
@@ -13,7 +13,6 @@ import type { Result } from '../model/typescript/read.types';
 import { map, ok, rejected } from '../model/typescript/read.types';
 import type { ScalarBrand } from '../scalar/main';
 import { readScalarBrand } from '../scalar/main';
-import { acceptNullish, nullishAccepts } from './nullable.lib';
 import type {
   GraphqlBaseOutput,
   GraphqlField,
@@ -110,9 +109,12 @@ const readType = (
   const split = withoutNullish(type, reader);
   if (split.type.flags & reader.ts.TypeFlags.Never)
     return rejected(`${typeName(type, reader)} has no non-null GraphQL type`);
-  const accepts = nullishAccepts(split.nullable, split.undefinable);
   const base = classify(split.type, type, reader, path);
-  return accepts ? map(base, (value) => acceptNullish(value, accepts)) : base;
+  return map(base, (value) => ({
+    type: value,
+    nullable: split.nullable,
+    undefinable: split.undefinable,
+  }));
 };
 
 // A nullable union may carry the only name the checker retained. A named
@@ -147,7 +149,7 @@ const classify = (
   original: Type,
   reader: OutputReader,
   path: ReadonlySet<Type>,
-): Result<GraphqlBaseOutput> => {
+): Result<GraphqlOutput['type']> => {
   const branded = readBranded(type, reader);
   if (branded) return branded;
   const primitive = primitiveName(type, reader);
@@ -165,12 +167,13 @@ const readList = (
   element: Type,
   reader: OutputReader,
   path: ReadonlySet<Type>,
-): Result<GraphqlBaseOutput> => {
+): Result<GraphqlOutput['type']> => {
   if (path.has(type)) return rejected(`recursive output type ${typeName(type, reader)}`);
-  if (path.size >= MAX_LIST_DEPTH) return rejected(`output exceeds ${MAX_LIST_DEPTH} nested lists`);
+  if (descendList(path.size) === undefined)
+    return rejected(`output exceeds ${MAX_LIST_DEPTH} nested lists`);
   return map(readType(element, reader, new Set([...path, type])), (items) => ({
-    kind: 'list',
-    items,
+    kind: 'array',
+    item: items,
   }));
 };
 
@@ -213,7 +216,7 @@ const objectUnion = (
   for (const member of type.types) {
     const result = readType(member, reader, path);
     if (result.kind === 'rejected') return result;
-    const value = result.value;
+    const value = result.value.type;
     if (value.kind !== 'object')
       return rejected(
         `unsupported union ${typeName(type, reader)}: a union must be string literals or object types`,
@@ -306,7 +309,7 @@ const fillPendingObjects = (reader: OutputReader): Result<void> => {
       const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
       next.fields.push({
         name: symbol.name,
-        type: optional ? acceptNullish(value.value, 'undefined') : value.value,
+        type: optional ? { ...value.value, undefinable: true } : value.value,
       });
     }
   }

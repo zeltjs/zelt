@@ -123,10 +123,7 @@ const registerRootMethod = async (
   const argsRendered = await renderMethodArgs(names, resolverName, method.name, options);
   const root = kind === 'query' ? 'Query' : 'Mutation';
   addRootField(state.roots[kind], root, fieldName, names.returnType, argsRendered, state.typeCtx);
-  addRuntimeBinding(state.bindings, root, fieldName, {
-    resolver: resolverName,
-    method: method.name,
-  });
+  addRuntimeBinding(state.bindings, root, fieldName, method.invocation);
 };
 
 /** @throws {Error} */
@@ -165,7 +162,7 @@ type ModelRenderContext = {
 const renderModelFields = (context: ModelRenderContext, name: string): string[] => {
   const { analysis, state } = context;
   const lines: string[] = [];
-  for (const [fieldName, field] of Object.entries(analysis.fields[name] ?? {})) {
+  for (const [fieldName, field] of Object.entries(analysis.graph.modelFields[name] ?? {})) {
     const binding = analysis.bindings[name]?.[fieldName];
     if (!binding) throw new Error(`Missing binding ${name}.${fieldName}`);
     if (field.kind !== 'relation') throw new Error(`Expected relation ${name}.${fieldName}`);
@@ -181,10 +178,10 @@ const renderModelFields = (context: ModelRenderContext, name: string): string[] 
 const renderModelDefinition = (
   context: ModelRenderContext,
   name: string,
-  model: import('../../runtime/model.types').GraphqlModelDefinition,
+  model: import('../../runtime/model-contract/main').ValidatedModel,
 ): string => {
   const lines = model.properties
-    .filter((property) => !property.name.startsWith('$'))
+    .filter((property) => property.visibility === 'public')
     .map((property) => {
       return `  ${property.name}: ${renderGraphqlModelProperty(property)}`;
     });
@@ -197,13 +194,13 @@ const renderModelDefinition = (
  */
 const registerModelQuery = async (
   context: ModelRenderContext,
-  resolverName: string,
-  methodName: string,
+  binding: import('../../runtime/model.types').GraphqlModelBinding,
   fieldName: string,
   names: MethodTypeNames | undefined,
 ): Promise<void> => {
   const { analysis, options, state } = context;
-  const field = analysis.fields['Query']?.[fieldName];
+  const { resolver: resolverName, method: methodName } = binding;
+  const field = analysis.graph.modelFields['Query']?.[fieldName];
   if (field?.kind !== 'query') throw new Error(`Missing model query ${resolverName}.${methodName}`);
   if (state.roots.query.has(fieldName))
     throw new Error(`Duplicate GraphQL root field: ${fieldName}`);
@@ -212,10 +209,7 @@ const registerModelQuery = async (
     fieldName,
     `${args}: ${renderGraphqlModelResult(field.target, field.shape)}`,
   );
-  addRuntimeBinding(state.bindings, 'Query', fieldName, {
-    resolver: resolverName,
-    method: methodName,
-  });
+  addRuntimeBinding(state.bindings, 'Query', fieldName, binding);
 };
 
 /**
@@ -226,13 +220,7 @@ const registerModelQueries = async (context: ModelRenderContext): Promise<void> 
   for (const [fieldName, binding] of Object.entries(context.analysis.bindings['Query'] ?? {})) {
     const names = context.methodTypes.get(binding.resolver);
     if (!names) throw new Error(`Missing resolver ${binding.resolver}`);
-    await registerModelQuery(
-      context,
-      binding.resolver,
-      binding.method,
-      fieldName,
-      names.get(binding.method),
-    );
+    await registerModelQuery(context, binding, fieldName, names.get(binding.method));
   }
 };
 
@@ -242,7 +230,7 @@ const registerModelQueries = async (context: ModelRenderContext): Promise<void> 
  */
 const renderModels = async (context: ModelRenderContext): Promise<string[]> => {
   const definitions: string[] = [];
-  for (const [name, model] of Object.entries(context.analysis.models)) {
+  for (const [name, model] of Object.entries(context.analysis.graph.models)) {
     definitions.push(renderModelDefinition(context, name, model));
   }
   await registerModelQueries(context);
@@ -272,8 +260,8 @@ export const generateGraphqlRuntimeForResolvers = async (
   return {
     schemaSdl,
     bindings: state.bindings,
-    ...(Object.keys(analysis.models).length
-      ? { models: analysis.models, modelFields: analysis.fields }
+    ...(Object.keys(analysis.graph.models).length
+      ? { models: analysis.graph.models, modelFields: analysis.graph.modelFields }
       : {}),
     enumFields: buildRuntimeEnumFields(state.typeCtx),
     scalars: Object.fromEntries(

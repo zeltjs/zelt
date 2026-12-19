@@ -1,5 +1,6 @@
 import type { TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
+import { MAX_LIST_DEPTH } from '../../../runtime/value/main';
 import { read } from '../../../test/fixtures/model-subject';
 import {
   convertOutput,
@@ -260,4 +261,35 @@ it('rejects infinitely expanding lists even when the type changes at each level'
     kind: 'rejected',
     reason: expect.stringContaining('nested lists'),
   });
+});
+
+it('counts array layers in inspected types without charging nullability', () => {
+  let value: TypeInfo = { kind: 'primitive', type: 'string' };
+  for (let i = 0; i < MAX_LIST_DEPTH; i++) {
+    value = {
+      kind: 'union',
+      types: [
+        { kind: 'array', items: value },
+        { kind: 'primitive', type: 'null' },
+        { kind: 'primitive', type: 'undefined' },
+      ],
+    };
+  }
+  const result = typeInfoToGraphqlType(value);
+  expect(result.type).toBe(`${'['.repeat(MAX_LIST_DEPTH)}String!${']'.repeat(MAX_LIST_DEPTH)}`);
+  expect(() => typeInfoToGraphqlType({ kind: 'array', items: value })).toThrow(/nested lists/);
+});
+
+it('starts a new list depth at an object field', () => {
+  let type: TypeInfo = { kind: 'primitive', type: 'string' };
+  for (let i = 0; i < MAX_LIST_DEPTH; i++) type = { kind: 'array', items: type };
+  const result = typeInfoToGraphqlType(
+    {
+      kind: 'array',
+      items: { kind: 'object', properties: [{ name: 'items', optional: false, type }] },
+    },
+    'Page',
+  );
+  expect(result.type).toBe('[Page!]!');
+  expect(result.definitions[0]).toContain(`items: ${'['.repeat(MAX_LIST_DEPTH)}`);
 });

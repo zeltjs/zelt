@@ -1,8 +1,8 @@
 import type { GraphqlOperationKind } from '../../../authoring/graphql.decorator';
+import type { GraphqlModelBinding } from '../../../runtime/model.types';
 export type TypeCheckBinding = {
   readonly target: import('typescript').Type;
-  readonly resolver: string;
-  readonly method: string;
+  readonly invocation: GraphqlModelBinding;
 };
 export type ModelResolverInput = {
   readonly typeChecks: readonly TypeCheckBinding[];
@@ -17,7 +17,7 @@ export type ModelMethod = {
   readonly name: string;
   readonly kind: GraphqlOperationKind;
   readonly fieldName: string;
-  readonly awaitResult: boolean;
+  readonly invocation: GraphqlModelBinding;
   readonly returnType: import('typescript').Type;
   readonly signature: import('typescript').Signature;
   readonly declaration: import('typescript').MethodDeclaration;

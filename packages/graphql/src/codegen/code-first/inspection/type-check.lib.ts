@@ -70,14 +70,14 @@ export const bindTypeChecks = (
 ): Record<string, GeneratedGraphqlBinding> => {
   const checks = new Map<string, GeneratedGraphqlBinding>();
   for (const input of inputs)
-    for (const { target, resolver, method } of input.typeChecks) {
+    for (const { target, invocation } of input.typeChecks) {
       const name = members.get(target)?.name;
       if (!name)
         throw new Error(
-          `${resolver}.${method}: @IsTypeOf requires a concrete named object type used as a union member`,
+          `${invocation.resolver}.${invocation.method}: @IsTypeOf requires a concrete named object type used as a union member`,
         );
       if (checks.has(name)) throw new Error(`Duplicate @IsTypeOf for ${name}`);
-      checks.set(name, { resolver, method });
+      checks.set(name, invocation);
     }
   for (const member of members.values())
     validateMember(member.name, member, checks.has(member.name));

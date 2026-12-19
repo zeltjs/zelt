@@ -1,27 +1,27 @@
 import DataLoader from 'dataloader';
 import { match } from 'ts-pattern';
+import type { MethodResult } from '../invocation/main';
+import { observeNativePromise } from '../invocation/main';
 import type {
   GraphqlModelBinding,
   GraphqlModelField,
-  GraphqlModelFields,
   GraphqlModelProperty,
   GraphqlModelResultShape,
   GraphqlModelScalar,
-  GraphqlModels,
   GraphqlModelValue,
   GraphqlProvider,
 } from '../model.types';
+import type { ValidatedModelGraph } from '../model-contract/main';
 
 type Source = Readonly<Record<string, unknown>>;
-type MethodResult = { readonly value: unknown };
+
 type Invoke = (
   binding: GraphqlModelBinding,
   positionalArgs: readonly unknown[],
   args: Readonly<Record<string, unknown>>,
-) => Promise<{ readonly value: unknown }>;
+) => Promise<MethodResult>;
 type Options = {
-  readonly models: GraphqlModels;
-  readonly modelFields: GraphqlModelFields;
+  readonly graph: ValidatedModelGraph;
   readonly bindings: Readonly<Record<string, Readonly<Record<string, GraphqlModelBinding>>>>;
   readonly invoke: Invoke;
 };
@@ -64,19 +64,15 @@ const matchesPrimitive = (value: unknown, name: GraphqlModelScalar): boolean =>
 const matchesOutputScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
   matchesPrimitive(value, name) && (name !== 'number' || Number.isFinite(value));
 
-const matchesValue = (value: unknown, descriptor: GraphqlModelValue): boolean =>
-  match(descriptor)
+const matchesValue = (value: unknown, descriptor: GraphqlModelValue): boolean => {
+  if (value === null) return descriptor.nullable;
+  if (value === undefined) return descriptor.undefinable;
+  return match(descriptor.type)
     .with({ kind: 'enum' }, () => typeof value === 'string')
-    .with(
-      { kind: 'object' },
-      () => typeof value === 'object' && value !== null && !Array.isArray(value),
-    )
-    .with({ kind: 'customScalar' }, () => value != null)
-    .with({ kind: 'opaque' }, () => true)
+    .with({ kind: 'object' }, () => typeof value === 'object' && !Array.isArray(value))
+    .with({ kind: 'customScalar' }, { kind: 'opaque' }, () => true)
     .with({ kind: 'primitive' }, ({ name }) => matchesPrimitive(value, name))
     .with({ kind: 'scalar' }, ({ name }) => matchesOutputScalar(value, name))
-    .with({ kind: 'nullable' }, ({ inner }) => value === null || matchesValue(value, inner))
-    .with({ kind: 'optional' }, ({ inner }) => value === undefined || matchesValue(value, inner))
     .with(
       { kind: 'array' },
       ({ item }) =>
@@ -84,6 +80,7 @@ const matchesValue = (value: unknown, descriptor: GraphqlModelValue): boolean =>
         Array.from(value).every((entry: unknown) => matchesValue(entry, item)),
     )
     .exhaustive();
+};
 
 /** @throws {Error} from model.lib.ts:nativeMap */
 const nativeMap = (value: unknown): ReadonlyMap<unknown, unknown> => {
@@ -110,22 +107,6 @@ const completeMap = (value: unknown, ids: readonly string[]): ReadonlyMap<unknow
     throw new Error('GraphQL model batch Map must contain every requested ID');
   }
   return entries;
-};
-
-// Calling the intrinsic observes native promises without touching reference extras such as `then`.
-const observeNativePromise = (value: unknown): boolean => {
-  if ((typeof value !== 'object' && typeof value !== 'function') || value === null) return false;
-  try {
-    return Boolean(
-      Promise.prototype.then.call(
-        value,
-        () => undefined,
-        () => undefined,
-      ),
-    );
-  } catch {
-    return false;
-  }
 };
 
 /** @throws {Error} from model.lib.ts:rejectPromiseMapValues */
@@ -199,7 +180,7 @@ const hydrate = (value: unknown, shape: GraphqlModelResultShape): unknown => {
  * @throws {Error} from model.lib.ts:field
  */
 const field = (operation: Operation, typeName: string, fieldName: string): GraphqlModelField => {
-  const descriptor = operation.options.modelFields[typeName]?.[fieldName];
+  const descriptor = operation.options.graph.modelFields[typeName]?.[fieldName];
   if (!descriptor) throw new Error(`GraphQL model field missing: ${typeName}.${fieldName}`);
   return descriptor;
 };
@@ -211,24 +192,6 @@ const bindingOf = (operation: Operation, typeName: string, fieldName: string) =>
   const binding = operation.options.bindings[typeName]?.[fieldName];
   if (!binding) throw new Error(`GraphQL model field binding missing: ${typeName}.${fieldName}`);
   return binding;
-};
-
-const isReferenceObject = (value: unknown): boolean =>
-  typeof value === 'object' &&
-  value !== null &&
-  !Array.isArray(value) &&
-  isModelId(Reflect.get(value, 'id'));
-
-// Preserve reference extras while accepting Promise-compatible query implementations.
-const referenceResult = async (
-  result: MethodResult,
-  shape: GraphqlModelResultShape,
-): Promise<MethodResult> => {
-  const value = result.value;
-  if (value instanceof Promise) return { value: await value };
-  const immediate = shape.kind === 'many' ? Array.isArray(value) : isReferenceObject(value);
-  if (value === null || immediate) return result;
-  return { value: await value };
 };
 
 const batchField = (
@@ -248,7 +211,7 @@ const batchField = (
         return selected;
       });
       const result = await operation.options.invoke(binding, [inputs], args);
-      const values = completeMap(await result.value, ids);
+      const values = completeMap(result.value, ids);
       return ids.map((id) => ({ value: values.get(id) }));
     },
     { batchScheduleFn: schedule },
@@ -284,12 +247,10 @@ const loadSource = async (
   id: string,
 ): Promise<ReadonlyMap<string, unknown>> => {
   const input = await dependencies(operation, model, id, group.dependencies);
-  const binding = group.provider;
+  const binding = group.invocation;
   if (group.mode === 'single') {
     const { value } = await operation.options.invoke(binding, [input], {});
-    // Awaiting an ordinary row would read an unrelated `then` getter.
-    const row = group.awaitResult || observeNativePromise(value) ? await value : value;
-    return validateSource(model, properties, id, row);
+    return validateSource(model, properties, id, value);
   }
   const entry = batchField(
     operation,
@@ -310,14 +271,14 @@ const readProperty = async (
   name: string,
 ): Promise<Slot> => {
   if (name === 'id') return { present: true, value: id };
-  const definition = operation.options.models[model];
+  const definition = operation.options.graph.models[model];
   const group =
     definition?.kind === 'grouped'
       ? definition.providers.find((item) => item.outputs.includes(name))
       : undefined;
   if (!group || !definition)
     throw new Error(`GraphQL model property has no resolver: ${model}.${name}`);
-  const { resolver, method } = group.provider;
+  const { resolver, method } = group.invocation;
   const key = JSON.stringify([model, resolver, method, id]);
   let pending = operation.providers.get(key);
   if (!pending) {
@@ -359,8 +320,7 @@ export const createGraphqlModelExecution = (options: Options) => {
       const descriptor = field(operation, typeName, fieldName);
       if (descriptor.kind !== 'query')
         throw new Error('GraphQL model query binding has the wrong kind');
-      const result = await options.invoke(binding, [], args);
-      const resolved = await referenceResult(result, descriptor.shape);
+      const resolved = await operation.options.invoke(binding, [], args);
       return hydrate(resolved.value, descriptor.shape);
     },
     resolveField: async (
@@ -370,15 +330,13 @@ export const createGraphqlModelExecution = (options: Options) => {
       args: Readonly<Record<string, unknown>>,
     ): Promise<unknown> => {
       const id = identity(parent);
-      const descriptor = operation.options.modelFields[typeName]?.[fieldName];
+      const descriptor = operation.options.graph.modelFields[typeName]?.[fieldName];
       if (descriptor?.kind === 'query')
         throw new Error('GraphQL model field binding has the wrong kind');
       if (descriptor?.kind !== 'relation')
         return (await readProperty(operation, typeName, id, fieldName)).value;
       const result = await invokeField(operation, typeName, fieldName, descriptor, id, args);
-      const resolved =
-        descriptor.mode === 'single' ? await referenceResult(result, descriptor.shape) : result;
-      return hydrate(resolved.value, descriptor.shape);
+      return hydrate(result.value, descriptor.shape);
     },
   };
 };

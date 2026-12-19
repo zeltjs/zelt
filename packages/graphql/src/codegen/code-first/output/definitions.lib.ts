@@ -1,12 +1,12 @@
 import { specifiedScalarTypes } from 'graphql';
-import type { GraphqlModelValue } from '../../../runtime/model.types';
-import { renderOutputValue } from '../../../runtime/model.types';
-import type { GraphqlOutput } from './output.types';
+import type { GraphqlOutputValue } from '../../../runtime/value/main';
+import { renderOutputValue } from '../../../runtime/value/main';
+import type { GraphqlBaseOutput } from './output.types';
 
 type Definition =
   | { kind: 'builtin' | 'model' | 'scalar' }
   | { kind: 'enum'; source: object; values: readonly string[] }
-  | { kind: 'object'; source: object; fields: Map<string, GraphqlModelValue> }
+  | { kind: 'object'; source: object; fields: Map<string, GraphqlOutputValue> }
   | { kind: 'union'; source: object; members: readonly string[] };
 
 export type Definitions = Map<string, Definition>;
@@ -28,7 +28,7 @@ export const toGraphqlTypeName = (value: string): string => {
   return /^[A-Za-z_]/.test(name) ? name : `_${name}`;
 };
 
-type OutputDefinition = Extract<GraphqlOutput, { kind: 'enum' | 'object' | 'union' }>;
+type OutputDefinition = Extract<GraphqlBaseOutput, { kind: 'enum' | 'object' | 'union' }>;
 
 /** @throws {Error} */
 export const claimDefinition = (
@@ -51,7 +51,7 @@ export const claimDefinition = (
 };
 
 /** @throws {Error} */
-const printObject = (name: string, fields: ReadonlyMap<string, GraphqlModelValue>): string => {
+const printObject = (name: string, fields: ReadonlyMap<string, GraphqlOutputValue>): string => {
   if (!fields.size) throw new Error(`GraphQL object ${name} requires at least one public field`);
   const lines = [...fields].map(([key, value]) => `  ${key}: ${renderOutputValue(value)}`);
   return `type ${name} {\n${lines.join('\n')}\n}`;

@@ -18,10 +18,10 @@ const generate = (depth: number) => {
   return readModelDefinition(
     {
       declaration: declaration.value,
-      keys: ['id', 'data', '$input'],
+      relations: new Set(),
       providers: [
         {
-          provider: { resolver: 'Rows', method: 'load' },
+          invocation: { resolver: 'Rows', method: 'load' },
           mode: 'single',
           dependencies: ['id'],
           outputs: ['data', '$input'],
@@ -40,7 +40,7 @@ it.each([65, MAX_LIST_DEPTH])(
     if (result.kind === 'rejected') throw new Error(result.reason);
     const model = result.value;
     const fields = model.properties
-      .filter((p) => !p.name.startsWith('$'))
+      .filter((p) => p.visibility === 'public')
       .map((p) => `${p.name}: ${renderGraphqlModelProperty(p)}`);
     const entry = {
       resolversHash: 'test',
