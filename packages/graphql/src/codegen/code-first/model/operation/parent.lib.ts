@@ -1,20 +1,13 @@
 import type { Read, TypeReader } from '../../../../read/main';
 import { absent, ok, rejected } from '../../../../read/main';
-import type { ModelMethod } from '../resolver.types';
+import { hasOnlyOptionalParameters } from '../../inspection/parameters/main';
+import type { ModelMethod } from '../../resolver.types';
 import type { PickRef } from '../selection/main';
 import { readPick } from '../selection/main';
 import { arrayElement } from '../typescript/main';
 
-type Method = import('typescript').MethodDeclaration;
-
 /** The parent a field method receives: `Pick<Model, keys>`, or a readonly array of it in batch. */
 export type Parent = { readonly ref: PickRef; readonly batch: boolean };
-
-/** Parameters after the first are not GraphQL inputs, so they must be omittable. */
-export const hasOnlyOptionalParameters = (method: Method, from: number): boolean =>
-  method.parameters
-    .slice(from)
-    .every((parameter) => parameter.initializer !== undefined || parameter.questionToken);
 
 // The parent is the only input of a field method; GraphQL arguments are not part of the contract.
 const parameterProblem = (method: ModelMethod): string | undefined => {

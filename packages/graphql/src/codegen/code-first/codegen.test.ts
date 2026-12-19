@@ -31,7 +31,7 @@ const propertyIn = (runtime: Runtime, model: string, name: string) =>
 const propertyNames = (runtime: Runtime, model: string) =>
   modelIn(runtime, model)?.properties.map((property) => property.name);
 const hasQuery = (runtime: Runtime, name: string) =>
-  Object.hasOwn(runtime.modelFields?.['Query'] ?? {}, name);
+  Object.hasOwn(runtime.bindings.Query ?? {}, name);
 
 type Member = { readonly id: GraphqlId; readonly name: string };
 @Resolver()
@@ -657,9 +657,9 @@ describe('model code generation', () => {
     const pending = generate([AuthorResolver, ArticleResolver, MemberResolver]);
     inspection.clearProgramCache(tsconfig);
     const [first, second] = await Promise.all([pending, generate([MemberResolver])]);
-    expect(Object.keys(first.models ?? {})).toEqual(['Author', 'Article', 'Member']);
+    expect(Object.keys(first.models ?? {}).sort()).toEqual(['Article', 'Author', 'Member']);
     expect(second.models?.['Member']).toEqual(first.models?.['Member']);
-    expect(fieldIn(second, 'Query', 'member')).toEqual(fieldIn(first, 'Query', 'member'));
+    expect(second.bindings.Query?.['member']).toEqual(first.bindings.Query?.['member']);
   });
 
   it('resolves a single property through a provider that depends on id', async () => {
@@ -675,7 +675,7 @@ describe('model code generation', () => {
 
   it('publishes public properties and relations declared in the model', async () => {
     const runtime = await generate([AuthorResolver, ArticleResolver]);
-    expect(runtime.bindings).toEqual({});
+    expect(runtime.modelFields).not.toHaveProperty('Query');
     expect(runtime.schemaSdl).toContain('authors: [Author]');
     expect(runtime.schemaSdl).toContain('posts: [Article!]!');
     expect(runtime.schemaSdl).toContain('mentor: Author\n');
@@ -706,9 +706,10 @@ describe('model code generation', () => {
       dependencies: ['$authorId'],
       mode: 'single',
     });
-    expect(fieldIn(runtime, 'Query', 'authors')).toMatchObject({
-      invocation: { resolver: 'AuthorResolver', method: 'authors', resultMode: 'async' },
-      shape: { kind: 'many', nullable: true, itemNullable: true },
+    expect(runtime.bindings.Query?.['authors']).toEqual({
+      resolver: 'AuthorResolver',
+      method: 'authors',
+      resultMode: 'async',
     });
   });
 
@@ -775,9 +776,9 @@ describe('model code generation', () => {
       Query: { health: { resolver: 'MixedOperationsResolver', method: 'health' } },
       Mutation: { rename: { resolver: 'MixedOperationsResolver', method: 'rename' } },
     });
-    expect(runtime.bindings['Query']).not.toHaveProperty('member');
-    expect(fieldIn(runtime, 'Query', 'member')).toMatchObject({
-      invocation: { resolver: 'MixedOperationsResolver', method: 'member' },
+    expect(runtime.bindings.Query?.['member']).toMatchObject({
+      resolver: 'MixedOperationsResolver',
+      method: 'member',
     });
     expect(runtime.schemaSdl).toContain('member: Member!');
     expect(runtime.schemaSdl).toContain('health: QueryHealthPayload!');
@@ -787,14 +788,14 @@ describe('model code generation', () => {
 
   it.each([
     [
-      'a model query shadowing a direct query',
+      'duplicate Query.member with a reference first',
       [MemberResolver, DirectMemberResolver],
-      'Duplicate GraphQL root field: member',
+      'Duplicate GraphQL runtime binding: Query.member',
     ],
     [
-      'a direct query shadowing a model query',
+      'duplicate Query.member with a reference last',
       [DirectMemberResolver, MemberResolver],
-      'Duplicate GraphQL root field: member',
+      'Duplicate GraphQL runtime binding: Query.member',
     ],
     ['a batch parent without id', [rejecting.batchWithoutId], 'batch parent Pick requires id'],
     ['a Map look-alike', [rejecting.fakeMap], 'batch methods must return a Map'],

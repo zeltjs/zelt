@@ -15,7 +15,7 @@ const pickedKeys = (type: Type, model: Type, reader: TypeReader): Result<readonl
   return ok(pick.value.keys);
 };
 
-// A missing row must fail resolution. Only the query or relation can return a null reference.
+// A nullable property still needs a provider row for each requested ID.
 export const readSupply = (
   value: Type,
   model: Type,

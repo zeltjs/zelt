@@ -12,3 +12,8 @@ are local to their field, with back references scoped to their ancestors.
 Schema generation assigns names and detects collisions. Union membership
 and `@IsTypeOf` use the same resolved object type as their key. A field
 returning that object directly requires no runtime type check.
+
+A `ModelRef<T>` is a leaf of the output type. The output reader records the
+resolved target instead of expanding its properties. An object field, list
+item or operation result can refer to the same model. Each target reserves
+one schema name, and only the model declaration supplies its fields.

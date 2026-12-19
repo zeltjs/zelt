@@ -4,6 +4,7 @@ import type { EnumMembership } from '../enum/main';
 import { bindEnums, parseEnums } from '../enum/main';
 import { parseInvocation } from '../invocation/main';
 import type { ValidatedModelGraph } from '../model-contract/main';
+import { parseReferenceTypes, validateReferenceTypes } from '../references/main';
 import { readOperationSchema, validateRootBindings } from '../root-operations/main';
 import { parseUnionChecks, validateUnionChecks } from '../union/main';
 import type {
@@ -64,12 +65,15 @@ const parseRuntimeScalars = (
 
 const parseGeneratedGraphqlRuntimeBase = (
   record: object,
-): Pick<GeneratedGraphqlRuntime, 'bindings' | 'schemaSdl'> | undefined => {
+): Pick<GeneratedGraphqlRuntime, 'bindings' | 'schemaSdl' | 'referenceTypes'> | undefined => {
   const schemaSdl = readProperty(record, 'schemaSdl');
   if (typeof schemaSdl !== 'string') return undefined;
   const bindings = parseGeneratedGraphqlBindings(readProperty(record, 'bindings'));
   if (!bindings) return undefined;
-  return { schemaSdl, bindings };
+  const raw = readProperty(record, 'referenceTypes');
+  if (raw === undefined) return { schemaSdl, bindings };
+  const referenceTypes = parseReferenceTypes(raw);
+  return referenceTypes ? { schemaSdl, bindings, referenceTypes } : undefined;
 };
 
 const addOptionalRuntimeEnums = (
@@ -102,14 +106,6 @@ const addTypeChecks = (
   return typeChecks ? { ...runtime, typeChecks } : undefined;
 };
 
-const overlapsModelQuery = (
-  bindings: GeneratedGraphqlRuntime['bindings'],
-  graph: ValidatedModelGraph,
-) => {
-  const direct = new Set(Object.keys(bindings.Query ?? {}));
-  return Object.keys(graph.modelFields['Query'] ?? {}).some((key) => direct.has(key));
-};
-
 const addOptionalRuntimeModels = (
   runtime: GeneratedGraphqlRuntime,
   record: object,
@@ -118,7 +114,7 @@ const addOptionalRuntimeModels = (
   const modelFields = readProperty(record, 'modelFields');
   if (models === undefined && modelFields === undefined) return runtime;
   const manifest = parseGraphqlModelManifest(models, modelFields);
-  if (!manifest || overlapsModelQuery(runtime.bindings, manifest)) return undefined;
+  if (!manifest) return undefined;
   return { ...runtime, models: manifest.models, modelFields: manifest.modelFields };
 };
 
@@ -162,8 +158,7 @@ export const prepareRuntime = (
       : parseGraphqlModelManifest(models, modelFields);
   if (!graph) throw new Error('Invalid GraphQL model manifest; rebuild the endpoint');
   const bindings = parseGeneratedGraphqlBindings(rest.bindings);
-  if (!bindings || overlapsModelQuery(bindings, graph))
-    throw new Error('Invalid GraphQL root binding; rebuild the endpoint');
+  if (!bindings) throw new Error('Invalid GraphQL root binding; rebuild the endpoint');
   const schema = readOperationSchema(rest.schemaSdl);
   const runtime = {
     ...rest,
@@ -173,7 +168,8 @@ export const prepareRuntime = (
     isEnumMember: bindEnums(schema, rest.enums ?? {}),
   };
   validateGraphqlModelSchema(graph, schema);
-  validateRootBindings(schema, { bindings, modelFields: graph.modelFields });
+  validateReferenceTypes(schema, graph, runtime.referenceTypes);
+  validateRootBindings(schema, { bindings });
   return { schema, runtime };
 };
 

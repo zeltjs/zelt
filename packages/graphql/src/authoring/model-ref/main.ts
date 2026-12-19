@@ -54,11 +54,19 @@ export const readModelRef = (type: Type, reader: TypeReader): Read<Type> => {
   return ok(model);
 };
 
-export const readModelRefId = (value: unknown): Result<string> => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value))
-    return rejected('GraphQL model reference must be an object');
+const referenceData = (value: unknown): { readonly id: unknown } | undefined => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const id: unknown = Reflect.get(value, 'id');
-  return typeof id === 'string'
-    ? ok(id)
+  return { id };
+};
+
+// A provider or relation can return an ID getter. Cache the ID it supplied, not the getter.
+export const snapshotReference = (value: unknown): unknown => referenceData(value) ?? value;
+
+export const readModelRefId = (value: unknown): Result<string> => {
+  const data = referenceData(value);
+  if (!data) return rejected('GraphQL model reference must be an object');
+  return typeof data.id === 'string'
+    ? ok(data.id)
     : rejected('GraphQL model reference must have a string id');
 };

@@ -1,10 +1,10 @@
 import type { Result, TypeReader } from '../../../read/main';
 import { andThen, ok, rejected } from '../../../read/main';
 import type { GraphqlModelField, GraphqlProvider } from '../../../runtime/model.types';
+import type { ModelMethod } from '../resolver.types';
 import type { ModelDeclaration, ModelPlan } from './declaration/main';
 import { readModelDeclaration } from './declaration/main';
 import type { ModelOperation } from './operation/main';
-import type { ModelMethod } from './resolver.types';
 
 type Type = import('typescript').Type;
 
@@ -26,7 +26,6 @@ const at = (method: ModelMethod, reason: string): Result<never> =>
 const nameOf = (models: Models, type: Type): string => models.get(type)?.name ?? '';
 
 const referencedModels = (operation: ModelOperation): readonly Type[] => {
-  if (operation.kind === 'query') return [operation.reference.model];
   if (operation.kind === 'relation') return [operation.parent.ref.model, operation.target];
   return [operation.parent.ref.model];
 };
@@ -60,13 +59,6 @@ const fieldOf = (
   models: Models,
 ): { readonly owner: string; readonly field: GraphqlModelField } => {
   const { invocation } = operation.method;
-  if (operation.kind === 'query') {
-    const { model, shape } = operation.reference;
-    return {
-      owner: 'Query',
-      field: { kind: 'query', invocation, target: nameOf(models, model), shape },
-    };
-  }
   const owner = nameOf(models, operation.parent.ref.model);
   const mode = operation.parent.batch ? 'batch' : 'single';
   const dependencies = [...operation.parent.ref.keys];

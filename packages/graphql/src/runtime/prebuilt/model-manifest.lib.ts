@@ -21,7 +21,10 @@ const parseOutput = (value: unknown) =>
   match(value)
     .returnType<GraphqlOutputBase | undefined>()
     .with({ kind: 'customScalar', name: P.string }, ({ name }) => ({ kind: 'customScalar', name }))
-    .with({ kind: P.union('enum', 'object'), name: P.string }, ({ kind, name }) => ({ kind, name }))
+    .with({ kind: P.union('enum', 'object', 'modelRef'), name: P.string }, ({ kind, name }) => ({
+      kind,
+      name,
+    }))
     .with({ kind: 'scalar', name: P.union('ID', 'string', 'number', 'boolean') }, ({ name }) => ({
       kind: 'scalar',
       name,
@@ -145,7 +148,6 @@ const parseField = (value: unknown): GraphqlModelField | undefined => {
   if (!invocation || !shape || typeof target !== 'string') return undefined;
   return match(entry)
     .returnType<GraphqlModelField | undefined>()
-    .with({ kind: 'query' }, () => ({ kind: 'query', invocation, target, shape }))
     .with({ kind: 'relation', mode: P.union('single', 'batch') }, ({ mode }) => {
       const dependencies = parseNames(entry['dependencies']);
       return dependencies

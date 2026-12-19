@@ -2,10 +2,11 @@ import { resolve } from 'node:path';
 import type { ClassMetadata } from '@zeltjs/decorator-metadata/inspect';
 import { getOrCreateProgram, getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import type { GraphqlResolverClass } from '../../../authoring/graphql.decorator';
-import type { ModelResolverInput } from '../model/resolver.types';
 import type { GenerateSdlOptions } from '../options.types';
-import { getMethodTypeNames } from './method.lib';
-import type { MethodTypeNames } from './method.types';
+import type { ResolverInput } from '../resolver.types';
+
+export { getMethodTypeNames } from './method.lib';
+
 import { readOperations } from './operations.lib';
 
 type TS = typeof import('typescript');
@@ -107,24 +108,8 @@ const inspectResolver = async (
 export const inspectResolvers = async (
   resolvers: readonly GraphqlResolverClass[],
   options: GenerateSdlOptions,
-): Promise<readonly ModelResolverInput[]> => {
+): Promise<readonly ResolverInput[]> => {
   const program = await loadResolverProgram(options);
   return Promise.all(resolvers.map((resolver) => inspectResolver(resolver, program, options)));
-};
-/** @throws {Error} */
-export const readMethodTypes = (
-  input: ModelResolverInput,
-  models: ReadonlySet<string> | undefined,
-  graph: import('../output/main').OutputGraph,
-) => {
-  const result = new Map<string, MethodTypeNames>();
-  for (const method of input.methods) {
-    if (method.kind === 'relation' || method.kind === 'resolveMultiField') continue;
-    result.set(
-      method.name,
-      getMethodTypeNames(method, input, models?.has(method.name) ?? false, graph),
-    );
-  }
-  return result;
 };
 export { bindTypeChecks } from './type-check.lib';

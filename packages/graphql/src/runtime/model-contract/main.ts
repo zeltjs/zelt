@@ -21,7 +21,7 @@ export type ValidatedProvider = GraphqlProvider & {
 export type FieldSource =
   | { kind: 'identity' }
   | { kind: 'provider'; readonly provider: ValidatedProvider }
-  | { kind: 'relation'; readonly relation: Extract<GraphqlModelField, { kind: 'relation' }> };
+  | { kind: 'relation'; readonly relation: GraphqlModelField };
 export type ValidatedModel = GraphqlModelDefinition & {
   [modelProof]: true;
   readonly sources: ReadonlyMap<string, FieldSource>;
@@ -171,7 +171,6 @@ const modelIssue = (
     if (issue) return `${provider.invocation.resolver}.${provider.invocation.method}: ${issue}`;
   }
   for (const [key, field] of fields) {
-    if (field.kind !== 'relation') return `expected relation ${owner}.${key}`;
     const issue = dependencyIssue(owner, field, sources, fields);
     if (issue) return `${owner}.${key}: ${issue}`;
   }
@@ -184,8 +183,7 @@ const modelIssue = (
 const fieldSources = (providers: Sources, fields: Fields): ReadonlyMap<string, FieldSource> => {
   const sources = new Map<string, FieldSource>([['id', { kind: 'identity' }]]);
   for (const [key, provider] of providers) sources.set(key, { kind: 'provider', provider });
-  for (const [key, relation] of fields)
-    if (relation.kind === 'relation') sources.set(key, { kind: 'relation', relation });
+  for (const [key, relation] of fields) sources.set(key, { kind: 'relation', relation });
   return sources;
 };
 
@@ -219,10 +217,8 @@ export const validateModel = (
 
 const referenceIssue = (names: ReadonlySet<string>, fields: GraphqlModelFields) => {
   for (const [owner, members] of Object.entries(fields)) {
-    if (owner !== 'Query' && !names.has(owner)) return `unknown model ${owner}`;
+    if (!names.has(owner)) return `unknown model ${owner}`;
     for (const [name, field] of Object.entries(members)) {
-      if ((owner === 'Query') !== (field.kind === 'query'))
-        return `invalid owner for ${owner}.${name}`;
       if (!names.has(field.target)) return `unknown target ${field.target} for ${owner}.${name}`;
     }
   }

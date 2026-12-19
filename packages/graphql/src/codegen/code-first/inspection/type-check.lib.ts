@@ -1,12 +1,12 @@
 import type { GeneratedGraphqlBinding } from '../../../runtime/prebuilt/manifest.types';
 import type { UnionChecks } from '../../../runtime/union/main';
 import { unionCheck } from '../../../runtime/union/main';
-import type { ModelResolverInput } from '../model/resolver.types';
 import type { GraphqlUnionMember } from '../output/output.types';
+import type { ResolverInput } from '../resolver.types';
 
 /** @throws {Error} */
 export const bindTypeChecks = (
-  inputs: readonly ModelResolverInput[],
+  inputs: readonly ResolverInput[],
   members: ReadonlyMap<object, Pick<GraphqlUnionMember, 'name' | 'typename'>>,
 ): UnionChecks => {
   const checks = new Map<string, GeneratedGraphqlBinding>();

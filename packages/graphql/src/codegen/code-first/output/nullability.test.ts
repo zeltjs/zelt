@@ -36,6 +36,8 @@ describe('nullability never decides the base type', () => {
     ['true', 'Boolean'],
     ['Single', 'String'],
     ['ID', 'ID'],
+    ['ModelRef<Thing>', 'Thing'],
+    ['readonly (ModelRef<Thing> | null)[]', '[Thing]'],
     ['Pair', 'Pair'],
     ["'c' | 'd'", 'HolderX'],
     ['Obj', 'Obj'],

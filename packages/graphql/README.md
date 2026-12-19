@@ -121,10 +121,9 @@ Runtime integration APIs used by adapters and framework internals remain on
 Generation, TypeScript inspection, GraphQL metadata getters, and type
 conversion helpers are available from `@zeltjs/graphql/codegen`.
 
-## Direct query data
+## Query and mutation results
 
-A `@Query()` that does not return `ModelRef<Model>` returns values directly,
-without model IDs or field providers:
+A query can return ordinary values without a model ID or a field provider.
 
 ```ts
 import { Query, Resolver } from '@zeltjs/graphql';
@@ -138,12 +137,13 @@ class StatusResolver {
 }
 ```
 
-Code-first generates the output type from the return type. Supported scalar,
-object, array, nullable, and Promise return types follow the existing output
-rules. `args(schema)` and an explicit field name (`@Query('health')`) work as
-for any query. A returned `id` is ordinary data and does not trigger model
-resolution; only `ModelRef<Model>` (or an array or nullable form of it) does.
-Direct queries, `@Mutation()`, and model operations may share a resolver class.
+Code-first reads the return type of each `@Query()` and `@Mutation()`.
+Use `args(schema)` for arguments and `@Query('health')` to set a field name.
+A `ModelRef<User>` starts field resolution wherever it appears in the output,
+including inside objects, nullable fields and lists. For example, in
+`{ user: ModelRef<User>; snapshot: { id: string } }`, only `user` uses
+the providers for `User`. Both properties may contain the same `{ id }` value.
+
 In schema-first mode it binds a root Query field in the supplied SDL.
 
 ## Model IDs and field providers
@@ -218,9 +218,10 @@ required string ID assignable to the target model's ID. For example,
 `Partial<ModelRef<User>>` allows a missing ID and fails generation. A query returning a plain Pick
 now exposes exactly the selected properties. Keep Pick for provider inputs,
 provider outputs and relation inputs. Regenerate Drizzle resolvers and prebuilt
-files after upgrading. Model queries and relations store their own invocation.
-Only direct query and mutation fields can have a separate binding. Validation
-rejects bindings that override a model field or a model query.
+files after upgrading. Each query or mutation field has one binding.
+Prebuilt artifacts that store queries under `modelFields.Query` must be
+regenerated. The new format records model reference types at their output
+fields, including fields nested inside other objects.
 
 Regenerate prebuilt files for enums and object unions. Each enum stores its
 original TypeScript literals. Providers and their dependencies use those values,
@@ -340,7 +341,12 @@ GraphQL HTTP endpoints sort every field error into one of two kinds:
 | Kind | What produces it |
 |---|---|
 | Public | Errors created by `graphqlError()`, `args(schema)` validation failures, and field or directive argument values that GraphQL rejects during execution |
-| Internal | Everything else: thrown exceptions, rejected promises, returned `Error` values (including list items), and results that do not match the schema, such as `null` for a `String!` field |
+| Internal | Everything else: thrown exceptions, rejected promises, returned `Error` values outside custom scalar inputs (including list items), and results that do not match the schema, such as `null` for a `String!` field |
+
+A custom scalar codec receives its declared input unchanged, including an
+`Error` instance used as data. The same value is available to dependent
+providers. Only return data from the codec that clients may see. Throw or
+reject to signal a failure.
 
 Public errors reach the client as they are. Request parsing and validation
 errors are reported before execution and are not field errors.

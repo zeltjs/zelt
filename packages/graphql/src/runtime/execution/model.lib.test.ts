@@ -1,7 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import { buildSchema, defaultFieldResolver, graphql } from 'graphql';
 import { describe, expect, it } from 'vitest';
-import { resolveInvocation } from '../invocation/main';
 import type {
   GraphqlModelBinding,
   GraphqlModelFields,
@@ -9,7 +7,9 @@ import type {
   GraphqlModels,
   GraphqlProvider,
 } from '../model.types';
+import { renderGraphqlModelProperty, renderGraphqlModelResult } from '../model.types';
 import { validateModelGraph } from '../model-contract/main';
+import { createGraphqlExecutor } from './main';
 import { createGraphqlModelExecution } from './model.lib';
 
 const binding = (method: string): GraphqlModelBinding => ({ resolver: 'Users', method });
@@ -69,20 +69,6 @@ const userModels = (
   }) satisfies GraphqlModels;
 const models = userModels([provide, labelProvider]);
 const modelFields: GraphqlModelFields = {
-  Query: {
-    user: {
-      kind: 'query',
-      invocation: binding('user'),
-      target: 'User',
-      shape: { kind: 'one', nullable: true },
-    },
-    users: {
-      kind: 'query',
-      invocation: binding('users'),
-      target: 'User',
-      shape: { kind: 'many', nullable: false, itemNullable: true },
-    },
-  },
   User: {
     friend: {
       kind: 'relation',
@@ -102,10 +88,17 @@ const modelFields: GraphqlModelFields = {
     },
   },
 };
-const schema = buildSchema(`
-  type Query { users: [User]!, user: User }
-  type User { id: ID!, name: String!, label: String!, shout: String!, maybeLabel: String, friend: User, peers: [User!]! }
-`);
+class Users {}
+const fixtureSchema = (models: GraphqlModels, relations: GraphqlModelFields): string => {
+  const properties = models['User']?.properties ?? [];
+  const fields = properties.flatMap((p) =>
+    p.visibility === 'public' ? [`${p.name}: ${renderGraphqlModelProperty(p)}`] : [],
+  );
+  for (const [name, field] of Object.entries(relations['User'] ?? {}))
+    fields.push(`${name}: ${renderGraphqlModelResult(field.target, field.shape)}`);
+  return `type Query { users: [User]!, user: User }
+    type User { ${fields.join(' ')} }`;
+};
 type Invocation = { readonly method: string; readonly positional: readonly unknown[] };
 const graphOf = (models: GraphqlModels, fields: GraphqlModelFields) => {
   const result = validateModelGraph(models, fields);
@@ -116,6 +109,7 @@ const fixture = (
   overrides: Readonly<Record<string, (positional: readonly unknown[]) => unknown>> = {},
   definitions: GraphqlModels = models,
   fieldDefinitions: GraphqlModelFields = modelFields,
+  userMethod = 'user',
 ) => {
   const calls: Invocation[] = [];
   const methods: Readonly<Record<string, (positional: readonly unknown[]) => unknown>> = {
@@ -152,34 +146,27 @@ const fixture = (
     },
     ...overrides,
   };
-  const execute = async (source: string) => {
-    const operation = createGraphqlModelExecution({
-      isEnumMember: () => false,
-      graph: graphOf(definitions, fieldDefinitions),
-      invoke: async (selected, positional) => {
-        calls.push({ method: selected.method, positional });
-        const method = methods[selected.method];
-        if (!method) throw new Error('Missing fixture method');
-        const value: unknown = method(positional);
-        return resolveInvocation(selected, { value });
+  const resolver = Object.fromEntries(
+    Object.entries(methods).map(([method, run]) => [
+      method,
+      (...positional: unknown[]) => {
+        calls.push({ method, positional });
+        return run(positional);
       },
-    });
-    return graphql({
-      schema,
-      source,
-      fieldResolver: (
-        parent: unknown,
-        args: Readonly<Record<string, unknown>>,
-        context: unknown,
-        info,
-      ) => {
-        const type = info.parentType.name;
-        if (type === 'Query') return operation.resolveQuery(type, info.fieldName, args);
-        if (!definitions[type]) return defaultFieldResolver(parent, args, context, info);
-        return operation.resolveField(type, info.fieldName, parent, args);
-      },
-    });
-  };
+    ]),
+  );
+  const request = createGraphqlExecutor({
+    resolvers: [Users],
+    resolveResolver: () => resolver,
+    runtime: {
+      schemaSdl: fixtureSchema(definitions, fieldDefinitions),
+      bindings: { Query: { user: binding(userMethod), users: binding('users') } },
+      referenceTypes: { 'Query.user': 'User', 'Query.users': '[User]!' },
+      models: definitions,
+      modelFields: fieldDefinitions,
+    },
+  });
+  const execute = (query: string) => request({ query });
   return { calls, execute };
 };
 
@@ -206,7 +193,7 @@ describe('model execution contracts', () => {
 
   it('resolves identity models from the reference id without invoking a provider', async () => {
     const definitions: GraphqlModels = { User: { kind: 'identity', properties: [idProperty] } };
-    const { execute, calls } = fixture({}, definitions, { Query: modelFields['Query'] ?? {} });
+    const { execute, calls } = fixture({}, definitions, {});
     expect(await execute('{ users { id } }')).toEqual({
       data: { users: ['a', 'b', 'a'].map((id) => ({ id })) },
     });
@@ -724,22 +711,7 @@ describe('model execution contracts', () => {
             properties: models.User.properties.slice(0, 2),
           },
         },
-        {
-          Query: {
-            first: {
-              kind: 'query',
-              invocation: binding('first'),
-              target: 'User',
-              shape: { kind: 'one', nullable: false },
-            },
-            second: {
-              kind: 'query',
-              invocation: binding('second'),
-              target: 'Other',
-              shape: { kind: 'one', nullable: false },
-            },
-          },
-        },
+        {},
       ),
       invoke: async (selected) => {
         calls.push(selected.method);
@@ -750,14 +722,9 @@ describe('model execution contracts', () => {
         return { value: { id: 'a' } };
       },
     });
-    const refs = await Promise.all([
-      execution.resolveQuery('Query', 'first', {}),
-      execution.resolveQuery('Query', 'second', {}),
-    ]);
-    expect(refs).toEqual([{ id: 'a' }, { id: 'a' }]);
     const names = await Promise.all([
-      execution.resolveField('User', 'name', refs[0], {}),
-      execution.resolveField('Other', 'name', refs[1], {}),
+      execution.resolveField('User', 'name', { id: 'a' }, {}),
+      execution.resolveField('Other', 'name', { id: 'a' }, {}),
     ]);
     expect(names).toEqual(['A', 'Other']);
     expect(calls).toContain('provide');
@@ -1071,14 +1038,6 @@ it('checks an inherited id even when omitted from declared outputs', async () =>
 
 it('resolves a query and relation using their declared invocations when names differ', async () => {
   const fields: GraphqlModelFields = {
-    Query: {
-      user: {
-        kind: 'query',
-        invocation: binding('viewer'),
-        target: 'User',
-        shape: { kind: 'one', nullable: true },
-      },
-    },
     User: {
       friend: {
         kind: 'relation',
@@ -1094,6 +1053,7 @@ it('resolves a query and relation using their declared invocations when names di
     { viewer: () => ({ id: 'viewer' }), closest: () => ({ id: 'other' }) },
     models,
     fields,
+    'viewer',
   );
   expect(await execute('{ user { id friend { id } } }')).toEqual({
     data: { user: { id: 'viewer', friend: { id: 'other' } } },

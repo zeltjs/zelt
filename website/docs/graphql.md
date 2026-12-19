@@ -70,7 +70,7 @@ export const app = createApp([
 
 ## Code-first {#code-first}
 
-In Zelt's Code-first, **a `@Query` that resolves a model returns only target IDs (`ModelRef<Model>`)**. From this foundation, target selection and field resolution progress step by step.
+Code-first derives each field from its declared return type. A `ModelRef<Model>` supplies the ID used to resolve the requested fields of that model.
 
 The model type declares public fields and private properties used during resolution. The GraphQL type consists of the TypeScript model properties excluding keys starting with `$`. `@ResolveMultiField` and `@Relation` define how declared model fields are resolved.
 
@@ -718,7 +718,7 @@ Each model property other than `id` has one supplier. Any number of `@ResolveMul
 
 Write `Pick<Model, keys>` directly for provider inputs and results and for relation inputs. If an alias hides the target model from TypeScript, code generation fails. At runtime, Zelt reads only declared outputs and checks the returned ID when present.
 
-- **ID Objects**: Query and Relation methods return objects containing IDs (`ModelRef<Model>`), e.g. `{ id: input.id }`.
+- **ID Objects**: Return each model reference as an object containing its ID (`ModelRef<Model>`), e.g. `{ id: input.id }`.
 - **On-demand execution**: Zelt calls only the resolvers of the fields a client requests. The properties a resolver declares with `Pick<Model, ...>` are resolved first by the `@ResolveMultiField` that resolves them. A resolver that is neither requested nor depended on is not called. A dependency cycle is a build error.
 - **Deduplication**: Batch methods receive deduplicated arrays of IDs.
 - **IDs and existence**: An ID returned by a Query or Relation means the model exists. `@ResolveMultiField` cannot return `null` for an ID; when no data exists for an ID, throw. Only the Query or Relation that selects IDs decides `null`, through its own return type.
@@ -1044,9 +1044,9 @@ allowed alongside a mutation field. Requests over the limit return
 `allowMultipleMutations: true` in `graphql({ path, resolvers, allowMultipleMutations: true })`
 to allow multiple root mutation fields on that endpoint.
 
-## Queries without model resolution
+## Query and mutation results
 
-A `@Query()` that does not return `ModelRef<Model>` publishes the returned value directly. No `id` or model definition is required.
+A query can return ordinary data without an `id` or a model declaration.
 
 ```ts
 import { Query, Resolver } from '@zeltjs/graphql';
@@ -1060,4 +1060,4 @@ export class StatusResolver {
 }
 ```
 
-The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@Query('fieldName')` for an explicit field name. An `id` property remains ordinary data; only `ModelRef<Model>` (or an array or nullable form of it) is resolved as a model. Direct data queries, mutations, and model queries can share a resolver class.
+The return type determines the output type, including supported nested objects, arrays, nullable values, and Promises. Use `args(schema)` for arguments and `@Query('fieldName')` for an explicit field name. In a query or mutation result such as `{ user: ModelRef<User>; snapshot: { id: string } }`, only `user` starts model resolution. The same rule applies inside nullable fields and nested lists.

@@ -2,7 +2,14 @@ import { buildSchema, isObjectType } from 'graphql';
 import { expect, it } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
 import type { GraphqlResolverClass, ModelRef } from '../../index';
-import { createGraphqlExecutor, Query, Relation, ResolveMultiField, Resolver } from '../../index';
+import {
+  createGraphqlExecutor,
+  Mutation,
+  Query,
+  Relation,
+  ResolveMultiField,
+  Resolver,
+} from '../../index';
 import { parseGraphqlPrebuiltEntry } from '../../runtime/prebuilt/main';
 import { tsconfig } from '../fixtures/tsconfig';
 
@@ -91,8 +98,11 @@ class OldRelation {
 }
 @Resolver()
 class NestedRef {
-  @Query() wrapper(): { user: Ref } {
-    return { user: { id: '1' } };
+  @Query() wrapper(): { user: Ref; plain: { id: string }; rows: (Ref | null)[][]; optional?: Ref } {
+    return { user: { id: '1' }, plain: { id: '1' }, rows: [[null, { id: '2' }]] };
+  }
+  @Mutation() save(): { user: Ref } {
+    return { user: { id: '3' } };
   }
 }
 @Resolver()
@@ -130,7 +140,6 @@ const rejected: readonly [GraphqlResolverClass, string][] = [
   [AliasedSupply, 'write Pick<Model, keys> directly'],
   [AliasedRelation, 'write Pick<Model, keys> directly'],
   [OldRelation, 'must return ModelRef'],
-  [NestedRef, 'ModelRef is only supported'],
   [MixedRef, 'unions containing ModelRef'],
   [BadProvider, 'provider result must be Pick'],
 ];
@@ -227,7 +236,6 @@ it('rejects a provider cycle both in serialized and direct runtime inputs', asyn
 it.each([
   ['Account', 'name'],
   ['Account', 'id'],
-  ['Query', 'account'],
 ])('rejects a direct binding overriding %s.%s', async (owner, field) => {
   const runtime = await generateGraphqlRuntimeForResolvers([Accounts], { tsconfig });
   const invalid = {
@@ -235,7 +243,6 @@ it.each([
     bindings: {
       ...runtime.bindings,
       [owner]: {
-        ...(owner === 'Query' ? runtime.bindings.Query : {}),
         [field]: { resolver: 'Accounts', method: 'selected' },
       },
     },
@@ -292,3 +299,162 @@ it.each(['customScalar', 'object', 'enum'] as const)(
     ).toThrow('source type mismatch: Account.name');
   },
 );
+
+it('resolves only the declared references inside query and mutation results after a round trip', async () => {
+  const resolvers = [Accounts, NestedRef];
+  const generated = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+  const entry = parseGraphqlPrebuiltEntry(
+    JSON.parse(JSON.stringify({ runtime: generated, resolversHash: 'test' })),
+  );
+  if (!entry) throw new Error('missing prebuilt');
+  const execute = createGraphqlExecutor({
+    runtime: entry.runtime,
+    resolvers,
+    resolveResolver: (r) => new r(),
+  });
+  expect(
+    await execute({ query: '{wrapper{user{name} plain{id} rows{name} optional{id}}}' }),
+  ).toEqual({
+    data: {
+      wrapper: {
+        user: { name: 'User 1' },
+        plain: { id: '1' },
+        rows: [[null, { name: 'User 2' }]],
+        optional: null,
+      },
+    },
+  });
+  expect(await execute({ query: 'mutation {save{user{name}}}' })).toEqual({
+    data: { save: { user: { name: 'User 3' } } },
+  });
+  expect((await execute({ query: '{wrapper{plain{name}}}' })).errors?.[0]?.message).toContain(
+    'Cannot query field',
+  );
+});
+
+@Resolver()
+class IdentityRows {
+  @Query() wrapper(): { rows: ModelRef<Entity>[] } {
+    return { rows: [{ id: 'a' }] };
+  }
+}
+
+it('discovers models referenced only inside an output object', async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers([IdentityRows], { tsconfig });
+  expect(runtime.schemaSdl).toContain('rows: [Entity!]!');
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [IdentityRows],
+    resolveResolver: () => new IdentityRows(),
+  });
+  expect(await execute({ query: '{ wrapper { rows { id } } }' })).toEqual({
+    data: { wrapper: { rows: [{ id: 'a' }] } },
+  });
+});
+
+it('checks the type of nested references against prebuilt metadata before execution', async () => {
+  const resolvers = [IdentityRows];
+  const generated = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+  const schemaSdl = generated.schemaSdl.replace('rows: [Entity!]!', 'rows: Entity');
+  const entry = parseGraphqlPrebuiltEntry(
+    JSON.parse(JSON.stringify({ runtime: { ...generated, schemaSdl }, resolversHash: 'test' })),
+  );
+  if (!entry) throw new Error('missing prebuilt');
+  expect(() =>
+    createGraphqlExecutor({
+      runtime: entry.runtime,
+      resolvers,
+      resolveResolver: () => new IdentityRows(),
+    }),
+  ).toThrow('reference type mismatch');
+});
+
+type SubscriptionRow = {
+  id: string;
+  account: ModelRef<Account>;
+  info: { owner: ModelRef<Account> };
+};
+@Resolver()
+class Subscriptions {
+  @Query()
+  subscription(): ModelRef<SubscriptionRow> {
+    return { id: 's' };
+  }
+
+  @ResolveMultiField()
+  details(_row: Pick<SubscriptionRow, 'id'>): Pick<SubscriptionRow, 'account' | 'info'> {
+    return { account: { id: '1' }, info: { owner: { id: '2' } } };
+  }
+}
+
+it('interprets references on provided fields and inside provided objects', async () => {
+  const resolvers = [Accounts, Subscriptions];
+  const generated = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+  const entry = parseGraphqlPrebuiltEntry(
+    JSON.parse(JSON.stringify({ runtime: generated, resolversHash: 'test' })),
+  );
+  if (!entry) throw new Error('invalid prebuilt');
+  const execute = createGraphqlExecutor({
+    runtime: entry.runtime,
+    resolvers,
+    resolveResolver: (r) => new r(),
+  });
+  expect(await execute({ query: '{subscription{account{name} info{owner{name}}}}' })).toEqual({
+    data: { subscription: { account: { name: 'User 1' }, info: { owner: { name: 'User 2' } } } },
+  });
+});
+
+type Link = {
+  id: string;
+  child: ModelRef<Entity>;
+  siblings: (ModelRef<Entity> | null)[];
+  label: string;
+};
+@Resolver()
+class Links {
+  @Query() link(): ModelRef<Link> {
+    return { id: 'link' };
+  }
+
+  @ResolveMultiField()
+  load(_parent: Pick<Link, 'id'>): Pick<Link, 'child' | 'siblings'> {
+    let reads = 0;
+    return {
+      child: {
+        get id() {
+          return String(++reads);
+        },
+      },
+      siblings: [{ id: 'a' }, null],
+    };
+  }
+
+  @ResolveMultiField()
+  label(parent: Pick<Link, 'siblings'>): Pick<Link, 'label'> {
+    return { label: String(parent.siblings.length) };
+  }
+}
+
+it('reuses the supplied reference ID across aliases and isolates invalid list entries', async () => {
+  const resolvers = [Links];
+  const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+  const execute = createGraphqlExecutor({ runtime, resolvers, resolveResolver: () => new Links() });
+  expect(await execute({ query: '{link{child{id} copy:child{id}}}' })).toEqual({
+    data: { link: { child: { id: '1' }, copy: { id: '1' } } },
+  });
+  const invalid = createGraphqlExecutor({
+    runtime,
+    resolvers,
+    resolveResolver: () => ({
+      link: () => ({ id: 'link' }),
+      load: () => ({ child: { id: 'b' }, siblings: [{ id: 'a' }, {}] }),
+      label: () => ({ label: 'accepted' }),
+    }),
+  });
+  const result = await invalid({ query: '{link{siblings{id}}}' });
+  expect(result.data).toEqual({ link: { siblings: [{ id: 'a' }, null] } });
+  expect(result.errors?.[0]?.path).toEqual(['link', 'siblings', 1]);
+  expect((await invalid({ query: '{link{label}}' })).errors?.[0]?.message).toContain(
+    'invalid Link.siblings',
+  );
+});

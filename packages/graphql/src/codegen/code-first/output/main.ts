@@ -4,13 +4,13 @@ import type { Result, TypeReader } from '../../../read/main';
 import { map, ok, rejected } from '../../../read/main';
 import { isTypename, readTypename } from '../../../runtime/union/main';
 import { descendList, MAX_LIST_DEPTH } from '../../../runtime/value/main';
-import { MISPLACED_MODEL_REF } from '../model/reference/main';
 import {
   arrayElement,
   builtInName,
   declaredName,
   isOutputMember,
   isPromiseLike,
+  readModelName,
   withoutNullish,
 } from '../model/typescript/main';
 import type {
@@ -129,8 +129,13 @@ type Definition = ReturnType<typeof definitionOf>;
 /** A `ModelRef` or scalar brand decides the type before its structure does. */
 const readBranded = (type: Type, reader: TypeReader): Result<GraphqlBaseOutput> | undefined => {
   const reference = readModelRef(type, reader);
-  if (reference.kind !== 'absent')
-    return reference.kind === 'ok' ? rejected(MISPLACED_MODEL_REF) : reference;
+  if (reference.kind === 'rejected') return reference;
+  if (reference.kind === 'ok')
+    return map(readModelName(reference.value, reader), (name) => ({
+      kind: 'modelRef',
+      target: reference.value,
+      name,
+    }));
   const scalar = readScalarName(type, reader);
   return scalar.kind === 'absent'
     ? undefined

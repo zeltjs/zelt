@@ -71,7 +71,7 @@ export const app = createApp([
 ## Code-first {#code-first}
 
 Zelt の GraphQL では、IDの選定とフィールドの解決を明確に分けています。
-**model を解決する `@Query` は対象の ID（`ModelRef<Model>`）を返し、`@ResolveMultiField` はその ID からフィールドの値を解決する** という原則に基づいています。
+戻り値の型から出力型を生成します。`ModelRef<Model>` の位置では、返された ID を使ってリクエストされたフィールドを解決します。
 
 - Model 型を宣言
 - `@Query` でModelの ID / ID List を返す
@@ -724,7 +724,7 @@ Query で `ModelRef<User>` を返すと、Zelt はそのユーザーのフィー
 
 Provider の入出力と Relation の入力には `Pick<Model, keys>` を直接書いてください。型エイリアスによって TypeScript から対象モデルを取得できなくなると、コード生成時にエラーになります。Zelt は Provider の戻り値から、出力として宣言したプロパティと、返された場合の照合に使う `id` だけを読み取ります。
 
-- **ID オブジェクトの返却**: Query や Relation は、`{ id: input.id }` のように ID をプロパティに持つオブジェクト（`ModelRef<Model>`）を返します。
+- **ID オブジェクトの返却**: モデル参照は、`{ id: input.id }` のように ID をプロパティに持つオブジェクト（`ModelRef<Model>`）を返します。
 - **必要な resolver だけを実行**: Zelt は、クライアントが要求したフィールドの resolver だけを呼びます。resolver が `Pick<Model, ...>` で宣言した依存プロパティは、それを解決する `@ResolveMultiField` が先に解決します。要求にも依存にも含まれない resolver は呼ばれません。依存の循環はビルド時エラーです。
 - **入力の重複排除**: バッチ形式のメソッドには、重複のない ID 配列が渡されます。
 - **ID と存在**: Query や Relation が返した ID は、そのモデルが存在することを意味します。`@ResolveMultiField` は ID に対して `null` を返せません。ID に対応するデータがない場合は throw します。`null` を返すかどうかは、ID を選ぶ Query や Relation が戻り値の型で決めます。
@@ -1052,9 +1052,9 @@ HTTP レベルの処理は `graphql-http`、実行は `graphql-js` に準拠し�
 複数のルートフィールドを許可するには、対象のエンドポイントを
 `graphql({ path, resolvers, allowMultipleMutations: true })` で設定します。
 
-## model と連携しない Query
+## Query と Mutation の戻り値
 
-`ModelRef<Model>` を返さない `@Query()` は、戻り値をそのまま公開します。`id` や model 定義は不要です。
+Query は `id` や model 定義がなくても通常の値を返せます。
 
 ```ts
 import { Query, Resolver } from '@zeltjs/graphql';
@@ -1068,4 +1068,4 @@ export class StatusResolver {
 }
 ```
 
-戻り値の型から出力型を生成します。ネストしたオブジェクト・配列・nullable・Promise に対応し、`args(schema)` や `@Query('公開名')` も使えます。戻り値に `id` があっても model 参照には変換しません。model として解決するのは `ModelRef<Model>`(その配列・nullable を含む)だけです。同じ Resolver に、model を解決する `@Query()` や `@Mutation()` と併記できます。
+戻り値の型から出力型を生成します。ネストしたオブジェクト・配列・nullable・Promise に対応し、`args(schema)` や `@Query('公開名')` も使えます。Query や Mutation の戻り値が `{ user: ModelRef<User>; snapshot: { id: string } }` なら、`user` だけが model 参照です。nullable なフィールドや多重配列の中でも同じ規則が適用されます。

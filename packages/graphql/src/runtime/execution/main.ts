@@ -42,8 +42,10 @@ import type { GeneratedGraphqlBinding, GeneratedGraphqlRuntime } from '../prebui
 import { typenameOf } from '../union/main';
 import { createGraphqlModelExecution } from './model.lib';
 import { checkMutationLimit } from './mutation-limit.lib';
+import type { OutputProjector } from './output.lib';
+import { createOutputProjector } from './output.lib';
 import { readOwnEntry } from './record.lib';
-import { protectScalarInput, scalarInput } from './scalar.lib';
+import { scalarInput } from './scalar.lib';
 
 // GraphQL over HTTP clients (Apollo, GraphiQL, ...) commonly send explicit
 // nulls for variables/operationName; both mean "not specified".
@@ -144,59 +146,51 @@ const createResolverInvoker = (options: CreateGraphqlExecutorOptions): InvokeRes
   };
 };
 
-const attachDirectRoots = (
+const attachRoots = (
   schema: GraphQLSchema,
-  runtime: ValidatedRuntime,
+  roots: ValidatedRuntime['bindings'],
+  outputFor: OutputProjector,
   invoke: InvokeResolver,
 ): void => {
-  for (const [name, bindings] of Object.entries(runtime.bindings)) {
+  for (const [name, bindings] of Object.entries(roots)) {
     const root = schema.getType(name);
     if (!(root instanceof GraphQLObjectType)) continue;
     const fields = root.getFields();
     for (const [key, binding] of Object.entries(bindings)) {
       const field = fields[key];
       if (!field) continue;
-      const protect = protectScalarInput(field.type);
+      const project = outputFor(field.type);
       field.resolve = async (
         _parent: unknown,
         args: Readonly<Record<string, unknown>>,
         context: OperationContext,
       ) => {
         const { value } = await invoke(binding, [], args, context.captured);
-        return protect ? protect(value) : value;
+        return project ? project(value) : value;
       };
     }
   }
 };
 
-const attachModelQueries = (schema: GraphQLSchema, runtime: ValidatedRuntime): void => {
-  const query = schema.getQueryType()?.getFields();
-  for (const key of Object.keys(runtime.graph.modelFields['Query'] ?? {})) {
-    const field = query?.[key];
-    if (field)
-      field.resolve = (
-        _parent: unknown,
-        args: Readonly<Record<string, unknown>>,
-        context: OperationContext,
-      ) => context.models.resolveQuery('Query', key, args);
-  }
-};
-
-const attachModelResolvers = (schema: GraphQLSchema, runtime: ValidatedRuntime): void => {
-  for (const [name, model] of Object.entries(runtime.graph.models)) {
+const attachModelResolvers = (
+  schema: GraphQLSchema,
+  models: ValidatedRuntime['graph']['models'],
+  outputFor: OutputProjector,
+): void => {
+  for (const [name, model] of Object.entries(models)) {
     const type = schema.getType(name);
     if (!(type instanceof GraphQLObjectType)) continue;
     const fields = type.getFields();
     for (const key of model.sources.keys()) {
       const field = fields[key];
       if (!field) continue;
-      const protect = protectScalarInput(field.type);
+      const project = outputFor(field.type);
       field.resolve = async (
         parent: unknown,
         args: Readonly<Record<string, unknown>>,
         context: OperationContext,
       ) => {
-        return context.models.resolveField(name, key, parent, args, protect);
+        return context.models.resolveField(name, key, parent, args, project);
       };
     }
   }
@@ -327,15 +321,15 @@ const attachRuntimeCallbacks = (
 
   attachScalarSerializers(schema, runtime, captureCallbackErrors);
   attachTypeChecks(schema, runtime, invoke, captureCallbackErrors);
-  attachDirectRoots(schema, runtime, invoke);
-  attachModelQueries(schema, runtime);
-  attachModelResolvers(schema, runtime);
+  const outputFor = createOutputProjector(runtime.graph);
+  attachRoots(schema, runtime.bindings, outputFor, invoke);
+  attachModelResolvers(schema, runtime.graph.models, outputFor);
   const fieldResolver: GraphQLFieldResolver<unknown, unknown> = (source, args, context, info) => {
-    const protect = protectScalarInput(info.returnType);
-    if (!protect) return defaultFieldResolver(source, args, context, info);
-    // GraphQL's default resolver invokes callable properties. Scalar values belong to the codec.
+    const project = outputFor(info.returnType);
+    if (!project) return defaultFieldResolver(source, args, context, info);
+    // GraphQL's default resolver invokes callable properties. Read declared output data without invoking it.
     return source !== null && typeof source === 'object'
-      ? protect(Reflect.get(source, info.fieldName))
+      ? project(Reflect.get(source, info.fieldName))
       : undefined;
   };
   if (!captureCallbackErrors) return { fieldResolver, invocations };

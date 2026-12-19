@@ -1,16 +1,15 @@
 import { match } from 'ts-pattern';
-import type { Read, Result, TypeReader } from '../../../../read/main';
-import { absent, andThen, ok, rejected } from '../../../../read/main';
+import type { Result, TypeReader } from '../../../../read/main';
+import { andThen, ok, rejected } from '../../../../read/main';
 import type { GraphqlModelResultShape } from '../../../../runtime/model.types';
+import type { ModelMethod } from '../../resolver.types';
 import type { ModelDeclaration } from '../declaration/main';
 import { readModelDeclaration } from '../declaration/main';
-import type { Reference } from '../reference/main';
 import { fitsShape, readReference, readShape } from '../reference/main';
-import type { ModelMethod } from '../resolver.types';
 import { PICK_HINT } from '../selection/main';
 import { typeText } from '../typescript/main';
 import type { Parent } from './parent.lib';
-import { hasOnlyOptionalParameters, parentType, readParent } from './parent.lib';
+import { parentType, readParent } from './parent.lib';
 import { readPerParent } from './per-parent.lib';
 import { readSupply } from './supply.lib';
 
@@ -19,7 +18,6 @@ type Symbol = import('typescript').Symbol;
 
 /** What each decorator means once its signature is read against the model types. */
 export type ModelOperation =
-  | { kind: 'query'; readonly method: ModelMethod; readonly reference: Reference }
   | {
       kind: 'provider';
       readonly method: ModelMethod;
@@ -42,14 +40,6 @@ const parameterText = (method: ModelMethod, reader: TypeReader): string => {
 /** Why a field method of a model resolver is not one of the model operations. */
 const notAModelOperation = (method: ModelMethod, reader: TypeReader): string =>
   `parent must be Pick<Model, keys> or a readonly array of it; got ${parameterText(method, reader)}. ${PICK_HINT}`;
-
-const readQuery = (method: ModelMethod, reader: TypeReader): Read<ModelOperation> => {
-  const reference = readReference(method.returnType, reader);
-  if (reference.kind !== 'ok') return reference;
-  if (!hasOnlyOptionalParameters(method.declaration, 0))
-    return rejected('query parameters require defaults; use args(schema) for GraphQL arguments');
-  return ok({ kind: 'query', method, reference: reference.value });
-};
 
 const requiredParent = (method: ModelMethod, reader: TypeReader): Result<Parent> => {
   const parent = readParent(method, reader);
@@ -126,13 +116,11 @@ const readRelation = (method: ModelMethod, reader: TypeReader): Result<ModelOper
     ),
   );
 
-/**
- * Absent when the method does not involve a model, which leaves it to the direct value pipeline.
- */
-export const readModelOperation = (method: ModelMethod, reader: TypeReader): Read<ModelOperation> =>
+export const readModelOperation = (
+  method: ModelMethod,
+  reader: TypeReader,
+): Result<ModelOperation> =>
   match(method.kind)
-    .with('mutation', () => absent)
-    .with('query', () => readQuery(method, reader))
     .with('resolveMultiField', () => readProvider(method, reader))
     .with('relation', () => readRelation(method, reader))
     .exhaustive();

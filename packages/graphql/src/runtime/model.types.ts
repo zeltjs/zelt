@@ -40,21 +40,14 @@ export type GraphqlModelResultShape =
   | { kind: 'one'; readonly nullable: boolean }
   | { kind: 'many'; readonly nullable: boolean; readonly itemNullable: boolean };
 
-export type GraphqlModelField =
-  | {
-      kind: 'query';
-      readonly invocation: Invocation;
-      readonly target: string;
-      readonly shape: GraphqlModelResultShape;
-    }
-  | {
-      kind: 'relation';
-      readonly invocation: Invocation;
-      readonly target: string;
-      readonly shape: GraphqlModelResultShape;
-      readonly dependencies: readonly string[];
-      readonly mode: 'single' | 'batch';
-    };
+export type GraphqlModelField = {
+  kind: 'relation';
+  readonly invocation: Invocation;
+  readonly target: string;
+  readonly shape: GraphqlModelResultShape;
+  readonly dependencies: readonly string[];
+  readonly mode: 'single' | 'batch';
+};
 
 export type GraphqlModels = Readonly<Record<string, GraphqlModelDefinition>>;
 export type GraphqlModelFields = Readonly<

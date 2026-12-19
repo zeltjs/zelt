@@ -100,18 +100,10 @@ it.each([true, false])(
       .map((p) => `${p.name}: ${renderGraphqlModelProperty(p)}`);
     const runtime = {
       schemaSdl: `type Query { user: User! } type User { ${fields.join(' ')} }`,
-      bindings: {},
+      bindings: { Query: { user: { resolver: 'Users', method: 'row', resultMode: 'sync' } } },
       models: { User: model },
-      modelFields: {
-        Query: {
-          user: {
-            kind: 'query',
-            target: 'User',
-            shape: { kind: 'one', nullable: false },
-            invocation: { resolver: 'Users', method: 'row', resultMode: 'sync' },
-          },
-        },
-      },
+      modelFields: {},
+      referenceTypes: { 'Query.user': 'User!' },
     };
     const entry = parseGraphqlPrebuiltEntry(
       JSON.parse(JSON.stringify({ runtime, resolversHash: 'test' })),

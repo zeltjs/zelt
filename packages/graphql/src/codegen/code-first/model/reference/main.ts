@@ -30,8 +30,6 @@ export const readShape = (type: Type, reader: TypeReader): Shaped => {
   };
 };
 
-export const MISPLACED_MODEL_REF = 'ModelRef is only supported as a @Query or @Relation result';
-
 export type Reference = { readonly model: Type; readonly shape: GraphqlModelResultShape };
 
 export const readReference = (type: Type, reader: TypeReader): Read<Reference> => {

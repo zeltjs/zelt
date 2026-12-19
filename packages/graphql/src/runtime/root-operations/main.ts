@@ -38,13 +38,13 @@ const fieldNames = (type: ReturnType<GraphQLSchema['getQueryType']>) =>
 /** @throws {Error} */
 export const validateRootBindings = (
   schema: GraphQLSchema,
-  { bindings, modelFields }: Pick<GraphqlRuntimeManifest, 'bindings' | 'modelFields'>,
+  { bindings }: Pick<GraphqlRuntimeManifest, 'bindings'>,
   context = 'GraphQL',
 ): void => {
   matchBindings(
     'Query',
     fieldNames(schema.getQueryType()),
-    [...Object.keys(bindings.Query ?? {}), ...Object.keys(modelFields?.['Query'] ?? {})],
+    Object.keys(bindings.Query ?? {}),
     context,
   );
   matchBindings(

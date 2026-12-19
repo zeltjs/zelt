@@ -3,5 +3,5 @@ import type { GraphqlOutput } from '../output/output.types';
 
 export type MethodTypeNames = {
   readonly argsSchemaRef: GraphqlArgsSchemaRef | undefined;
-  readonly returnType: GraphqlOutput | undefined;
+  readonly returnType: GraphqlOutput;
 };

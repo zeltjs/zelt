@@ -32,7 +32,7 @@ const relation = {
   dependencies: ['id'],
   shape: { kind: 'many', nullable: false, itemNullable: false },
 };
-const fields = { Query: { user: query }, User: { friends: relation } };
+const fields = { User: { friends: relation } };
 
 const parseValue = (value: unknown) =>
   parseGraphqlModelManifest(
@@ -173,18 +173,11 @@ describe('GraphQL model manifest boundary', () => {
   );
 
   it.each([
-    { ...query, invocation: undefined },
-    { ...query, kind: 'invalid' },
-    { ...query, target: 'Missing' },
-    { ...query, target: 'toString' },
-    { ...query, shape: { kind: 'one' } },
-    { ...query, shape: { kind: 'many', nullable: true } },
-    { ...query, shape: { kind: 'invalid', nullable: false } },
-  ])('rejects invalid query descriptors', (invalid) => {
-    expect(parseGraphqlModelManifest(models, { Query: { user: invalid } })).toBeUndefined();
-  });
-
-  it.each([
+    { ...relation, kind: 'invalid' },
+    { ...relation, target: 'toString' },
+    { ...relation, shape: { kind: 'one' } },
+    { ...relation, shape: { kind: 'many', nullable: true } },
+    { ...relation, shape: { kind: 'invalid', nullable: false } },
     { ...relation, invocation: undefined },
     { ...relation, mode: 'invalid' },
     { ...relation, target: 'Missing' },
@@ -199,6 +192,7 @@ describe('GraphQL model manifest boundary', () => {
   });
 
   it('rejects fields registered on an invalid owner', () => {
+    expect(parseGraphqlModelManifest(models, { Query: { user: query } })).toBeUndefined();
     expect(parseGraphqlModelManifest(models, { User: { user: query } })).toBeUndefined();
     expect(parseGraphqlModelManifest(models, { Missing: { friend: relation } })).toBeUndefined();
     expect(

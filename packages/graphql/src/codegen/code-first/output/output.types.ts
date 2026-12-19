@@ -13,6 +13,7 @@ export type GraphqlBaseOutput =
       readonly name: string | undefined;
       readonly values: readonly string[];
     }
+  | { kind: 'modelRef'; readonly target: import('typescript').Type; readonly name: string }
   | GraphqlObjectOutput
   | GraphqlUnionOutput
   /** A type defined elsewhere in the schema, referenced by name. */

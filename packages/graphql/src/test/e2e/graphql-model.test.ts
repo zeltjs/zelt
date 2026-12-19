@@ -231,8 +231,8 @@ describe.each(['sync', 'async'] as const)('generated model endpoint (%s)', (mode
         },
       });
       expect(calls).toEqual([]);
-      expect(generated.modelFields?.['Query']?.['health']).toBeUndefined();
-      expect(generated.modelFields?.['Query']?.['snapshot']).toBeUndefined();
+      expect(generated.bindings.Query).toHaveProperty('health');
+      expect(generated.bindings.Query).toHaveProperty('snapshot');
     } finally {
       await running.shutdown();
     }
@@ -388,7 +388,7 @@ describe.each(['sync', 'async'] as const)('generated model endpoint (%s)', (mode
   });
 });
 
-it('executes a model query after the prebuilt artifact crosses the JSON boundary', async () => {
+it('resolves model references after the prebuilt artifact crosses the JSON boundary', async () => {
   const prebuilt: ZeltPrebuilt = JSON.parse(
     JSON.stringify({
       version: 1,

@@ -1,17 +1,14 @@
+import type { TypeReader } from '../../../read/main';
 import type { GraphqlModelFields, GraphqlModels } from '../../../runtime/model.types';
 import type { ValidatedModelGraph } from '../../../runtime/model-contract/main';
 import { validateModelGraph } from '../../../runtime/model-contract/main';
-import { readModelDefinition } from './declaration/main';
+import { registerModel } from '../output/codegen';
+import type { ResolverInput } from '../resolver.types';
+import type { ModelPlan } from './declaration/main';
+import { readModelDeclaration, readModelDefinition } from './declaration/main';
 import type { ModelOperation } from './operation/main';
 import { readModelOperation } from './operation/main';
 import { resolveOwnership } from './ownership.lib';
-import type { ModelResolverInput } from './resolver.types';
-
-export type ModelAnalysis = {
-  readonly graph: ValidatedModelGraph;
-  /** Method names per resolver that are served as model operations; others are direct values. */
-  readonly modelMethods: ReadonlyMap<string, ReadonlySet<string>>;
-};
 
 /** @throws {Error} from codegen.ts:fail */
 function fail(reason: string): never {
@@ -19,33 +16,25 @@ function fail(reason: string): never {
 }
 
 /** @throws {Error} from codegen.ts:fail */
-const modelOperations = (input: ModelResolverInput): readonly ModelOperation[] =>
-  input.methods.flatMap((method) => {
+const modelOperations = (input: ResolverInput): readonly ModelOperation[] =>
+  input.modelMethods.map((method) => {
     const operation = readModelOperation(method, input);
     if (operation.kind === 'rejected')
       return fail(`${method.resolver}.${method.name}: ${operation.reason}`);
-    return operation.kind === 'ok' ? [operation.value] : [];
+    return operation.value;
   });
-
-const groupByResolver = (
-  operations: readonly ModelOperation[],
-): ReadonlyMap<string, ReadonlySet<string>> => {
-  const grouped = new Map<string, Set<string>>();
-  for (const { method } of operations) {
-    const names = grouped.get(method.resolver) ?? new Set<string>();
-    names.add(method.name);
-    grouped.set(method.resolver, names);
-  }
-  return grouped;
-};
-
-const record = <T, U>(entries: ReadonlyMap<string, T>, map: (value: T) => U): Record<string, U> =>
-  Object.fromEntries([...entries].map(([key, value]) => [key, map(value)]));
 
 /** @throws {Error} from codegen.ts:fail */
 const validated = (models: GraphqlModels, fields: GraphqlModelFields): ValidatedModelGraph => {
   const graph = validateModelGraph(models, fields);
   return graph.kind === 'ok' ? graph.value : fail(graph.reason);
+};
+
+/** @throws {Error} */
+const identityPlan = (target: import('typescript').Type, reader: TypeReader): ModelPlan => {
+  const declaration = readModelDeclaration(target, reader);
+  if (declaration.kind === 'rejected') fail(declaration.reason);
+  return { declaration: declaration.value, providers: [], relations: new Set() };
 };
 
 /**
@@ -55,27 +44,26 @@ const validated = (models: GraphqlModels, fields: GraphqlModelFields): Validated
  * @throws {Error} from codegen.ts:fail
  */
 export const analyzeGraphqlModels = (
-  inputs: readonly ModelResolverInput[],
+  inputs: readonly ResolverInput[],
   typeCtx: import('../output/codegen').GraphqlTypeContext,
-): ModelAnalysis => {
+): ValidatedModelGraph => {
   const operations = inputs.flatMap(modelOperations);
   const [first] = inputs;
-  if (!first) return { graph: validated({}, {}), modelMethods: new Map() };
+  if (!first) return validated({}, {});
   const contract = resolveOwnership(operations, first);
   if (contract.kind === 'rejected') fail(contract.reason);
   const { models, fields } = contract.value;
-  for (const name of models.keys()) {
-    if (typeCtx.definitions.has(name)) fail(`Duplicate GraphQL type: ${name}`);
-    typeCtx.definitions.set(name, { kind: 'model' });
+  for (const [name, plan] of models) registerModel(typeCtx, plan.declaration.type, name);
+  const definitions = new Map<string, GraphqlModels[string]>();
+  // Reading a model property can discover another ModelRef. Map iteration visits new targets once.
+  for (const [target, name] of typeCtx.modelReferences) {
+    const plan = models.get(name) ?? identityPlan(target, first);
+    const definition = readModelDefinition(plan, first, typeCtx);
+    if (definition.kind === 'rejected') fail(definition.reason);
+    definitions.set(name, definition.value);
   }
-  return {
-    graph: validated(
-      record(models, (plan) => {
-        const definition = readModelDefinition(plan, first, typeCtx);
-        return definition.kind === 'ok' ? definition.value : fail(definition.reason);
-      }),
-      record(fields, (owned) => Object.fromEntries(owned)),
-    ),
-    modelMethods: groupByResolver(operations),
-  };
+  return validated(
+    Object.fromEntries(definitions),
+    Object.fromEntries([...fields].map(([name, owned]) => [name, Object.fromEntries(owned)])),
+  );
 };

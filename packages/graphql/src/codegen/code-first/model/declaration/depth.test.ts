@@ -47,17 +47,9 @@ it.each([65, MAX_LIST_DEPTH])(
       runtime: {
         schemaSdl: `type Query { row: RecordModel! } type RecordModel { ${fields.join(' ')} }`,
         models: { RecordModel: model },
-        modelFields: {
-          Query: {
-            row: {
-              kind: 'query',
-              invocation: { resolver: 'Rows', method: 'row' },
-              target: 'RecordModel',
-              shape: { kind: 'one', nullable: false },
-            },
-          },
-        },
-        bindings: {},
+        modelFields: {},
+        referenceTypes: { 'Query.row': 'RecordModel!' },
+        bindings: { Query: { row: { resolver: 'Rows', method: 'row' } } },
       },
     };
     const parsed = parseGraphqlPrebuiltEntry(JSON.parse(JSON.stringify(entry)));

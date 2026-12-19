@@ -1,25 +1,27 @@
-import type { GraphqlOperationKind } from '../../../authoring/graphql.decorator';
-import type { GraphqlModelBinding } from '../../../runtime/model.types';
+import type { TypeReader } from '../../read/main';
+import type { Invocation } from '../../runtime/invocation/main';
 export type TypeCheckBinding = {
   readonly target: import('typescript').Type;
-  readonly invocation: GraphqlModelBinding;
+  readonly invocation: Invocation;
 };
-export type ModelResolverInput = {
+export type ResolverInput = TypeReader & {
   readonly typeChecks: readonly TypeCheckBinding[];
   readonly resolver: string;
-  readonly methods: readonly ModelMethod[];
-  readonly checker: import('typescript').TypeChecker;
-  readonly ts: typeof import('typescript');
+  readonly roots: readonly RootMethod[];
+  readonly modelMethods: readonly ModelMethod[];
 };
 /** A decorated resolver method as it exists at runtime, with the declaration that types it. */
-export type ModelMethod = {
+type Method = {
   readonly resolver: string;
   readonly name: string;
-  readonly kind: GraphqlOperationKind;
   readonly fieldName: string;
-  readonly invocation: GraphqlModelBinding;
+  readonly invocation: Invocation;
   readonly returnType: import('typescript').Type;
   readonly signature: import('typescript').Signature;
   readonly declaration: import('typescript').MethodDeclaration;
+};
+export type RootMethod = Method & { readonly kind: 'query' | 'mutation' };
+export type ModelMethod = Method & {
+  readonly kind: 'relation' | 'resolveMultiField';
   readonly hasArgs: boolean;
 };

@@ -1,4 +1,6 @@
-import type { TypeReader } from '../../../../read/main';
+import type { Result, TypeReader } from '../../../../read/main';
+import { ok, rejected } from '../../../../read/main';
+import { isPublicName } from '../../../../runtime/names/main';
 
 type Type = import('typescript').Type;
 
@@ -35,6 +37,19 @@ export const builtInName = (type: Type): string | undefined => {
 
 export const typeText = (type: Type, reader: TypeReader): string =>
   reader.checker.typeToString(type);
+
+const namedObject = (type: Type, reader: TypeReader): string | undefined => {
+  const isGeneric = (type.aliasTypeArguments ?? []).length > 0;
+  if (!(type.flags & reader.ts.TypeFlags.Object) || isGeneric) return undefined;
+  return declaredName(type);
+};
+
+export const readModelName = (type: Type, reader: TypeReader): Result<string> => {
+  const name = namedObject(type, reader);
+  if (!name) return rejected(`model must be a named object type; got ${typeText(type, reader)}`);
+  if (!isPublicName(name)) return rejected(`invalid GraphQL model name ${name}`);
+  return ok(name);
+};
 
 export const awaited = (type: Type, reader: TypeReader): Type =>
   reader.checker.getAwaitedType(type) ?? type;

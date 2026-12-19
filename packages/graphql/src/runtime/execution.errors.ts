@@ -89,7 +89,7 @@ const mapResolvedValue = (value: unknown, map: (value: unknown) => unknown): unk
 
 // A synchronous throw from next() fails the whole list; a rejected item fails only
 // that item, which is what a failure confined to one item means.
-const mapItemOrReject = (item: unknown, mapItem: (value: unknown) => unknown): unknown => {
+export const mapItemOrReject = (item: unknown, mapItem: (value: unknown) => unknown): unknown => {
   try {
     return mapItem(item);
   } catch (error) {

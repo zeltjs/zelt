@@ -6,7 +6,7 @@ import type {
   GraphqlProvider,
 } from '../../../../runtime/model.types';
 import { isPublicName } from '../../../../runtime/names/main';
-import { declaredName, isOutputMember, typeText } from '../typescript/main';
+import { isOutputMember, readModelName, typeText } from '../typescript/main';
 import { readDependency, readModelValue } from './value.lib';
 
 type Type = import('typescript').Type;
@@ -20,18 +20,13 @@ export type ModelDeclaration = {
   readonly properties: ReadonlyMap<string, Symbol>;
 };
 
-const namedObject = (type: Type, reader: TypeReader): string | undefined => {
-  const isGeneric = (type.aliasTypeArguments ?? []).length > 0;
-  if (!(type.flags & reader.ts.TypeFlags.Object) || isGeneric) return undefined;
-  return declaredName(type);
-};
-
 export const readModelDeclaration = (type: Type, reader: TypeReader): Result<ModelDeclaration> => {
-  const name = namedObject(type, reader);
+  const target = readModelName(type, reader);
+  if (target.kind === 'rejected') return target;
+  const name = target.value;
   const location = (type.aliasSymbol ?? type.getSymbol())?.declarations?.[0];
-  if (name === undefined || !location)
+  if (!location)
     return rejected(`model must be a named object type; got ${typeText(type, reader)}`);
-  if (!isPublicName(name)) return rejected(`invalid GraphQL model name ${name}`);
   const properties = new Map(
     reader.checker
       .getPropertiesOfType(type)

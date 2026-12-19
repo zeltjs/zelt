@@ -112,3 +112,20 @@ it('retains separate nullable enum names even if their non-null members coincide
   for (const name of ['X', 'Y', 'Status']) expect(sdl).toContain(`enum ${name} {`);
   expect(sdl).toContain('z: Status\n');
 });
+
+it.each(['value: Base; ref: ModelRef<Base>', 'ref: ModelRef<Base>; value: Base'])(
+  'rejects a name shared by a plain output and a model in %s',
+  (fields) => {
+    expect(() => schema(fields)).toThrow('GraphQL type name conflict: Base');
+  },
+);
+
+it('rejects two nested model references to different declarations with the same name', () => {
+  const source = `
+    namespace First { export interface Member { id: string } }
+    namespace Second { export interface Member { id: string } }
+  `;
+  expect(() =>
+    schema('a: ModelRef<First.Member>; b: { row: ModelRef<Second.Member> }', source),
+  ).toThrow('another model type is already named Member');
+});

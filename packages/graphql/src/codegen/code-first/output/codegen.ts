@@ -3,7 +3,7 @@ import { match } from 'ts-pattern';
 import { isPublicName } from '../../../runtime/names/main';
 import { isTypename } from '../../../runtime/union/main';
 import type { GraphqlModelScalar, GraphqlOutputValue } from '../../../runtime/value/main';
-import { renderOutputValue } from '../../../runtime/value/main';
+import { outputBase, renderOutputValue } from '../../../runtime/value/main';
 import type { Definitions } from './definitions.lib';
 import {
   claimDefinition,
@@ -30,6 +30,8 @@ type GraphqlTypeRef<T = GraphqlOutputValue> = {
 type BaseRef = GraphqlTypeRef<GraphqlOutputValue['type']>;
 export type GraphqlTypeContext = {
   readonly definitions: Definitions;
+  readonly referenceTypes: Map<string, string>;
+  readonly modelReferences: Map<import('typescript').Type, string>;
   readonly objectNames: Map<GraphqlObjectOutput, string>;
   readonly registeredScalars: ReadonlySet<string>;
   readonly outputTypes: OutputGraph;
@@ -55,6 +57,8 @@ export const createGraphqlTypeContext = (
   registeredScalars: ReadonlySet<string> = new Set(),
 ): GraphqlTypeContext => ({
   definitions: createDefinitions(),
+  referenceTypes: new Map(),
+  modelReferences: new Map(),
   objectNames: new Map(),
   registeredScalars,
   outputTypes: createOutputGraph(),
@@ -62,6 +66,23 @@ export const createGraphqlTypeContext = (
   unionMembers: new Map(),
   referencedTypes: new Set(),
 });
+
+/** @throws {Error} */
+export const registerModel = (
+  ctx: GraphqlTypeContext,
+  target: import('typescript').Type,
+  name: string,
+): void => {
+  if (ctx.modelReferences.get(target) === name) return;
+  const existing = ctx.definitions.get(name);
+  if (existing?.kind === 'model') throw new Error(`another model type is already named ${name}`);
+  if (existing)
+    throw new Error(
+      `GraphQL type name conflict: ${name} is used as both ${existing.kind} and model`,
+    );
+  ctx.definitions.set(name, { kind: 'model' });
+  ctx.modelReferences.set(target, name);
+};
 
 const scalarRef = (name: GraphqlModelScalar): BaseRef => ({
   value: { kind: 'scalar', name },
@@ -134,7 +155,7 @@ const definePendingObjects = (ctx: GraphqlTypeContext): void => {
       if (isTypename(field.name)) continue;
       if (!isPublicName(field.name))
         throw new Error(`Invalid GraphQL field name: ${next.name}.${field.name}`);
-      const ref = convertType(field.type, ctx, next.name + toPascalCase(field.name));
+      const ref = convertField(ctx, next.name, field.name, field.type);
       if (next.resolved.has(field.name))
         throw new Error(`Duplicate GraphQL field: ${next.name}.${field.name}`);
       next.resolved.set(field.name, ref.value);
@@ -196,6 +217,10 @@ const convertBase = (
   match(type)
     .returnType<BaseRef>()
     .with({ kind: 'scalar' }, (t) => scalarRef(t.name))
+    .with({ kind: 'modelRef' }, ({ target, name }) => {
+      registerModel(ctx, target, name);
+      return { value: { kind: 'modelRef', name } };
+    })
     .with({ kind: 'graphqlScalar' }, (t) => ensureScalar(ctx, t.name))
     .with({ kind: 'enum' }, (t) => ensureEnum(ctx, t, nameHint))
     .with({ kind: 'array' }, (t) => {
@@ -227,6 +252,20 @@ export const convertOutput = (
 };
 
 /** @throws {Error} */
+const convertField = (
+  ctx: GraphqlTypeContext,
+  owner: string,
+  field: string,
+  type: GraphqlOutput,
+  hint?: string,
+): GraphqlTypeRef => {
+  const ref = convertType(type, ctx, hint ?? owner + toPascalCase(field));
+  if (outputBase(ref.value).kind === 'modelRef' && ctx.definitions.get(owner)?.kind !== 'model')
+    ctx.referenceTypes.set(`${owner}.${field}`, renderOutputValue(ref.value));
+  return ref;
+};
+
+/** @throws {Error} */
 export const resolveOutputField = (
   ctx: GraphqlTypeContext,
   owner: string,
@@ -234,7 +273,9 @@ export const resolveOutputField = (
   type: GraphqlOutput,
   hint?: string,
 ): GraphqlTypeRef => {
-  return convertOutput(type, ctx, hint ?? owner + toPascalCase(field));
+  const ref = convertField(ctx, owner, field, type, hint);
+  definePendingObjects(ctx);
+  return ref;
 };
 
 /** @throws {Error} */

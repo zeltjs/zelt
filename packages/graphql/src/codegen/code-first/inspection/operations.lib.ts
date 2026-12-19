@@ -5,8 +5,8 @@ import type { TypeReader } from '../../../read/main';
 import type { Invocation } from '../../../runtime/invocation/main';
 import { isPublicName } from '../../../runtime/names/main';
 import { hasGraphqlArgsCall } from '../arguments/main';
-import type { ModelMethod, TypeCheckBinding } from '../model/resolver.types';
 import { awaited, isPromiseLike } from '../model/typescript/main';
+import type { ModelMethod, RootMethod, TypeCheckBinding } from '../resolver.types';
 
 type Method = import('typescript').MethodDeclaration;
 
@@ -67,6 +67,14 @@ const resultMode = (
   return 'async';
 };
 
+const isRoot = (kind: OperationKind) => kind === 'query' || kind === 'mutation';
+
+/** @throws {Error} */
+const validateFieldName = (kind: OperationKind, field: string, method: string): void => {
+  if (kind !== 'resolveMultiField' && !isPublicName(field))
+    throw new Error(`${method}: invalid GraphQL field name ${field}`);
+};
+
 /** @throws {Error} */
 export const readOperations = (
   resolver: string,
@@ -76,11 +84,13 @@ export const readOperations = (
 ) => {
   const typeChecks: TypeCheckBinding[] = [];
   const instance = reader.checker.getTypeAtLocation(classNode);
-  const methods = metadata.methods.flatMap(({ name, props }): ModelMethod[] => {
+  const roots: RootMethod[] = [];
+  const modelMethods: ModelMethod[] = [];
+  metadata.methods.forEach(({ name, props }) => {
     // Symbol-keyed methods have no GraphQL field name to resolve.
-    if (typeof name !== 'string') return [];
+    if (typeof name !== 'string') return;
     const decorated = readOperationDecorator(name, props);
-    if (!decorated) return [];
+    if (!decorated) return;
     const { kind, fieldName: field } = decorated;
     const { mode, ...inspected } = inspectMethod(instance, name, kind, reader);
     const invocation = { resolver, method: name, resultMode: mode };
@@ -88,25 +98,20 @@ export const readOperations = (
       const result = readTypeCheck(inspected, reader);
       if (result.kind === 'rejected') throw new Error(`${resolver}.${name}: ${result.reason}`);
       typeChecks.push({ target: result.value, invocation });
-      return [];
+      return;
     }
-    if (kind !== 'resolveMultiField' && !isPublicName(field))
-      throw new Error(`${resolver}.${name}: invalid GraphQL field name ${field}`);
-    return [
-      {
-        resolver,
-        name,
-        kind,
-        fieldName: field,
-        ...inspected,
-        invocation,
-        hasArgs: hasGraphqlArgsCall(
-          inspected.declaration,
-          inspected.declaration.getSourceFile(),
-          reader.ts,
-        ),
-      },
-    ];
+    validateFieldName(kind, field, `${resolver}.${name}`);
+    const method = { resolver, name, fieldName: field, ...inspected, invocation };
+    if (isRoot(kind)) {
+      roots.push({ ...method, kind });
+      return;
+    }
+    const node = inspected.declaration;
+    modelMethods.push({
+      ...method,
+      kind,
+      hasArgs: hasGraphqlArgsCall(node, node.getSourceFile(), reader.ts),
+    });
   });
-  return { methods, typeChecks };
+  return { roots, modelMethods, typeChecks };
 };
