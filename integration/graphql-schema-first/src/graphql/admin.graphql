@@ -1,3 +1,20 @@
-type Query {
+schema {
+  query: Dashboard
+  mutation: Commands
+}
+
+type Dashboard {
   orderCount: Int!
+  Gql: Mutation!
+  StandardSchemaV1: Boolean!
+  readGraphqlArgs: Boolean!
+  validateGraphqlArgs: Boolean!
+}
+
+type Mutation {
+  id: ID!
+}
+
+type Commands {
+  acknowledge(id: ID!): Mutation!
 }

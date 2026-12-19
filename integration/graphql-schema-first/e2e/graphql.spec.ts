@@ -78,6 +78,28 @@ describe('GraphQL schema-first app', () => {
     await expect(response.json()).resolves.toEqual({ data: { orderCount: 3 } });
   });
 
+  it('binds custom roots without shadowing helpers or the ordinary Mutation object', async () => {
+    const query = await postGraphql(
+      runtime,
+      '/admin/graphql',
+      '{ Gql { id } StandardSchemaV1 readGraphqlArgs validateGraphqlArgs }',
+    );
+    await expect(query.json()).resolves.toEqual({
+      data: {
+        Gql: { id: 'latest' },
+        StandardSchemaV1: true,
+        readGraphqlArgs: true,
+        validateGraphqlArgs: true,
+      },
+    });
+    const mutation = await postGraphql(
+      runtime,
+      '/admin/graphql',
+      'mutation { acknowledge(id: "42") { id } }',
+    );
+    await expect(mutation.json()).resolves.toEqual({ data: { acknowledge: { id: '42' } } });
+  });
+
   it('keeps the two lines independent: each endpoint only recognizes its own schema', async () => {
     // orderCount belongs to the admin schema; the storefront endpoint's
     // introspected schema has never heard of it.

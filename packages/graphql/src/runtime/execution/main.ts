@@ -162,6 +162,7 @@ type BoundFieldResolver = (
 
 const createBoundFieldResolver = (
   binding: GeneratedGraphqlBinding,
+  isRoot: boolean,
   typeName: string,
   fieldName: string,
   invoke: InvokeResolver,
@@ -175,7 +176,6 @@ const createBoundFieldResolver = (
     if (modelField) {
       return context.models.resolveField(typeName, fieldName, parent, args);
     }
-    const isRoot = typeName === 'Query' || typeName === 'Mutation';
     const result = await invoke(binding, isRoot ? [] : [parent], args, context.captured);
     const value = await result.value;
     return enumMapping ? normalizeEnumValue(value, enumMapping) : value;
@@ -183,6 +183,7 @@ const createBoundFieldResolver = (
 };
 
 const attachTypeBindings = (
+  isRoot: boolean,
   type: GraphQLObjectType,
   bindings: Readonly<Record<string, GeneratedGraphqlBinding>>,
   runtime: GeneratedGraphqlRuntime,
@@ -196,6 +197,7 @@ const attachTypeBindings = (
     if (!field) continue;
     field.resolve = createBoundFieldResolver(
       binding,
+      isRoot,
       type.name,
       fieldName,
       invoke,
@@ -210,9 +212,15 @@ const attachBindingResolvers = (
   runtime: GeneratedGraphqlRuntime,
   invoke: InvokeResolver,
 ): void => {
-  for (const [typeName, bindings] of Object.entries(runtime.bindings)) {
+  const { Query, Mutation, ...objects } = runtime.bindings;
+  const query = schema.getQueryType();
+  const mutation = schema.getMutationType();
+  if (query && Query) attachTypeBindings(true, query, Query, runtime, invoke);
+  if (mutation && Mutation) attachTypeBindings(true, mutation, Mutation, runtime, invoke);
+  for (const [typeName, bindings] of Object.entries(objects)) {
     const type = schema.getType(typeName);
-    if (type instanceof GraphQLObjectType) attachTypeBindings(type, bindings, runtime, invoke);
+    if (type instanceof GraphQLObjectType)
+      attachTypeBindings(false, type, bindings, runtime, invoke);
   }
 };
 

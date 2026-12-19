@@ -3,6 +3,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import type { GraphQLArgument, GraphQLField, GraphQLObjectType, GraphQLType } from 'graphql';
 import {
+  GraphQLBoolean,
+  GraphQLFloat,
+  GraphQLID,
+  GraphQLInt,
+  GraphQLString,
   isIntrospectionType,
   isListType,
   isNonNullType,
@@ -12,12 +17,12 @@ import {
 import { computeSchemaSdlHash, upsertGraphqlCodegenManifestEntry } from '../manifest/main';
 import { readSchemaFirstSchema } from '../operation/main';
 
-const BUILTIN_SCALARS = new Map<string, string>([
-  ['ID', 'string'],
-  ['String', 'string'],
-  ['Int', 'number'],
-  ['Float', 'number'],
-  ['Boolean', 'boolean'],
+const BUILTIN_SCALARS = new Map<GraphQLType, string>([
+  [GraphQLID, 'string'],
+  [GraphQLString, 'string'],
+  [GraphQLInt, 'number'],
+  [GraphQLFloat, 'number'],
+  [GraphQLBoolean, 'boolean'],
 ]);
 
 export type SchemaFirstCodegenOptions = {
@@ -45,9 +50,9 @@ const writeIfChanged = async (path: string, content: string): Promise<boolean> =
 
 /** @throws {Error} */
 const renderNamedType = (type: GraphQLType): string => {
-  if (isObjectType(type)) return `Gql.${type.name}`;
+  if (isObjectType(type)) return `$Gql.${type.name}`;
   if (isScalarType(type)) {
-    const scalar = BUILTIN_SCALARS.get(type.name);
+    const scalar = BUILTIN_SCALARS.get(type);
     if (scalar) return scalar;
     throw new Error(`Schema-first codegen does not support custom scalar "${type.name}" yet.`);
   }
@@ -83,7 +88,7 @@ const renderInputField = (field: GraphQLArgument): string => {
 /** @throws {Error} */
 const renderArgsType = (field: GraphQLField<unknown, unknown>): string => {
   const args = field.args;
-  if (args.length === 0) return 'Record<string, never>';
+  if (args.length === 0) return '{ [key: string]: never }';
   return ['{', ...args.map((arg) => renderInputField(arg)), '  }'].join('\n');
 };
 
@@ -111,11 +116,11 @@ const renderOperationField = (field: GraphQLField<unknown, unknown>): string =>
     `      export type Args = ${renderArgsType(field)};`,
     `      export type Result = ${renderType(field.type, { nullable: true })};`,
     '      export function args(): Args;',
-    '      export function args<Schema extends StandardSchemaV1<unknown, Args>>(',
+    '      export function args<Schema extends $StandardSchemaV1<unknown, Args>>(',
     '        schema: Schema,',
-    '      ): StandardSchemaV1.InferOutput<Schema>;',
-    '      export function args(schema?: StandardSchemaV1): Args {',
-    '        return schema ? (validateGraphqlArgs(schema) as Args) : readGraphqlArgs<Args>();',
+    '      ): $StandardSchemaV1.InferOutput<Schema>;',
+    '      export function args(schema?: $StandardSchemaV1): Args {',
+    '        return schema ? ($validateGraphqlArgs(schema) as Args) : $readGraphqlArgs<Args>();',
     '      }',
     '    }',
   ].join('\n');
@@ -142,18 +147,20 @@ export const renderSchemaFirstCodegen = (schemaSdl: string): string => {
     .filter(isObjectType)
     .filter((type) => !isIntrospectionType(type) && type !== query && type !== mutation);
   const parts = [
-    "import type { StandardSchemaV1 } from '@zeltjs/graphql';",
-    "import { readGraphqlArgs, validateGraphqlArgs } from '@zeltjs/graphql';",
+    "import type { StandardSchemaV1 as $StandardSchemaV1 } from '@zeltjs/graphql';",
+    "import { readGraphqlArgs as $readGraphqlArgs, validateGraphqlArgs as $validateGraphqlArgs } from '@zeltjs/graphql';",
     '',
     // GqlSchemaRef-compatible: graphql() endpoints pass this export as their
     // `schema` option to opt into the schema-first line.
     `export const schema = { sdl: ${JSON.stringify(schemaSdl)} } as const;`,
     '',
-    'export namespace Gql {',
+    // GraphQL identifiers cannot contain $, so fields cannot shadow these internal bindings.
+    'namespace $Gql {',
     renderOperationNamespace('Query', query),
     renderOperationNamespace('Mutation', mutation),
     ...objectTypes.map((type) => renderObjectType(type)),
     '}',
+    'export { $Gql as Gql };',
     '',
   ].flatMap((part) => (part === undefined ? [] : [part]));
 

@@ -7,12 +7,6 @@ export const readOperationSchema = (sdl: string): GraphQLSchema => {
   const schema = buildSchema(sdl);
   assertValidSchema(schema);
   if (schema.getSubscriptionType()) throw new Error('GraphQL subscriptions are not supported');
-  if (
-    schema.getQueryType()?.name !== 'Query' ||
-    (schema.getMutationType() ?? undefined) !== schema.getType('Mutation')
-  ) {
-    throw new Error('GraphQL root types must use the names Query and Mutation');
-  }
   return schema;
 };
 
