@@ -18,6 +18,7 @@ const provider = (output: string, input: string): GraphqlProvider => ({
 });
 const relation = (target: string): GraphqlModelField => ({
   kind: 'relation',
+  invocation: { resolver: 'R', method: 'next' },
   target,
   shape: { kind: 'one', nullable: true },
   mode: 'single',
@@ -77,9 +78,9 @@ it('rejects a provider claiming a relation or depending on one', () => {
   });
 });
 
-it('rejects a root type used as a model', () => {
+it.each(['Query', 'Mutation', 'Subscription'])('rejects the root %s as a model', (name) => {
   expect(
-    validateModelGraph({ Query: model(provider('first', 'id'), provider('second', 'id')) }, {})
+    validateModelGraph({ [name]: model(provider('first', 'id'), provider('second', 'id')) }, {})
       .kind,
   ).toBe('rejected');
 });

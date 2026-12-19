@@ -164,7 +164,7 @@ type Product {
       { schemaSdl: schemaWithObjectField, tsconfig },
     );
 
-    expect(runtime.bindings['Product']?.['description']).toBeUndefined();
+    expect(runtime.bindings).not.toHaveProperty('Product');
 
     const result = await executeGraphqlRequest({
       runtime,

@@ -9,10 +9,22 @@ import type {
 } from '../model.types';
 import { MAX_LIST_DEPTH, withinListDepth } from '../value/main';
 
+export const ROOT_TYPE_NAMES = ['Query', 'Mutation', 'Subscription'] as const;
+
 const modelProof = Symbol('validated model');
 const graphProof = Symbol('validated model graph');
 
-export type ValidatedModel = GraphqlModelDefinition & { [modelProof]: true };
+export type ValidatedProvider = GraphqlProvider & {
+  readonly properties: readonly GraphqlModelProperty[];
+};
+export type FieldSource =
+  | { kind: 'identity' }
+  | { kind: 'provider'; readonly provider: ValidatedProvider }
+  | { kind: 'relation'; readonly relation: Extract<GraphqlModelField, { kind: 'relation' }> };
+export type ValidatedModel = GraphqlModelDefinition & {
+  [modelProof]: true;
+  readonly sources: ReadonlyMap<string, FieldSource>;
+};
 export type ValidatedModelGraph = {
   readonly models: Readonly<Record<string, ValidatedModel>>;
   readonly modelFields: GraphqlModelFields;
@@ -21,7 +33,7 @@ export type ValidatedModelGraph = {
 
 type Result<T> = { kind: 'ok'; readonly value: T } | { kind: 'rejected'; readonly reason: string };
 type Fields = ReadonlyMap<string, GraphqlModelField>;
-type Sources = ReadonlyMap<string, GraphqlProvider>;
+type Sources = ReadonlyMap<string, ValidatedProvider>;
 const rejected = (reason: string): Result<never> => ({ kind: 'rejected', reason });
 
 const validId = (property: GraphqlModelProperty): boolean =>
@@ -75,10 +87,11 @@ const claimed = (key: string, sources: Sources, fields: Fields) =>
 const indexProviders = (
   owner: string,
   providers: readonly GraphqlProvider[],
-  keys: ReadonlySet<string>,
+  properties: readonly GraphqlModelProperty[],
   fields: Fields,
 ): Result<Sources> => {
-  const sources = new Map<string, GraphqlProvider>();
+  const sources = new Map<string, ValidatedProvider>();
+  const byName = new Map(properties.map((property) => [property.name, property]));
   const invocations = providers.map(({ invocation }) =>
     JSON.stringify([invocation.resolver, invocation.method]),
   );
@@ -87,10 +100,14 @@ const indexProviders = (
   for (const provider of providers) {
     const issue = supplyIssue(owner, provider);
     if (issue) return rejected(issue);
+    const outputs: GraphqlModelProperty[] = [];
+    const plan = { ...provider, properties: outputs };
     for (const key of provider.outputs.filter((name) => name !== 'id')) {
       if (claimed(key, sources, fields)) return rejected(`duplicate field ${owner}.${key}`);
-      if (!keys.has(key)) return rejected(`${owner} has no property ${key}`);
-      sources.set(key, provider);
+      const property = byName.get(key);
+      if (!property) return rejected(`${owner} has no property ${key}`);
+      outputs.push(property);
+      sources.set(key, plan);
     }
   }
   return { kind: 'ok', value: sources };
@@ -165,6 +182,14 @@ const modelIssue = (
   return cycleIssue(owner, sources);
 };
 
+const fieldSources = (providers: Sources, fields: Fields): ReadonlyMap<string, FieldSource> => {
+  const sources = new Map<string, FieldSource>([['id', { kind: 'identity' }]]);
+  for (const [key, provider] of providers) sources.set(key, { kind: 'provider', provider });
+  for (const [key, relation] of fields)
+    if (relation.kind === 'relation') sources.set(key, { kind: 'relation', relation });
+  return sources;
+};
+
 export const validateModel = (
   name: string,
   model: GraphqlModelDefinition,
@@ -176,12 +201,20 @@ export const validateModel = (
   const providers = model.kind === 'grouped' ? model.providers : [];
   if (model.kind === 'grouped' && !providers.length)
     return rejected(`empty provider group for ${name}`);
-  const sources = indexProviders(name, providers, names.value, fields);
+  const sources = indexProviders(name, providers, model.properties, fields);
   if (sources.kind === 'rejected') return sources;
   const issue = modelIssue(name, providers, fields, sources.value, names.value);
   if (issue) return rejected(issue);
-  const value: ValidatedModel = { ...model, [modelProof]: true };
-  Object.defineProperty(value, modelProof, { enumerable: false });
+  const value: ValidatedModel = {
+    ...model,
+    [modelProof]: true,
+    sources: fieldSources(sources.value, fields),
+  };
+  // The index belongs to this validation pass and must never travel through JSON.
+  Object.defineProperties(value, {
+    [modelProof]: { enumerable: false },
+    sources: { enumerable: false },
+  });
   return { kind: 'ok', value };
 };
 
@@ -202,7 +235,8 @@ export const validateModelGraph = (
   modelFields: GraphqlModelFields,
 ): Result<ValidatedModelGraph> => {
   const names = new Set(Object.keys(models));
-  if (names.has('Query')) return rejected('Query is reserved for root fields');
+  const reserved = ROOT_TYPE_NAMES.find((name) => names.has(name));
+  if (reserved) return rejected(`${reserved} is reserved for root fields`);
   const issue = referenceIssue(names, modelFields);
   if (issue) return rejected(issue);
   const entries: [string, ValidatedModel][] = [];

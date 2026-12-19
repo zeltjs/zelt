@@ -1,4 +1,5 @@
 import { specifiedScalarTypes } from 'graphql';
+import { ROOT_TYPE_NAMES } from '../../../runtime/model-contract/main';
 import type { GraphqlOutputValue } from '../../../runtime/value/main';
 import { renderOutputValue } from '../../../runtime/value/main';
 import type { GraphqlBaseOutput } from './output.types';
@@ -13,9 +14,10 @@ export type Definitions = Map<string, Definition>;
 
 export const createDefinitions = (): Definitions =>
   new Map<string, Definition>(
-    [...specifiedScalarTypes.map((t) => t.name), 'Query', 'Mutation', 'Subscription'].map(
-      (name) => [name, { kind: 'builtin' }],
-    ),
+    [...specifiedScalarTypes.map((t) => t.name), ...ROOT_TYPE_NAMES].map((name) => [
+      name,
+      { kind: 'builtin' },
+    ]),
   );
 
 export const toPascalCase = (value: string): string => {

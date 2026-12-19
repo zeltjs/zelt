@@ -18,9 +18,15 @@ const model = { kind: 'identity', properties: [id] };
 const group = { invocation: provider, mode: 'batch', dependencies: ['id'], outputs: ['label'] };
 const grouped = { kind: 'grouped', properties: [id, { ...id, name: 'label' }], providers: [group] };
 const models = { User: model };
-const query = { kind: 'query', target: 'User', shape: { kind: 'one', nullable: false } };
+const query = {
+  kind: 'query',
+  invocation: { resolver: 'Users', method: 'user' },
+  target: 'User',
+  shape: { kind: 'one', nullable: false },
+};
 const relation = {
   kind: 'relation',
+  invocation: { resolver: 'Users', method: 'friends' },
   target: 'User',
   mode: 'batch',
   dependencies: ['id'],
@@ -167,6 +173,7 @@ describe('GraphQL model manifest boundary', () => {
   );
 
   it.each([
+    { ...query, invocation: undefined },
     { ...query, kind: 'invalid' },
     { ...query, target: 'Missing' },
     { ...query, target: 'toString' },
@@ -178,6 +185,7 @@ describe('GraphQL model manifest boundary', () => {
   });
 
   it.each([
+    { ...relation, invocation: undefined },
     { ...relation, mode: 'invalid' },
     { ...relation, target: 'Missing' },
     { ...relation, dependencies: ['id', 'id'] },
@@ -239,7 +247,7 @@ describe('GraphQL model manifest boundary', () => {
     expect(parseGraphqlModelManifest({ User: cyclic }, fields)).toBeUndefined();
   });
 
-  it.each(['async', 'mixed'])(
+  it.each(['sync', 'async', 'mixed'])(
     'preserves the %s invocation contract separately from provider cardinality',
     (resultMode) => {
       const named = { ...provider, resultMode };

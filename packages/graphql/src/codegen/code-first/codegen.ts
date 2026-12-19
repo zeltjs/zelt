@@ -5,6 +5,7 @@ import {
   renderGraphqlModelResult,
   renderOutputValue,
 } from '../../runtime/model.types';
+import type { ValidatedModel, ValidatedModelGraph } from '../../runtime/model-contract/main';
 import type { GeneratedGraphqlRuntime } from '../../runtime/prebuilt/manifest.types';
 import { addRuntimeBinding } from '../bindings/main';
 import { renderGraphqlArgs } from './arguments/codegen';
@@ -29,11 +30,6 @@ type RootFields = {
   readonly query: Map<string, string>;
   readonly mutation: Map<string, string>;
 };
-
-type RuntimeBindings = Record<
-  string,
-  Record<string, { readonly resolver: string; readonly method: string }>
->;
 
 type RuntimeEnumFields = Record<string, Record<string, Readonly<Record<string, string>>>>;
 
@@ -89,7 +85,7 @@ const buildRuntimeEnumFields = (
 type AnalysisState = {
   readonly typeCtx: ReturnType<typeof createGraphqlTypeContext>;
   readonly roots: RootFields;
-  readonly bindings: RuntimeBindings;
+  readonly bindings: GeneratedGraphqlRuntime['bindings'];
 };
 
 /** @throws {Error} */
@@ -150,91 +146,33 @@ const registerDirectMethods = async (
   return methodTypes;
 };
 
-type ModelRenderContext = {
-  readonly methodTypes: ReadonlyMap<string, MethodTypes>;
-  readonly analysis: ModelAnalysis;
-  readonly options: GenerateSdlOptions;
-  readonly state: AnalysisState;
-};
-/**
- * @throws {Error} from codegen.ts:renderModelFields
- */
-const renderModelFields = (context: ModelRenderContext, name: string): string[] => {
-  const { analysis, state } = context;
-  const lines: string[] = [];
-  for (const [fieldName, field] of Object.entries(analysis.graph.modelFields[name] ?? {})) {
-    const binding = analysis.bindings[name]?.[fieldName];
-    if (!binding) throw new Error(`Missing binding ${name}.${fieldName}`);
-    if (field.kind !== 'relation') throw new Error(`Expected relation ${name}.${fieldName}`);
-    lines.push(`  ${fieldName}: ${renderGraphqlModelResult(field.target, field.shape)}`);
-    addRuntimeBinding(state.bindings, name, fieldName, binding);
-  }
-  return lines;
-};
-
-/**
- * @throws {Error} from codegen.ts:renderModelFields
- */
-const renderModelDefinition = (
-  context: ModelRenderContext,
-  name: string,
-  model: import('../../runtime/model-contract/main').ValidatedModel,
-): string => {
+const renderModelDefinition = (name: string, model: ValidatedModel): string => {
   const lines = model.properties
     .filter((property) => property.visibility === 'public')
-    .map((property) => {
-      return `  ${property.name}: ${renderGraphqlModelProperty(property)}`;
-    });
-  lines.push(...renderModelFields(context, name));
+    .map((property) => `  ${property.name}: ${renderGraphqlModelProperty(property)}`);
+  for (const [fieldName, source] of model.sources) {
+    if (source.kind !== 'relation') continue;
+    const { target, shape } = source.relation;
+    lines.push(`  ${fieldName}: ${renderGraphqlModelResult(target, shape)}`);
+  }
   return `type ${name} {\n${lines.join('\n')}\n}`;
 };
 
-/**
- * @throws {Error} from codegen.ts:registerModelQuery
- */
-const registerModelQuery = async (
-  context: ModelRenderContext,
-  binding: import('../../runtime/model.types').GraphqlModelBinding,
-  fieldName: string,
-  names: MethodTypeNames | undefined,
+/** @throws {Error} */
+const registerModelQueries = async (
+  graph: ValidatedModelGraph,
+  queries: RootFields['query'],
+  methodTypes: ReadonlyMap<string, MethodTypes>,
+  options: GenerateSdlOptions,
 ): Promise<void> => {
-  const { analysis, options, state } = context;
-  const { resolver: resolverName, method: methodName } = binding;
-  const field = analysis.graph.modelFields['Query']?.[fieldName];
-  if (field?.kind !== 'query') throw new Error(`Missing model query ${resolverName}.${methodName}`);
-  if (state.roots.query.has(fieldName))
-    throw new Error(`Duplicate GraphQL root field: ${fieldName}`);
-  const args = await renderMethodArgs(names, resolverName, methodName, options);
-  state.roots.query.set(
-    fieldName,
-    `${args}: ${renderGraphqlModelResult(field.target, field.shape)}`,
-  );
-  addRuntimeBinding(state.bindings, 'Query', fieldName, binding);
-};
-
-/**
- * @throws {Error} from codegen.ts:registerModelQuery
- * @throws {UnsupportedTypeScriptVersionError} from resolve-typescript.lib.ts:resolveTypeScript
- */
-const registerModelQueries = async (context: ModelRenderContext): Promise<void> => {
-  for (const [fieldName, binding] of Object.entries(context.analysis.bindings['Query'] ?? {})) {
-    const names = context.methodTypes.get(binding.resolver);
-    if (!names) throw new Error(`Missing resolver ${binding.resolver}`);
-    await registerModelQuery(context, binding, fieldName, names.get(binding.method));
+  for (const [fieldName, field] of Object.entries(graph.modelFields['Query'] ?? {})) {
+    if (queries.has(fieldName)) throw new Error(`Duplicate GraphQL root field: ${fieldName}`);
+    const { resolver, method } = field.invocation;
+    const names = methodTypes.get(resolver)?.get(method);
+    if (!names) throw new Error(`Missing model query ${resolver}.${method}`);
+    const args = await renderMethodArgs(names, resolver, method, options);
+    queries.set(fieldName, `${args}: ${renderGraphqlModelResult(field.target, field.shape)}`);
   }
-};
-
-/**
- * @throws {Error} from codegen.ts:registerModelQuery
- * @throws {UnsupportedTypeScriptVersionError} from resolve-typescript.lib.ts:resolveTypeScript
- */
-const renderModels = async (context: ModelRenderContext): Promise<string[]> => {
-  const definitions: string[] = [];
-  for (const [name, model] of Object.entries(context.analysis.graph.models)) {
-    definitions.push(renderModelDefinition(context, name, model));
-  }
-  await registerModelQueries(context);
-  return definitions;
 };
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
@@ -252,10 +190,12 @@ export const generateGraphqlRuntimeForResolvers = async (
     bindings: {},
   };
   const methodTypes = await registerDirectMethods(inputs, analysis.modelMethods, state, options);
-  const modelDefinitions = await renderModels({ methodTypes, analysis, options, state });
+  await registerModelQueries(analysis.graph, state.roots.query, methodTypes, options);
   const schemaSdl = buildSdl(state.roots, [
     ...renderGraphqlDefinitions(state.typeCtx),
-    ...modelDefinitions,
+    ...Object.entries(analysis.graph.models).map(([name, model]) =>
+      renderModelDefinition(name, model),
+    ),
   ]);
   return {
     schemaSdl,

@@ -9,9 +9,9 @@ import type {
   GraphqlModelResultShape,
   GraphqlModelScalar,
   GraphqlModelValue,
-  GraphqlProvider,
 } from '../model.types';
-import type { ValidatedModelGraph } from '../model-contract/main';
+import type { FieldSource, ValidatedModelGraph, ValidatedProvider } from '../model-contract/main';
+import { readOwnEntry } from './record.lib';
 
 type Source = Readonly<Record<string, unknown>>;
 
@@ -22,9 +22,9 @@ type Invoke = (
 ) => Promise<MethodResult>;
 type Options = {
   readonly graph: ValidatedModelGraph;
-  readonly bindings: Readonly<Record<string, Readonly<Record<string, GraphqlModelBinding>>>>;
   readonly invoke: Invoke;
 };
+type FieldPlan = ValidatedProvider | Extract<GraphqlModelField, { kind: 'relation' }>;
 type BatchFieldLoader = {
   readonly parents: Map<string, Source>;
   readonly loader: DataLoader<string, MethodResult>;
@@ -35,8 +35,8 @@ type Handle = { readonly id: string };
 type Slot = { readonly present: boolean; readonly value: unknown };
 type Operation = {
   readonly options: Options;
-  readonly providers: Map<string, Promise<ReadonlyMap<string, unknown>>>;
-  readonly fields: Map<string, BatchFieldLoader>;
+  readonly providers: Map<ValidatedProvider, Map<string, Promise<ReadonlyMap<string, unknown>>>>;
+  readonly fields: Map<FieldPlan, BatchFieldLoader>;
 };
 
 const isModelId = (value: unknown): boolean => typeof value === 'string';
@@ -139,7 +139,6 @@ const validateSource = (
   const row = requireData(model, id, value);
   const source = new Map<string, unknown>();
   for (const property of properties) {
-    if (property.name === 'id') continue;
     if (!Reflect.has(row, property.name)) {
       if (property.optional) continue;
       throw new Error(`GraphQL provider omitted ${model}.${property.name}`);
@@ -180,27 +179,27 @@ const hydrate = (value: unknown, shape: GraphqlModelResultShape): unknown => {
  * @throws {Error} from model.lib.ts:field
  */
 const field = (operation: Operation, typeName: string, fieldName: string): GraphqlModelField => {
-  const descriptor = operation.options.graph.modelFields[typeName]?.[fieldName];
+  const descriptor = readOwnEntry(
+    readOwnEntry(operation.options.graph.modelFields, typeName),
+    fieldName,
+  );
   if (!descriptor) throw new Error(`GraphQL model field missing: ${typeName}.${fieldName}`);
   return descriptor;
 };
 
-/**
- * @throws {Error} from model.lib.ts:bindingOf
- */
-const bindingOf = (operation: Operation, typeName: string, fieldName: string) => {
-  const binding = operation.options.bindings[typeName]?.[fieldName];
-  if (!binding) throw new Error(`GraphQL model field binding missing: ${typeName}.${fieldName}`);
-  return binding;
+/** @throws {Error} */
+const sourceOf = (operation: Operation, model: string, name: string): FieldSource => {
+  const source = readOwnEntry(operation.options.graph.models, model)?.sources.get(name);
+  if (!source) throw new Error(`GraphQL model property has no resolver: ${model}.${name}`);
+  return source;
 };
 
 const batchField = (
   operation: Operation,
-  key: string,
-  binding: GraphqlModelBinding,
+  plan: FieldPlan,
   args: Readonly<Record<string, unknown>>,
 ): BatchFieldLoader => {
-  const existing = operation.fields.get(key);
+  const existing = operation.fields.get(plan);
   if (existing) return existing;
   const parents = new Map<string, Source>();
   const loader = new DataLoader<string, MethodResult>(
@@ -210,14 +209,14 @@ const batchField = (
         if (!selected) throw new Error('GraphQL batch field parent missing');
         return selected;
       });
-      const result = await operation.options.invoke(binding, [inputs], args);
+      const result = await operation.options.invoke(plan.invocation, [inputs], args);
       const values = completeMap(result.value, ids);
       return ids.map((id) => ({ value: values.get(id) }));
     },
     { batchScheduleFn: schedule },
   );
   const entry = { parents, loader };
-  operation.fields.set(key, entry);
+  operation.fields.set(plan, entry);
   return entry;
 };
 
@@ -225,15 +224,14 @@ const batchField = (
 const invokeField = async (
   operation: Operation,
   typeName: string,
-  fieldName: string,
-  descriptor: Exclude<GraphqlModelField, { kind: 'query' }>,
+  descriptor: FieldPlan,
   id: string,
   args: Readonly<Record<string, unknown>>,
 ): Promise<MethodResult> => {
-  const binding = bindingOf(operation, typeName, fieldName);
+  const binding = descriptor.invocation;
   const input = await dependencies(operation, typeName, id, descriptor.dependencies);
   if (descriptor.mode === 'single') return operation.options.invoke(binding, [input], args);
-  const entry = batchField(operation, `${typeName}.${fieldName}`, binding, args);
+  const entry = batchField(operation, descriptor, args);
   entry.parents.set(id, input);
   return entry.loader.load(id);
 };
@@ -242,25 +240,11 @@ const invokeField = async (
 const loadSource = async (
   operation: Operation,
   model: string,
-  group: GraphqlProvider,
-  properties: readonly GraphqlModelProperty[],
+  group: ValidatedProvider,
   id: string,
 ): Promise<ReadonlyMap<string, unknown>> => {
-  const input = await dependencies(operation, model, id, group.dependencies);
-  const binding = group.invocation;
-  if (group.mode === 'single') {
-    const { value } = await operation.options.invoke(binding, [input], {});
-    return validateSource(model, properties, id, value);
-  }
-  const entry = batchField(
-    operation,
-    JSON.stringify([model, binding.resolver, binding.method]),
-    binding,
-    {},
-  );
-  entry.parents.set(id, input);
-  const result = await entry.loader.load(id);
-  return validateSource(model, properties, id, result.value);
+  const result = await invokeField(operation, model, group, id, {});
+  return validateSource(model, group.properties, id, result.value);
 };
 
 /** @throws {Error} */
@@ -269,22 +253,20 @@ const readProperty = async (
   model: string,
   id: string,
   name: string,
+  owner: FieldSource,
 ): Promise<Slot> => {
-  if (name === 'id') return { present: true, value: id };
-  const definition = operation.options.graph.models[model];
-  const group =
-    definition?.kind === 'grouped'
-      ? definition.providers.find((item) => item.outputs.includes(name))
-      : undefined;
-  if (!group || !definition)
-    throw new Error(`GraphQL model property has no resolver: ${model}.${name}`);
-  const { resolver, method } = group.invocation;
-  const key = JSON.stringify([model, resolver, method, id]);
-  let pending = operation.providers.get(key);
+  if (owner.kind === 'identity') return { present: true, value: id };
+  if (owner.kind !== 'provider') throw new Error(`Invalid model dependency: ${model}.${name}`);
+  const group = owner.provider;
+  let rows = operation.providers.get(group);
+  if (!rows) {
+    rows = new Map();
+    operation.providers.set(group, rows);
+  }
+  let pending = rows.get(id);
   if (!pending) {
-    const properties = definition.properties.filter((p) => group.outputs.includes(p.name));
-    pending = loadSource(operation, model, group, properties, id);
-    operation.providers.set(key, pending);
+    pending = loadSource(operation, model, group, id);
+    rows.set(id, pending);
   }
   const source = await pending;
   return { present: source.has(name), value: source.get(name) };
@@ -297,7 +279,9 @@ const dependencies = async (
   id: string,
   names: readonly string[],
 ): Promise<Source> => {
-  const slots = await Promise.all(names.map((name) => readProperty(operation, model, id, name)));
+  const slots = await Promise.all(
+    names.map((name) => readProperty(operation, model, id, name, sourceOf(operation, model, name))),
+  );
   return Object.fromEntries(
     names.flatMap((name, index) => (slots[index]?.present ? [[name, slots[index].value]] : [])),
   );
@@ -314,13 +298,12 @@ export const createGraphqlModelExecution = (options: Options) => {
     resolveQuery: async (
       typeName: string,
       fieldName: string,
-      binding: GraphqlModelBinding,
       args: Readonly<Record<string, unknown>>,
     ): Promise<unknown> => {
       const descriptor = field(operation, typeName, fieldName);
       if (descriptor.kind !== 'query')
         throw new Error('GraphQL model query binding has the wrong kind');
-      const resolved = await operation.options.invoke(binding, [], args);
+      const resolved = await operation.options.invoke(descriptor.invocation, [], args);
       return hydrate(resolved.value, descriptor.shape);
     },
     resolveField: async (
@@ -330,12 +313,11 @@ export const createGraphqlModelExecution = (options: Options) => {
       args: Readonly<Record<string, unknown>>,
     ): Promise<unknown> => {
       const id = identity(parent);
-      const descriptor = operation.options.graph.modelFields[typeName]?.[fieldName];
-      if (descriptor?.kind === 'query')
-        throw new Error('GraphQL model field binding has the wrong kind');
-      if (descriptor?.kind !== 'relation')
-        return (await readProperty(operation, typeName, id, fieldName)).value;
-      const result = await invokeField(operation, typeName, fieldName, descriptor, id, args);
+      const owner = sourceOf(operation, typeName, fieldName);
+      if (owner.kind !== 'relation')
+        return (await readProperty(operation, typeName, id, fieldName, owner)).value;
+      const descriptor = owner.relation;
+      const result = await invokeField(operation, typeName, descriptor, id, args);
       return hydrate(result.value, descriptor.shape);
     },
   };

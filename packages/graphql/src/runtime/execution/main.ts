@@ -15,6 +15,7 @@ import {
   GraphQLScalarType,
   GraphQLUnionType,
   getNamedType,
+  isEnumType,
   isInterfaceType,
   isSpecifiedScalarType,
   parse,
@@ -36,7 +37,7 @@ import {
   guardTypeCheck,
 } from '../execution.errors';
 import { resolveInvocation } from '../invocation/main';
-import type { GraphqlModelField } from '../model.types';
+import { ROOT_TYPE_NAMES } from '../model-contract/main';
 import type { ValidatedRuntime } from '../prebuilt/main';
 import { prepareRuntime } from '../prebuilt/main';
 import type { GeneratedGraphqlBinding, GeneratedGraphqlRuntime } from '../prebuilt/manifest.types';
@@ -160,97 +161,64 @@ const normalizeEnumValue = (value: unknown, mapping: Readonly<Record<string, str
     ? value.map((element: unknown) => normalizeEnumValue(element, mapping))
     : normalizeEnumScalar(value, mapping);
 
-type BoundFieldResolver = (
-  parent: unknown,
-  args: Readonly<Record<string, unknown>>,
-  context: OperationContext,
-) => Promise<unknown>;
-
-const createBoundFieldResolver = (
-  binding: GeneratedGraphqlBinding,
-  typeName: string,
-  fieldName: string,
-  invoke: InvokeResolver,
-  enumMapping: Readonly<Record<string, string>> | undefined,
-  modelField: GraphqlModelField | undefined,
-): BoundFieldResolver => {
-  return async (parent, args, context) => {
-    if (modelField?.kind === 'query') {
-      return context.models.resolveQuery(typeName, fieldName, binding, args);
-    }
-    if (modelField) {
-      return context.models.resolveField(typeName, fieldName, parent, args);
-    }
-    const { value } = await invoke(binding, [], args, context.captured);
-    return enumMapping ? normalizeEnumValue(value, enumMapping) : value;
-  };
-};
-
-const attachTypeBindings = (
-  type: GraphQLObjectType,
-  bindings: Readonly<Record<string, GeneratedGraphqlBinding>>,
-  runtime: ValidatedRuntime,
-  invoke: InvokeResolver,
-): void => {
-  const fields = type.getFields();
-  const enumFields = readOwnEntry(runtime.enumFields, type.name);
-  const modelFields = readOwnEntry(runtime.graph.modelFields, type.name);
-  for (const [fieldName, binding] of Object.entries(bindings)) {
-    const field = fields[fieldName];
-    if (!field) continue;
-    field.resolve = createBoundFieldResolver(
-      binding,
-      type.name,
-      fieldName,
-      invoke,
-      readOwnEntry(enumFields, fieldName),
-      readOwnEntry(modelFields, fieldName),
-    );
-  }
-};
-
-const attachBindingResolvers = (
+const attachDirectRoots = (
   schema: GraphQLSchema,
   runtime: ValidatedRuntime,
   invoke: InvokeResolver,
 ): void => {
-  for (const [typeName, bindings] of Object.entries(runtime.bindings)) {
-    const type = schema.getType(typeName);
-    if (type instanceof GraphQLObjectType) attachTypeBindings(type, bindings, runtime, invoke);
+  for (const [name, bindings] of Object.entries(runtime.bindings)) {
+    const root = schema.getType(name);
+    if (!(root instanceof GraphQLObjectType)) continue;
+    const fields = root.getFields();
+    const enums = readOwnEntry(runtime.enumFields, name);
+    for (const [key, binding] of Object.entries(bindings)) {
+      const field = fields[key];
+      if (!field) continue;
+      const mapping = isEnumType(getNamedType(field.type)) ? readOwnEntry(enums, key) : undefined;
+      field.resolve = async (
+        _parent: unknown,
+        args: Readonly<Record<string, unknown>>,
+        context: OperationContext,
+      ) => {
+        const { value } = await invoke(binding, [], args, context.captured);
+        return mapping ? normalizeEnumValue(value, mapping) : value;
+      };
+    }
   }
 };
 
-/**
- * Supplied model properties have no binding, yet GraphQL parents carry only the id, so they are
- * read through the operation, which calls the provider only once a selection needs it.
- */
-const attachModelPropertyResolvers = (schema: GraphQLSchema, runtime: ValidatedRuntime): void => {
-  for (const [typeName, model] of Object.entries(runtime.graph.models)) {
-    const type = schema.getType(typeName);
-    if (type instanceof GraphQLObjectType)
-      attachPropertyResolvers(type, model.properties, readOwnEntry(runtime.enumFields, typeName));
+const attachModelQueries = (schema: GraphQLSchema, runtime: ValidatedRuntime): void => {
+  const query = schema.getQueryType()?.getFields();
+  for (const key of Object.keys(runtime.graph.modelFields['Query'] ?? {})) {
+    const field = query?.[key];
+    if (field)
+      field.resolve = (
+        _parent: unknown,
+        args: Readonly<Record<string, unknown>>,
+        context: OperationContext,
+      ) => context.models.resolveQuery('Query', key, args);
   }
 };
 
-const attachPropertyResolvers = (
-  type: GraphQLObjectType,
-  properties: ValidatedRuntime['graph']['models'][string]['properties'],
-  enumFields: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined,
-): void => {
-  const graphqlFields = type.getFields();
-  for (const { name } of properties) {
-    const field = graphqlFields[name];
-    if (!field || field.resolve || name === 'id') continue;
-    const mapping = readOwnEntry(enumFields, name);
-    const resolve = async (
-      parent: unknown,
-      args: Readonly<Record<string, unknown>>,
-      context: OperationContext,
-    ) => {
-      const value = await context.models.resolveField(type.name, name, parent, args);
-      return mapping ? normalizeEnumValue(value, mapping) : value;
-    };
-    field.resolve = resolve;
+const attachModelResolvers = (schema: GraphQLSchema, runtime: ValidatedRuntime): void => {
+  for (const [name, model] of Object.entries(runtime.graph.models)) {
+    const type = schema.getType(name);
+    if (!(type instanceof GraphQLObjectType)) continue;
+    const fields = type.getFields();
+    const enums = readOwnEntry(runtime.enumFields, name);
+    for (const key of model.sources.keys()) {
+      const field = fields[key];
+      if (!field) continue;
+      const mapping = isEnumType(getNamedType(field.type)) ? readOwnEntry(enums, key) : undefined;
+      field.resolve = async (
+        parent: unknown,
+        args: Readonly<Record<string, unknown>>,
+        context: OperationContext,
+      ) => {
+        const value = await context.models.resolveField(name, key, parent, args);
+        return mapping ? normalizeEnumValue(value, mapping) : value;
+      };
+    }
   }
 };
 
@@ -264,18 +232,23 @@ const resolveEnumFieldValue = (
   return normalizeEnumValue(readProperty(record, fieldName), mapping);
 };
 
-const attachEnumFieldResolvers = (
-  schema: GraphQLSchema,
-  runtime: GeneratedGraphqlRuntime,
-): void => {
-  for (const [typeName, fields] of Object.entries(runtime.enumFields ?? {})) {
-    const type = schema.getType(typeName);
-    if (!(type instanceof GraphQLObjectType)) continue;
+const hasFieldPlan = (runtime: ValidatedRuntime, typeName: string) =>
+  readOwnEntry(runtime.graph.models, typeName) !== undefined ||
+  ROOT_TYPE_NAMES.some((root) => root === typeName);
 
-    const graphqlFields = type.getFields();
+const plainObjectFields = (schema: GraphQLSchema, runtime: ValidatedRuntime, typeName: string) => {
+  if (hasFieldPlan(runtime, typeName)) return undefined;
+  const type = schema.getType(typeName);
+  return type instanceof GraphQLObjectType ? type.getFields() : undefined;
+};
+
+const attachEnumFieldResolvers = (schema: GraphQLSchema, runtime: ValidatedRuntime): void => {
+  for (const [typeName, fields] of Object.entries(runtime.enumFields ?? {})) {
+    const graphqlFields = plainObjectFields(schema, runtime, typeName);
+    if (!graphqlFields) continue;
     for (const [fieldName, mapping] of Object.entries(fields)) {
       const field = graphqlFields[fieldName];
-      if (!field || field.resolve) continue;
+      if (!field || !isEnumType(getNamedType(field.type))) continue;
       field.resolve = (parent: unknown) => resolveEnumFieldValue(parent, fieldName, mapping);
     }
   }
@@ -410,8 +383,9 @@ const attachRuntimeCallbacks = (
 
   attachScalarSerializers(schema, runtime, captureCallbackErrors);
   attachTypeChecks(schema, runtime, invoke, captureCallbackErrors);
-  attachBindingResolvers(schema, runtime, invoke);
-  attachModelPropertyResolvers(schema, runtime);
+  attachDirectRoots(schema, runtime, invoke);
+  attachModelQueries(schema, runtime);
+  attachModelResolvers(schema, runtime);
   attachEnumFieldResolvers(schema, runtime);
   if (!captureCallbackErrors) return { fieldResolver: defaultFieldResolver, invocations };
   guardGraphqlSchemaFields(schema, invocations.lookup);
@@ -429,7 +403,6 @@ const createOperationContext = (
   captured,
   models: createGraphqlModelExecution({
     graph: runtime.graph,
-    bindings: runtime.bindings,
     invoke: (binding, positional, fieldArgs) => invoke(binding, positional, fieldArgs, captured),
   }),
 });

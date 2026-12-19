@@ -23,10 +23,15 @@ type Subject = {
 };
 
 /** @throws {Error} */
-export const read = (form: string, declarations = ''): Subject => {
+export const read = (
+  form: string,
+  declarations = '',
+  optionsOverride: Pick<ts.CompilerOptions, 'exactOptionalPropertyTypes'> = {},
+): Subject => {
   const text = `${PRELUDE}\n${declarations}\nexport type Subject = { subject: ${form} };\nexport type ThingType = Thing;`;
   const options: ts.CompilerOptions = {
     strict: true,
+    ...optionsOverride,
     noEmit: true,
     target: ts.ScriptTarget.ES2022,
   };

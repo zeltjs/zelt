@@ -21,13 +21,6 @@ const inputId = (value: unknown): string => {
 };
 const byJson = (left: unknown, right: unknown): number =>
   JSON.stringify(left).localeCompare(JSON.stringify(right));
-const bindingsOf = (fields: GraphqlModelFields) =>
-  Object.fromEntries(
-    Object.entries(fields).map(([type, owned]) => [
-      type,
-      Object.fromEntries(Object.keys(owned).map((name) => [name, binding(name)])),
-    ]),
-  );
 const provider = (
   method: string,
   mode: GraphqlProvider['mode'],
@@ -77,9 +70,15 @@ const userModels = (
 const models = userModels([provide, labelProvider]);
 const modelFields: GraphqlModelFields = {
   Query: {
-    user: { kind: 'query', target: 'User', shape: { kind: 'one', nullable: true } },
+    user: {
+      kind: 'query',
+      invocation: binding('user'),
+      target: 'User',
+      shape: { kind: 'one', nullable: true },
+    },
     users: {
       kind: 'query',
+      invocation: binding('users'),
       target: 'User',
       shape: { kind: 'many', nullable: false, itemNullable: true },
     },
@@ -87,6 +86,7 @@ const modelFields: GraphqlModelFields = {
   User: {
     friend: {
       kind: 'relation',
+      invocation: binding('friend'),
       mode: 'single',
       dependencies: ['$friend'],
       target: 'User',
@@ -94,6 +94,7 @@ const modelFields: GraphqlModelFields = {
     },
     peers: {
       kind: 'relation',
+      invocation: binding('peers'),
       mode: 'batch',
       dependencies: ['id'],
       target: 'User',
@@ -154,7 +155,6 @@ const fixture = (
   const execute = async (source: string) => {
     const operation = createGraphqlModelExecution({
       graph: graphOf(definitions, fieldDefinitions),
-      bindings: bindingsOf(fieldDefinitions),
       invoke: async (selected, positional) => {
         calls.push({ method: selected.method, positional });
         const method = methods[selected.method];
@@ -173,10 +173,8 @@ const fixture = (
         info,
       ) => {
         const type = info.parentType.name;
-        if (type === 'Query')
-          return operation.resolveQuery(type, info.fieldName, binding(info.fieldName), args);
-        if (info.fieldName === 'id' || !definitions[type])
-          return defaultFieldResolver(parent, args, context, info);
+        if (type === 'Query') return operation.resolveQuery(type, info.fieldName, args);
+        if (!definitions[type]) return defaultFieldResolver(parent, args, context, info);
         return operation.resolveField(type, info.fieldName, parent, args);
       },
     });
@@ -285,6 +283,7 @@ describe('model execution contracts', () => {
           ...modelFields['User'],
           friend: {
             kind: 'relation',
+            invocation: binding('friend'),
             mode,
             dependencies: ['id'],
             target: 'User',
@@ -416,6 +415,7 @@ describe('model execution contracts', () => {
           ...modelFields['User'],
           friend: {
             kind: 'relation',
+            invocation: binding('friend'),
             mode,
             dependencies: ['id', '$friend'],
             target: 'User',
@@ -459,6 +459,7 @@ describe('model execution contracts', () => {
           ...modelFields['User'],
           friend: {
             kind: 'relation',
+            invocation: binding('friend'),
             mode,
             dependencies: ['id'],
             target: 'User',
@@ -723,12 +724,21 @@ describe('model execution contracts', () => {
         },
         {
           Query: {
-            first: { kind: 'query', target: 'User', shape: { kind: 'one', nullable: false } },
-            second: { kind: 'query', target: 'Other', shape: { kind: 'one', nullable: false } },
+            first: {
+              kind: 'query',
+              invocation: binding('first'),
+              target: 'User',
+              shape: { kind: 'one', nullable: false },
+            },
+            second: {
+              kind: 'query',
+              invocation: binding('second'),
+              target: 'Other',
+              shape: { kind: 'one', nullable: false },
+            },
           },
         },
       ),
-      bindings: {},
       invoke: async (selected) => {
         calls.push(selected.method);
         if (selected.method === 'provide')
@@ -739,8 +749,8 @@ describe('model execution contracts', () => {
       },
     });
     const refs = await Promise.all([
-      execution.resolveQuery('Query', 'first', binding('first'), {}),
-      execution.resolveQuery('Query', 'second', binding('second'), {}),
+      execution.resolveQuery('Query', 'first', {}),
+      execution.resolveQuery('Query', 'second', {}),
     ]);
     expect(refs).toEqual([{ id: 'a' }, { id: 'a' }]);
     const names = await Promise.all([
@@ -1055,4 +1065,35 @@ it('checks an inherited id even when omitted from declared outputs', async () =>
     provide: () => new Map([['a', new Row()]]),
   });
   expect((await execute('{users{name}}')).errors?.[0]?.message).toContain('mismatched id');
+});
+
+it('resolves a query and relation using their declared invocations when names differ', async () => {
+  const fields: GraphqlModelFields = {
+    Query: {
+      user: {
+        kind: 'query',
+        invocation: binding('viewer'),
+        target: 'User',
+        shape: { kind: 'one', nullable: true },
+      },
+    },
+    User: {
+      friend: {
+        kind: 'relation',
+        invocation: binding('closest'),
+        mode: 'single',
+        dependencies: ['id'],
+        target: 'User',
+        shape: { kind: 'one', nullable: true },
+      },
+    },
+  };
+  const { execute } = fixture(
+    { viewer: () => ({ id: 'viewer' }), closest: () => ({ id: 'other' }) },
+    models,
+    fields,
+  );
+  expect(await execute('{ user { id friend { id } } }')).toEqual({
+    data: { user: { id: 'viewer', friend: { id: 'other' } } },
+  });
 });

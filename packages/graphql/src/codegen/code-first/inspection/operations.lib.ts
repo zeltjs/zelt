@@ -1,3 +1,4 @@
+import type { Invocation } from '../../../runtime/invocation/main';
 import { hasGraphqlArgsCall } from '../arguments/main';
 import type { ModelMethod, TypeCheckBinding } from '../model/resolver.types';
 import type { ModelTypeReader } from '../model/typescript/main';
@@ -71,8 +72,8 @@ const resultMode = (
   declared: import('typescript').Type,
   returned: import('typescript').Type,
   reader: ModelTypeReader,
-): 'async' | 'mixed' | undefined => {
-  if (declared === returned) return undefined;
+): NonNullable<Invocation['resultMode']> => {
+  if (declared === returned) return 'sync';
   const { Null, Undefined } = reader.ts.TypeFlags;
   if (
     declared.isUnion() &&
@@ -83,12 +84,6 @@ const resultMode = (
     return 'mixed';
   return 'async';
 };
-
-const invocationOf = (
-  resolver: string,
-  method: string,
-  resultMode: 'async' | 'mixed' | undefined,
-) => (resultMode ? { resolver, method, resultMode } : { resolver, method });
 
 const operationName = (fieldName: unknown, method: string): string =>
   typeof fieldName === 'string' ? fieldName : method;
@@ -109,7 +104,7 @@ export const readOperations = (
     if (!decorated) return [];
     const { kind, fieldName } = decorated;
     const { mode, ...inspected } = inspectMethod(instance, name, kind, reader);
-    const invocation = invocationOf(resolver, name, mode);
+    const invocation = { resolver, method: name, resultMode: mode };
     if (kind === 'isTypeOf') {
       const result = readTypeCheck(inspected, reader);
       if (result.kind === 'rejected') throw new Error(`${resolver}.${name}: ${result.reason}`);

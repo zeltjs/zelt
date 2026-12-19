@@ -49,10 +49,15 @@ it.each([65, MAX_LIST_DEPTH])(
         models: { RecordModel: model },
         modelFields: {
           Query: {
-            row: { kind: 'query', target: 'RecordModel', shape: { kind: 'one', nullable: false } },
+            row: {
+              kind: 'query',
+              invocation: { resolver: 'Rows', method: 'row' },
+              target: 'RecordModel',
+              shape: { kind: 'one', nullable: false },
+            },
           },
         },
-        bindings: { Query: { row: { resolver: 'Rows', method: 'row' } } },
+        bindings: {},
       },
     };
     const parsed = parseGraphqlPrebuiltEntry(JSON.parse(JSON.stringify(entry)));

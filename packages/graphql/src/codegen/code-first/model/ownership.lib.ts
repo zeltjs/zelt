@@ -1,8 +1,4 @@
-import type {
-  GraphqlModelBinding,
-  GraphqlModelField,
-  GraphqlProvider,
-} from '../../../runtime/model.types';
+import type { GraphqlModelField, GraphqlProvider } from '../../../runtime/model.types';
 import type { ModelDeclaration, ModelPlan } from './declaration/main';
 import { readModelDeclaration } from './declaration/main';
 import type { ModelOperation } from './operation/main';
@@ -13,19 +9,17 @@ import { andThen, ok, rejected } from './typescript/read.types';
 
 type Type = import('typescript').Type;
 
-type Resolved = { readonly field: GraphqlModelField; readonly binding: GraphqlModelBinding };
-
 /** Every model with its definition, and every GraphQL field with the method resolving it. */
 export type ModelPlans = {
   readonly models: ReadonlyMap<string, ModelPlan>;
-  readonly fields: ReadonlyMap<string, ReadonlyMap<string, Resolved>>;
+  readonly fields: ReadonlyMap<string, ReadonlyMap<string, GraphqlModelField>>;
 };
 
 type Models = ReadonlyMap<Type, ModelDeclaration>;
 type Provider = Extract<ModelOperation, { kind: 'provider' }>;
 type FieldOperation = Exclude<ModelOperation, Provider>;
 
-type Fields = Map<string, Map<string, Resolved>>;
+type Fields = Map<string, Map<string, GraphqlModelField>>;
 
 const at = (method: ModelMethod, reason: string): Result<never> =>
   rejected(`${method.resolver}.${method.name}: ${reason}`);
@@ -66,15 +60,22 @@ const fieldOf = (
   operation: FieldOperation,
   models: Models,
 ): { readonly owner: string; readonly field: GraphqlModelField } => {
+  const { invocation } = operation.method;
   if (operation.kind === 'query') {
     const { model, shape } = operation.reference;
-    return { owner: 'Query', field: { kind: 'query', target: nameOf(models, model), shape } };
+    return {
+      owner: 'Query',
+      field: { kind: 'query', invocation, target: nameOf(models, model), shape },
+    };
   }
   const owner = nameOf(models, operation.parent.ref.model);
   const mode = operation.parent.batch ? 'batch' : 'single';
   const dependencies = [...operation.parent.ref.keys];
   const target = nameOf(models, operation.target);
-  return { owner, field: { kind: 'relation', target, shape: operation.shape, dependencies, mode } };
+  return {
+    owner,
+    field: { kind: 'relation', invocation, target, shape: operation.shape, dependencies, mode },
+  };
 };
 
 const groupOperations = (
@@ -91,10 +92,10 @@ const groupOperations = (
     }
     const { method } = operation;
     const { owner, field } = fieldOf(operation, models);
-    const owned = fields.get(owner) ?? new Map<string, Resolved>();
+    const owned = fields.get(owner) ?? new Map<string, GraphqlModelField>();
     if (owned.has(method.fieldName))
       return at(method, `duplicate field ${owner}.${method.fieldName}`);
-    owned.set(method.fieldName, { field, binding: method.invocation });
+    owned.set(method.fieldName, field);
     fields.set(owner, owned);
   }
   return ok({ fields, providers });

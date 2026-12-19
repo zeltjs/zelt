@@ -29,6 +29,18 @@ const parseStringRecord = (value: unknown): Record<string, string> | undefined =
   return output;
 };
 
+const parseInvocations = (raw: unknown): Record<string, GeneratedGraphqlBinding> | undefined => {
+  const fields = toObject(raw);
+  if (!fields) return undefined;
+  const entries: [string, GeneratedGraphqlBinding][] = [];
+  for (const [name, value] of Object.entries(fields)) {
+    const binding = parseInvocation(value);
+    if (!binding) return undefined;
+    entries.push([name, binding]);
+  }
+  return Object.fromEntries(entries);
+};
+
 const parseGeneratedGraphqlBindings = (
   value: unknown,
 ): GeneratedGraphqlRuntime['bindings'] | undefined => {
@@ -36,14 +48,10 @@ const parseGeneratedGraphqlBindings = (
   if (!record) return undefined;
   const output: GeneratedGraphqlRuntime['bindings'] = {};
   for (const [typeName, fieldsValue] of Object.entries(record)) {
-    const fields = toObject(fieldsValue);
+    if (typeName !== 'Query' && typeName !== 'Mutation') return undefined;
+    const fields = parseInvocations(fieldsValue);
     if (!fields) return undefined;
-    output[typeName] = {};
-    for (const [fieldName, bindingValue] of Object.entries(fields)) {
-      const binding = parseInvocation(bindingValue);
-      if (!binding) return undefined;
-      output[typeName][fieldName] = binding;
-    }
+    output[typeName] = fields;
   }
   return output;
 };
@@ -117,15 +125,16 @@ const addTypeChecks = (
 ): GeneratedGraphqlRuntime | undefined => {
   const raw = readProperty(record, 'typeChecks');
   if (raw === undefined) return runtime;
-  const checks = toObject(raw);
-  if (!checks) return undefined;
-  const entries: [string, GeneratedGraphqlBinding][] = [];
-  for (const [name, value] of Object.entries(checks)) {
-    const binding = parseInvocation(value);
-    if (!binding) return undefined;
-    entries.push([name, binding]);
-  }
-  return { ...runtime, typeChecks: Object.fromEntries(entries) };
+  const typeChecks = parseInvocations(raw);
+  return typeChecks ? { ...runtime, typeChecks } : undefined;
+};
+
+const overlapsModelQuery = (
+  bindings: GeneratedGraphqlRuntime['bindings'],
+  graph: ValidatedModelGraph,
+) => {
+  const direct = new Set(Object.keys(bindings.Query ?? {}));
+  return Object.keys(graph.modelFields['Query'] ?? {}).some((key) => direct.has(key));
 };
 
 const addOptionalRuntimeModels = (
@@ -136,7 +145,8 @@ const addOptionalRuntimeModels = (
   const modelFields = readProperty(record, 'modelFields');
   if (models === undefined && modelFields === undefined) return runtime;
   const manifest = parseGraphqlModelManifest(models, modelFields);
-  return manifest ? { ...runtime, ...manifest } : undefined;
+  if (!manifest || overlapsModelQuery(runtime.bindings, manifest)) return undefined;
+  return { ...runtime, models: manifest.models, modelFields: manifest.modelFields };
 };
 
 const parseGeneratedGraphqlRuntime = (value: unknown): GeneratedGraphqlRuntime | undefined => {
@@ -177,9 +187,12 @@ export const prepareRuntime = (
       ? parseGraphqlModelManifest({}, {})
       : parseGraphqlModelManifest(models, modelFields);
   if (!graph) throw new Error('Invalid GraphQL model manifest; rebuild the endpoint');
-  const runtime = { ...rest, graph };
+  const bindings = parseGeneratedGraphqlBindings(rest.bindings);
+  if (!bindings || overlapsModelQuery(bindings, graph))
+    throw new Error('Invalid GraphQL root binding; rebuild the endpoint');
+  const runtime = { ...rest, bindings, graph };
   const schema = buildSchema(runtime.schemaSdl);
-  validateGraphqlModelSchema(runtime, schema);
+  validateGraphqlModelSchema(graph, schema);
   return { schema, runtime };
 };
 

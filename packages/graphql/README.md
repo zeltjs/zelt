@@ -216,11 +216,17 @@ For migration, change `@Query()` and `@Relation()` return types from
 resolution. Both carry `{ id }` at runtime. A query returning a plain Pick
 now exposes exactly the selected properties. Keep Pick for provider inputs,
 provider outputs and relation inputs. Regenerate Drizzle resolvers and prebuilt
-files after upgrading. Prebuilt models in the old `provided` or `computed`
+files after upgrading. Model queries and relations store their own invocation.
+Only direct query and mutation fields can have a separate binding. Validation
+rejects bindings that override a model field or a model query.
+
+Prebuilt models in the old `provided` or `computed`
 formats must be regenerated. Regenerate prebuilt files containing model
 properties as well. Each value now records null and undefined separately at
 each list level. An optional property may be absent even when a present value
-must be defined.
+must be defined. With `exactOptionalPropertyTypes`, a provider can omit
+`nick?: string` but cannot supply `nick: undefined`. Declare
+`nick?: string | undefined` to allow both.
 
 Replace `@ResolveField()` methods on models with
 `@ResolveMultiField()` and return an object even for one field. Replace full

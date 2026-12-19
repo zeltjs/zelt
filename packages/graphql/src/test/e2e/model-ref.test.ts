@@ -221,3 +221,52 @@ it('rejects a provider cycle both in serialized and direct runtime inputs', asyn
     }),
   ).toThrow('Invalid GraphQL model manifest');
 });
+
+it.each([
+  ['Account', 'name'],
+  ['Account', 'id'],
+  ['Query', 'account'],
+])('rejects a direct binding overriding %s.%s', async (owner, field) => {
+  const runtime = await generateGraphqlRuntimeForResolvers([Accounts], { tsconfig });
+  const invalid = {
+    ...runtime,
+    bindings: {
+      ...runtime.bindings,
+      [owner]: {
+        ...(owner === 'Query' ? runtime.bindings.Query : {}),
+        [field]: { resolver: 'Accounts', method: 'selected' },
+      },
+    },
+  };
+  expect(
+    parseGraphqlPrebuiltEntry(
+      JSON.parse(JSON.stringify({ runtime: invalid, resolversHash: 'test' })),
+    ),
+  ).toBeUndefined();
+  expect(() =>
+    createGraphqlExecutor({
+      runtime: invalid,
+      resolvers: [Accounts],
+      resolveResolver: () => new Accounts(),
+    }),
+  ).toThrow(/binding/i);
+});
+
+it('does not let enum metadata rewrite ordinary model values', async () => {
+  const generated = await generateGraphqlRuntimeForResolvers([Accounts], { tsconfig });
+  const runtime = {
+    ...generated,
+    enumFields: {
+      ...generated.enumFields,
+      Account: { name: { 'User 1': 'wrong' }, id: { '1': 'wrong' } },
+    },
+  };
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [Accounts],
+    resolveResolver: () => new Accounts(),
+  });
+  expect(await execute({ query: '{account{id name}}' })).toEqual({
+    data: { account: { id: '1', name: 'User 1' } },
+  });
+});

@@ -17,6 +17,7 @@ type Symbol = import('typescript').Symbol;
 export type ModelDeclaration = {
   readonly name: string;
   readonly type: Type;
+  readonly location: import('typescript').Declaration;
   readonly properties: ReadonlyMap<string, Symbol>;
 };
 
@@ -31,7 +32,8 @@ export const readModelDeclaration = (
   reader: ModelTypeReader,
 ): Result<ModelDeclaration> => {
   const name = namedObject(type, reader);
-  if (name === undefined)
+  const location = (type.aliasSymbol ?? type.getSymbol())?.declarations?.[0];
+  if (name === undefined || !location)
     return rejected(`model must be a named object type; got ${typeText(type, reader)}`);
   if (!isPublicName(name)) return rejected(`invalid GraphQL model name ${name}`);
   const properties = new Map(
@@ -40,7 +42,7 @@ export const readModelDeclaration = (
       .filter((symbol) => isOutputMember(symbol, reader))
       .map((symbol) => [symbol.name, symbol]),
   );
-  return ok({ name, type, properties });
+  return ok({ name, type, location, properties });
 };
 
 /** A property is public unless its name starts with `$`; public ones must have a GraphQL value. */
@@ -53,7 +55,9 @@ const readModelProperty = (
   const symbol = model.properties.get(name);
   if (!symbol) return rejected(`${model.name} has no property ${name}`);
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
-  const type = reader.checker.getTypeOfSymbol(symbol);
+  // At the model declaration the checker excludes absence from a present value's type,
+  // including mapped properties that have no declaration of their own.
+  const type = reader.checker.getTypeOfSymbolAtLocation(symbol, model.location);
   if (name.startsWith('$'))
     return map(readDependency(type, reader), (value) => ({
       name,

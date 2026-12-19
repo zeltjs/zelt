@@ -7,7 +7,7 @@ export type GeneratedGraphqlBinding = GraphqlModelBinding;
 // the same shape from SDL + resolver bindings.
 export type GeneratedGraphqlRuntime = {
   readonly schemaSdl: string;
-  readonly bindings: Record<string, Record<string, GeneratedGraphqlBinding>>;
+  readonly bindings: Partial<Record<'Query' | 'Mutation', Record<string, GeneratedGraphqlBinding>>>;
   readonly models?: GraphqlModels;
   readonly modelFields?: GraphqlModelFields;
   readonly enumFields?: Record<string, Record<string, Readonly<Record<string, string>>>>;

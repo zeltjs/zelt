@@ -2,14 +2,18 @@ import { match, P } from 'ts-pattern';
 export type Invocation = {
   readonly resolver: string;
   readonly method: string;
-  readonly resultMode?: 'async' | 'mixed';
+  readonly resultMode?: 'sync' | 'async' | 'mixed';
 };
 
 export const parseInvocation = (value: unknown): Invocation | undefined =>
   match(value)
     .returnType<Invocation | undefined>()
     .with(
-      { resolver: P.string, method: P.string, resultMode: P.optional(P.union('async', 'mixed')) },
+      {
+        resolver: P.string,
+        method: P.string,
+        resultMode: P.optional(P.union('sync', 'async', 'mixed')),
+      },
       ({ resolver, method, resultMode }) =>
         resultMode ? { resolver, method, resultMode } : { resolver, method },
     )
@@ -38,6 +42,7 @@ export const resolveInvocation = async (
   invocation: Invocation,
   result: MethodResult,
 ): Promise<MethodResult> => {
+  if (invocation.resultMode === 'sync') return result;
   if (invocation.resultMode === 'async' || observeNativePromise(result.value))
     return { value: await result.value };
   return result;

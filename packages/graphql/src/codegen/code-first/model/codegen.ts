@@ -1,8 +1,4 @@
-import type {
-  GraphqlModelBinding,
-  GraphqlModelFields,
-  GraphqlModels,
-} from '../../../runtime/model.types';
+import type { GraphqlModelFields, GraphqlModels } from '../../../runtime/model.types';
 import type { ValidatedModelGraph } from '../../../runtime/model-contract/main';
 import { validateModelGraph } from '../../../runtime/model-contract/main';
 import { readModelDefinition } from './declaration/main';
@@ -13,7 +9,6 @@ import type { ModelResolverInput } from './resolver.types';
 
 export type ModelAnalysis = {
   readonly graph: ValidatedModelGraph;
-  readonly bindings: Record<string, Record<string, GraphqlModelBinding>>;
   /** Method names per resolver that are served as model operations; others are direct values. */
   readonly modelMethods: ReadonlyMap<string, ReadonlySet<string>>;
 };
@@ -65,7 +60,7 @@ export const analyzeGraphqlModels = (
 ): ModelAnalysis => {
   const operations = inputs.flatMap(modelOperations);
   const [first] = inputs;
-  if (!first) return { graph: validated({}, {}), bindings: {}, modelMethods: new Map() };
+  if (!first) return { graph: validated({}, {}), modelMethods: new Map() };
   const contract = resolveOwnership(operations, first);
   if (contract.kind === 'rejected') fail(contract.reason);
   const { models, fields } = contract.value;
@@ -79,9 +74,8 @@ export const analyzeGraphqlModels = (
         const definition = readModelDefinition(plan, first, typeCtx);
         return definition.kind === 'ok' ? definition.value : fail(definition.reason);
       }),
-      record(fields, (owned) => record(owned, ({ field }) => field)),
+      record(fields, (owned) => Object.fromEntries(owned)),
     ),
-    bindings: record(fields, (owned) => record(owned, ({ binding }) => binding)),
     modelMethods: groupByResolver(operations),
   };
 };

@@ -139,28 +139,20 @@ const parseShape = (value: unknown): GraphqlModelResultShape | undefined => {
 const parseField = (value: unknown): GraphqlModelField | undefined => {
   const entry = record(value);
   if (!entry) return undefined;
+  const invocation = parseInvocation(entry['invocation']);
+  const shape = parseShape(entry['shape']);
+  const target = entry['target'];
+  if (!invocation || !shape || typeof target !== 'string') return undefined;
   return match(entry)
     .returnType<GraphqlModelField | undefined>()
-    .with({ kind: 'query', target: P.string }, ({ target }) => {
-      const shape = parseShape(entry['shape']);
-      return shape ? { kind: 'query', target, shape } : undefined;
+    .with({ kind: 'query' }, () => ({ kind: 'query', invocation, target, shape }))
+    .with({ kind: 'relation', mode: P.union('single', 'batch') }, ({ mode }) => {
+      const dependencies = parseNames(entry['dependencies']);
+      return dependencies
+        ? { kind: 'relation', invocation, target, shape, mode, dependencies }
+        : undefined;
     })
-    .with(
-      { kind: 'relation', target: P.string, mode: P.union('single', 'batch') },
-      ({ target, mode }) => parseRelation(entry, target, mode),
-    )
     .otherwise(() => undefined);
-};
-
-const parseRelation = (
-  entry: Record<string, unknown>,
-  target: string,
-  mode: 'single' | 'batch',
-): GraphqlModelField | undefined => {
-  const shape = parseShape(entry['shape']);
-  if (!shape) return undefined;
-  const dependencies = parseNames(entry['dependencies']);
-  return dependencies ? { kind: 'relation', target, shape, dependencies, mode } : undefined;
 };
 
 const parseRecord = <T>(

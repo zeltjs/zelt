@@ -7,7 +7,7 @@ type RuntimeBindings = GraphqlRuntimeManifest['bindings'];
 /** @throws {Error} */
 export const addRuntimeBinding = (
   bindings: RuntimeBindings,
-  typeName: string,
+  typeName: keyof RuntimeBindings,
   fieldName: string,
   binding: GeneratedGraphqlBinding,
 ): void => {

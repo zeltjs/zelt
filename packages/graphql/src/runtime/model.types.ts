@@ -43,11 +43,13 @@ export type GraphqlModelResultShape =
 export type GraphqlModelField =
   | {
       kind: 'query';
+      readonly invocation: Invocation;
       readonly target: string;
       readonly shape: GraphqlModelResultShape;
     }
   | {
       kind: 'relation';
+      readonly invocation: Invocation;
       readonly target: string;
       readonly shape: GraphqlModelResultShape;
       readonly dependencies: readonly string[];
