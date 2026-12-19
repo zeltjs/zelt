@@ -1,9 +1,10 @@
 import type { GraphqlModelValue } from '../../../../runtime/model.types';
+import { MAX_LIST_DEPTH } from '../../../../runtime/model.types';
 import type { GraphqlTypeContext } from '../../output/codegen';
 import { resolveOutputField } from '../../output/codegen';
 import { primitiveName, readOutput } from '../../output/main';
 import type { ModelTypeReader } from '../typescript/main';
-import { arrayElement, isPromiseLike, MAX_LIST_DEPTH, withoutNullish } from '../typescript/main';
+import { arrayElement, isPromiseLike, withoutNullish } from '../typescript/main';
 import type { Result } from '../typescript/read.types';
 import { map, ok, rejected } from '../typescript/read.types';
 

@@ -144,6 +144,7 @@ const collectSources = (
   const groups = providers.map(
     ({ method, parent, supplies }): GraphqlProvider => ({
       provider: bindingOf(method),
+      ...(!parent.batch && method.awaitResult && { awaitResult: true as const }),
       dependencies: parent.ref.keys,
       mode: parent.batch ? 'batch' : 'single',
       outputs: supplies,

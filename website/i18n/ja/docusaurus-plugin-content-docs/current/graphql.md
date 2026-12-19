@@ -721,6 +721,9 @@ values(
 Query で `ModelRef<User>` を返すと、Zelt はそのユーザーのフィールドを解決します。`Pick<User, 'id'>` を返した場合、公開されるのは ID だけです。どちらも実行時に返す値は `{ id }` です。移行時はモデルを参照する Query と Relation の戻り値を `ModelRef` に変更します。親の入力と `@ResolveMultiField` の出力には引き続き `Pick` を使います。
 
 同じモデルに複数の `@ResolveMultiField()` を定義できます。`id` 以外の各プロパティは担当するメソッドを1つに決めます。入力の `Pick` で依存先を、出力の `Pick` で提供するフィールドを指定します。1フィールドでもオブジェクトで返します。バッチでは入力に `id` を含め、出力の Map は親の ID をキーにします。Relation は関連先の ID を返します。
+
+Provider の入出力と Relation の入力には `Pick<Model, keys>` を直接書いてください。型エイリアスによって TypeScript から対象モデルを取得できなくなると、コード生成時にエラーになります。Zelt は Provider の戻り値から、出力として宣言したプロパティと、返された場合の照合に使う `id` だけを読み取ります。
+
 - **ID オブジェクトの返却**: Query や Relation は、`{ id: input.id }` のように ID をプロパティに持つオブジェクト（`ModelRef<Model>`）を返します。
 - **必要な resolver だけを実行**: Zelt は、クライアントが要求したフィールドの resolver だけを呼びます。resolver が `Pick<Model, ...>` で宣言した依存プロパティは、それを解決する `@ResolveMultiField` が先に解決します。要求にも依存にも含まれない resolver は呼ばれません。依存の循環はビルド時エラーです。
 - **入力の重複排除**: バッチ形式のメソッドには、重複のない ID 配列が渡されます。

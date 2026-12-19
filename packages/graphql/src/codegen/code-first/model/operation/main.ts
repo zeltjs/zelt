@@ -5,6 +5,7 @@ import { readModelDeclaration } from '../declaration/main';
 import type { Reference } from '../reference/main';
 import { fitsShape, readReference, readShape } from '../reference/main';
 import type { ModelMethod } from '../resolver.types';
+import { PICK_HINT } from '../selection/main';
 import type { ModelTypeReader } from '../typescript/main';
 import { typeText } from '../typescript/main';
 import type { Read, Result } from '../typescript/read.types';
@@ -41,7 +42,7 @@ const parameterText = (method: ModelMethod, reader: ModelTypeReader): string => 
 
 /** Why a field method of a model resolver is not one of the model operations. */
 const notAModelOperation = (method: ModelMethod, reader: ModelTypeReader): string =>
-  `parent must be Pick<Model, keys> or a readonly array of it; got ${parameterText(method, reader)}`;
+  `parent must be Pick<Model, keys> or a readonly array of it; got ${parameterText(method, reader)}. ${PICK_HINT}`;
 
 const readQuery = (method: ModelMethod, reader: ModelTypeReader): Read<ModelOperation> => {
   const reference = readReference(method.returnType, reader);

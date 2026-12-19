@@ -163,6 +163,12 @@ declares outputs. Each provider must supply at least one property besides
 `id`. A returned `id` must match the requested row. Methods can have any name
 and may depend on other methods.
 
+Write `Pick<Model, keys>` directly for provider inputs, provider results and
+relation inputs. If an alias hides the target model from the TypeScript
+checker, generation fails. An inherited property such as `id` can belong to
+many models. A provider result is read only for the declared outputs and
+the optional ID check. These rules do not affect direct query results.
+
 Model fields and direct outputs use the same GraphQL type conversion. For
 example, `type Status = 'active' | 'on_hold'` produces one `Status` enum with
 `ACTIVE` and `ON_HOLD` values, including in nullable lists. A relation uses
@@ -210,7 +216,8 @@ For migration, change `@Query()` and `@Relation()` return types from
 resolution. Both carry `{ id }` at runtime. A query returning a plain Pick
 now exposes exactly the selected properties. Keep Pick for provider inputs,
 provider outputs and relation inputs. Regenerate Drizzle resolvers and prebuilt
-files after upgrading.
+files after upgrading. Prebuilt models in the old `provided` or `computed`
+formats must be regenerated.
 
 Replace `@ResolveField()` methods on models with
 `@ResolveMultiField()` and return an object even for one field. Replace full
@@ -252,7 +259,8 @@ that mention erased aliases and client code that expected a one-value enum.
 
 Codegen limits a schema to 10,000 distinct object types during inspection
 and 10,000 generated object definitions. Outputs and private dependencies
-allow up to 256 nested lists. These limits bound recursive generic
+allow up to 256 nested lists. Nullable and optional wrappers do not count.
+These limits bound recursive generic
 instantiations and the expansion of anonymous projections.
 
 ## Code-first object unions

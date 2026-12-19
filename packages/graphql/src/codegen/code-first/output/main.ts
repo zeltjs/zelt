@@ -1,3 +1,4 @@
+import { MAX_LIST_DEPTH } from '../../../runtime/model.types';
 import { MISPLACED_MODEL_REF, readReferenceTarget } from '../model/reference/main';
 import type { ModelTypeReader } from '../model/typescript/main';
 import {
@@ -6,7 +7,6 @@ import {
   declaredName,
   isOutputMember,
   isPromiseLike,
-  MAX_LIST_DEPTH,
   withoutNullish,
 } from '../model/typescript/main';
 import type { Result } from '../model/typescript/read.types';

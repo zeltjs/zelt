@@ -715,6 +715,9 @@ Single-item mode deduplicates identical IDs within an operation, but distinct ID
 A query returning `ModelRef<User>` starts field resolution for that user. A query returning `Pick<User, 'id'>` exposes only the ID. Both return `{ id }` at runtime. When migrating, change model query and relation results to `ModelRef`. Keep `Pick` for parent inputs and the properties supplied by `@ResolveMultiField`.
 
 Each model property other than `id` has one supplier. Any number of `@ResolveMultiField()` methods may serve the same model. The input `Pick` selects dependencies and the output `Pick` selects the fields supplied, even for one field. Batch inputs include `id` and the output Map uses the parent ID as its key. A relation returns the related model’s ID.
+
+Write `Pick<Model, keys>` directly for provider inputs and results and for relation inputs. If an alias hides the target model from TypeScript, code generation fails. At runtime, Zelt reads only declared outputs and checks the returned ID when present.
+
 - **ID Objects**: Query and Relation methods return objects containing IDs (`ModelRef<Model>`), e.g. `{ id: input.id }`.
 - **On-demand execution**: Zelt calls only the resolvers of the fields a client requests. The properties a resolver declares with `Pick<Model, ...>` are resolved first by the `@ResolveMultiField` that resolves them. A resolver that is neither requested nor depended on is not called. A dependency cycle is a build error.
 - **Deduplication**: Batch methods receive deduplicated arrays of IDs.

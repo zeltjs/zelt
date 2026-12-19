@@ -1,5 +1,8 @@
 import { match } from 'ts-pattern';
 
+// Recursive generics can produce a new type at every level. Only list edges count.
+export const MAX_LIST_DEPTH = 256;
+
 const scalarNames = {
   ID: 'ID',
   string: 'String',
@@ -30,6 +33,7 @@ export type GraphqlModelProperty = {
 };
 
 export type GraphqlProvider = {
+  awaitResult?: true;
   readonly provider: GraphqlModelBinding;
   readonly dependencies: readonly string[];
   readonly outputs: readonly string[];
@@ -43,12 +47,6 @@ export type GraphqlModelDefinition =
     }
   | {
       kind: 'identity';
-      readonly properties: readonly GraphqlModelProperty[];
-    }
-  | {
-      kind: 'provided';
-      readonly provider: GraphqlModelBinding;
-      readonly mode: 'single' | 'batch';
       readonly properties: readonly GraphqlModelProperty[];
     };
 
@@ -68,12 +66,6 @@ export type GraphqlModelField =
       readonly shape: GraphqlModelResultShape;
       readonly dependencies: readonly string[];
       readonly mode: 'single' | 'batch';
-    }
-  | {
-      kind: 'computed';
-      readonly dependencies: readonly string[];
-      readonly mode: 'single' | 'batch';
-      readonly value: GraphqlModelValue;
     };
 
 export type GraphqlModels = Readonly<Record<string, GraphqlModelDefinition>>;

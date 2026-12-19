@@ -57,9 +57,6 @@ export const withoutNullish = (
   };
 };
 
-// A recursive list can instantiate a fresh type at every level, so a cycle check alone is insufficient.
-export const MAX_LIST_DEPTH = 256;
-
 export const arrayElement = (type: Type, reader: ModelTypeReader): Type | undefined =>
   reader.checker.isArrayType(type)
     ? reader.checker.getIndexTypeOfType(type, reader.ts.IndexKind.Number)

@@ -33,7 +33,6 @@ const propertyNames = (runtime: Runtime, model: string) =>
 const hasQuery = (runtime: Runtime, name: string) =>
   Object.hasOwn(runtime.modelFields?.['Query'] ?? {}, name);
 
-// Identity model: only `id` is known, every other field resolves from it.
 type Member = { readonly id: GraphqlId; readonly name: string };
 @Resolver()
 class MemberResolver {
@@ -47,7 +46,6 @@ class MemberResolver {
   }
 }
 
-// Provided model: the provider's Pick declares which properties it supplies.
 type Author = {
   readonly id: GraphqlId;
   readonly name: string;
@@ -128,7 +126,6 @@ class SampleResolver {
   }
 }
 
-// Batch computed fields publish the per-parent type of each Map value.
 type Counter = { readonly id: string; readonly labels: readonly (string | null)[] };
 @Resolver()
 class CounterResolver {
@@ -292,10 +289,10 @@ const rejecting = {
     }
     return UnsuppliedDependency;
   })(),
-  computedMismatch: (() => {
+  scalarProvider: (() => {
     type Score = { readonly id: string; readonly value: number };
     @Resolver()
-    class ComputedMismatch {
+    class ScalarProvider {
       @QueryDecorator()
       score(): ModelRef<Score> {
         return { id: '1' };
@@ -305,11 +302,11 @@ const rejecting = {
         return '';
       }
     }
-    return ComputedMismatch;
+    return ScalarProvider;
   })(),
-  computedRelation: (() => {
+  relationProvider: (() => {
     @Resolver()
-    class ComputedRelation {
+    class RelationProvider {
       @ResolveMultiField()
       load(_ref: Pick<Article, 'id'>): Pick<Article, 'id' | 'title' | '$authorId'> {
         throw new Error('not found');
@@ -319,7 +316,7 @@ const rejecting = {
         throw new Error('not called');
       }
     }
-    return ComputedRelation;
+    return RelationProvider;
   })(),
   relationTarget: (() => {
     @Resolver()
@@ -499,10 +496,6 @@ class MixedOperationsResolver {
 // A model named like an Object.prototype key must not find inherited fields.
 type constructor = { readonly id: string; readonly name: string };
 
-// Aliases of Pick name the same contract as the direct form, and a provider that always finds
-// its data need not declare null.
-type ThingCode = Pick<Thing, 'id' | '$code'>;
-type CodeOf<Model extends { readonly $code: string }> = Pick<Model, '$code'>;
 type Chain = { readonly id: GraphqlId; readonly first: string; readonly second: string };
 @Resolver()
 class ChainResolver {
@@ -529,17 +522,17 @@ class ProviderWithoutIdResolver {
   }
 }
 @Resolver()
-class AliasedThingResolver {
+class ModelRefAliasResolver {
   @QueryDecorator()
   thing(): ThingRef {
     return { id: '1' };
   }
   @ResolveMultiField()
-  load(ref: Pick<Thing, 'id'>): ThingCode {
+  load(ref: Pick<Thing, 'id'>): Pick<Thing, 'id' | '$code'> {
     return { id: ref.id, $code: '' };
   }
   @ResolveMultiField()
-  label(parent: CodeOf<Thing>): Pick<Thing, 'label'> {
+  label(parent: Pick<Thing, '$code'>): Pick<Thing, 'label'> {
     return { label: parent.$code };
   }
 }
@@ -657,7 +650,7 @@ describe('model code generation', () => {
     expect(second.modelFields?.['Member']).toEqual(first.modelFields?.['Member']);
   });
 
-  it('resolves an identity model from its id without a provider', async () => {
+  it('resolves a single property through a provider that depends on id', async () => {
     const runtime = await generate([MemberResolver]);
     expect(runtime.schemaSdl).toContain('type Query {\n  member: Member!\n}');
     expect(runtime.schemaSdl).toContain('type Member {\n  id: ID!\n  name: String!\n}');
@@ -668,7 +661,7 @@ describe('model code generation', () => {
     });
   });
 
-  it('publishes provided properties, computed fields and relations declared in the model', async () => {
+  it('publishes public properties and relations declared in the model', async () => {
     const runtime = await generate([AuthorResolver, ArticleResolver]);
     expect(runtime.schemaSdl).toContain('authors: [Author]');
     expect(runtime.schemaSdl).toContain('posts: [Article!]!');
@@ -726,7 +719,7 @@ describe('model code generation', () => {
     expect(hasQuery(runtime, 'constructor')).toBe(true);
   });
 
-  it('publishes the per-parent type of batch computed fields', async () => {
+  it('publishes the property type supplied by a batch provider', async () => {
     const runtime = await generate([CounterResolver]);
     expect(runtime.schemaSdl).toContain('labels: [String]!');
     expect(runtime.schemaSdl).not.toContain('Map');
@@ -744,14 +737,14 @@ describe('model code generation', () => {
     expect(propertyNames(runtime, 'Thing')).toEqual(['id', '$code', 'label']);
   });
 
-  it('accepts aliased Picks and a provider without null', async () => {
-    const runtime = await generate([AliasedThingResolver]);
+  it('accepts an alias for ModelRef with explicit provider selections', async () => {
+    const runtime = await generate([ModelRefAliasResolver]);
     expect(hasQuery(runtime, 'thing')).toBe(true);
     expect(propertyNames(runtime, 'Thing')).toEqual(['id', '$code', 'label']);
     expect(providerFor(runtime, 'Thing', 'label')).toMatchObject({ dependencies: ['$code'] });
   });
 
-  it('accepts a computed field depending on another computed field', async () => {
+  it('allows a provider to depend on a property supplied by another provider', async () => {
     const runtime = await generate([ChainResolver]);
     expect(providerFor(runtime, 'Chain', 'second')).toMatchObject({
       dependencies: ['first'],
@@ -788,12 +781,12 @@ describe('model code generation', () => {
     ['an undeclared field', [rejecting.undeclaredField], 'provider result must be'],
     ['an unsupplied dependency', [rejecting.unsuppliedDependency], 'unknown source dependency'],
     ['a provider returning null', [rejecting.nullableProvider], 'provider result cannot be null'],
-    ['a computed dependency cycle', [rejecting.dependencyCycle], 'dependency cycle Loop.first'],
+    ['a provider dependency cycle', [rejecting.dependencyCycle], 'dependency cycle Loop.first'],
     ['a dependency on a relation', [rejecting.relationDependency], 'dependency up is a relation'],
-    ['a mismatched computed type', [rejecting.computedMismatch], 'provider result must be'],
+    ['a provider returning a bare scalar', [rejecting.scalarProvider], 'provider result must be'],
     [
-      'a computed model reference',
-      [rejecting.computedRelation],
+      'a provider supplying a relation',
+      [rejecting.relationProvider],
       'unsupported public property Article.author',
     ],
     [

@@ -2,9 +2,16 @@ import { expect, it } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
 import type { GraphqlResolverClass, ModelRef } from '../../index';
 import { createGraphqlExecutor, Query, Relation, ResolveMultiField, Resolver } from '../../index';
+import { parseGraphqlPrebuiltEntry } from '../../runtime/prebuilt/main';
 import { tsconfig } from '../fixtures/tsconfig';
 
-type Account = { id: string; name: string };
+interface Entity {
+  id: string;
+}
+interface Account extends Entity {
+  name: string;
+}
+type AccountKey = Pick<Account, 'id'>;
 type Summary = Pick<Account, 'name'>;
 type Ref = ModelRef<Account>;
 type Raw = { __typename: 'Projected'; title: string; internal: boolean };
@@ -39,6 +46,8 @@ class Accounts {
 
 it('resolves only explicit references and lets Pick select direct fields, including union members', async () => {
   const runtime = await generateGraphqlRuntimeForResolvers([Accounts], { tsconfig });
+  expect(runtime.models?.['Account']).toBeDefined();
+  expect(runtime.models?.['Entity']).toBeUndefined();
   expect(runtime.schemaSdl).not.toContain('internal');
   expect(runtime.schemaSdl).not.toContain('__zeltGraphqlModelRef');
   const execute = createGraphqlExecutor({
@@ -96,7 +105,28 @@ class BadProvider {
     return { id: '1' };
   }
 }
+@Resolver()
+class AliasedParent {
+  @ResolveMultiField() details(row: AccountKey): Pick<Account, 'name'> {
+    return { name: row.id };
+  }
+}
+@Resolver()
+class AliasedSupply {
+  @ResolveMultiField() details(row: Pick<Account, 'id'>): Summary {
+    return { name: row.id };
+  }
+}
+@Resolver()
+class AliasedRelation {
+  @Relation() owner(row: AccountKey): Ref {
+    return row;
+  }
+}
 const rejected: readonly [GraphqlResolverClass, string][] = [
+  [AliasedParent, 'write Pick<Model, keys> directly'],
+  [AliasedSupply, 'write Pick<Model, keys> directly'],
+  [AliasedRelation, 'write Pick<Model, keys> directly'],
   [OldRelation, 'must return ModelRef'],
   [NestedRef, 'ModelRef is only supported'],
   [MixedRef, 'unions containing ModelRef'],
@@ -106,4 +136,31 @@ it.each(rejected)('rejects invalid reference contracts on %s', async (resolver, 
   await expect(generateGraphqlRuntimeForResolvers([resolver], { tsconfig })).rejects.toThrow(
     message,
   );
+});
+
+@Resolver()
+class ThenableAccount {
+  @Query() account(): ModelRef<Account> {
+    return { id: '1' };
+  }
+  @ResolveMultiField() details(row: Pick<Account, 'id'>): PromiseLike<Pick<Account, 'name'>> {
+    const result = Promise.resolve({ name: `User ${row.id}` });
+    // biome-ignore lint/suspicious/noThenProperty: Exercise a non-native PromiseLike.
+    return { then: result.then.bind(result) };
+  }
+}
+it('awaits a declared PromiseLike provider after a prebuilt round trip', async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers([ThenableAccount], { tsconfig });
+  const entry = parseGraphqlPrebuiltEntry(
+    JSON.parse(JSON.stringify({ runtime, resolversHash: 'test' })),
+  );
+  if (!entry) throw new Error('Invalid generated prebuilt');
+  const execute = createGraphqlExecutor({
+    runtime: entry.runtime,
+    resolvers: [ThenableAccount],
+    resolveResolver: () => new ThenableAccount(),
+  });
+  expect(await execute({ query: '{account{name}}' })).toEqual({
+    data: { account: { name: 'User 1' } },
+  });
 });

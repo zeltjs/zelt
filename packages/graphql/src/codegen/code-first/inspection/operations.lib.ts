@@ -61,7 +61,9 @@ const inspectMethod = (
   if (!method || !declaration) throw new Error(`Cannot inspect GraphQL method ${name}`);
   const signature = operationSignature(method, declaration, kind, reader);
   if (!signature) throw new Error(`Cannot read GraphQL signature for ${name}`);
-  return { declaration, signature, returnType: awaited(signature.getReturnType(), reader) };
+  const declared = signature.getReturnType();
+  const returnType = awaited(declared, reader);
+  return { declaration, signature, returnType, awaitResult: declared !== returnType };
 };
 
 const operationName = (fieldName: unknown, method: string): string =>

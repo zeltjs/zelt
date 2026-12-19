@@ -168,11 +168,8 @@ const renderModelFields = (context: ModelRenderContext, name: string): string[] 
   for (const [fieldName, field] of Object.entries(analysis.fields[name] ?? {})) {
     const binding = analysis.bindings[name]?.[fieldName];
     if (!binding) throw new Error(`Missing binding ${name}.${fieldName}`);
-    if (field.kind === 'computed') {
-      lines.push(`  ${fieldName}: ${renderOutputValue(field.value)}`);
-    } else if (field.kind === 'relation') {
-      lines.push(`  ${fieldName}: ${renderGraphqlModelResult(field.target, field.shape)}`);
-    }
+    if (field.kind !== 'relation') throw new Error(`Expected relation ${name}.${fieldName}`);
+    lines.push(`  ${fieldName}: ${renderGraphqlModelResult(field.target, field.shape)}`);
     addRuntimeBinding(state.bindings, name, fieldName, binding);
   }
   return lines;
@@ -180,13 +177,12 @@ const renderModelFields = (context: ModelRenderContext, name: string): string[] 
 
 /**
  * @throws {Error} from codegen.ts:renderModelFields
- * @throws {UnsupportedTypeScriptVersionError} from resolve-typescript.lib.ts:resolveTypeScript
  */
-const renderModelDefinition = async (
+const renderModelDefinition = (
   context: ModelRenderContext,
   name: string,
   model: import('../../runtime/model.types').GraphqlModelDefinition,
-): Promise<string> => {
+): string => {
   const lines = model.properties
     .filter((property) => !property.name.startsWith('$'))
     .map((property) => {
@@ -247,7 +243,7 @@ const registerModelQueries = async (context: ModelRenderContext): Promise<void> 
 const renderModels = async (context: ModelRenderContext): Promise<string[]> => {
   const definitions: string[] = [];
   for (const [name, model] of Object.entries(context.analysis.models)) {
-    definitions.push(await renderModelDefinition(context, name, model));
+    definitions.push(renderModelDefinition(context, name, model));
   }
   await registerModelQueries(context);
   return definitions;
