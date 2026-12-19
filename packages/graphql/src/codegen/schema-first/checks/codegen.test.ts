@@ -2,7 +2,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Query, Relation, ResolveField, Resolver } from '../../../index';
+import { Query, Relation, Resolver } from '../../../index';
 import { tsconfig } from '../../../test/fixtures/tsconfig';
 import { generateSchemaFirstResolverChecks, renderSchemaFirstResolverChecks } from './codegen';
 
@@ -157,7 +157,7 @@ type Viewer {
 @Resolver()
 class MixedOperationsResolver {
   @Relation()
-  @ResolveField()
+  @Query()
   name(_parent: Pick<Product, 'id'>): string {
     return 'name';
   }
@@ -172,5 +172,5 @@ it('rejects model-only decorators even after a supported decorator', async () =>
       out: resolve(__dirname, 'generated/graphql-resolver-checks.ts'),
       gqlTypesImport: './graphql',
     }),
-  ).rejects.toThrow('Schema-first does not support @Relation()');
+  ).rejects.toThrow('Only one GraphQL operation decorator');
 });

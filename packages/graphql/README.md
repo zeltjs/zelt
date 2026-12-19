@@ -315,6 +315,9 @@ Standard Schema implementation.
 ## Schema-first
 
 Schema-first starts from SDL and generates typed helpers.
+Schema-first binds only root queries and mutations. Return nested fields directly
+instead of using `@ResolveField()`. Use one operation decorator per method and
+provide a resolver for every root field, including fields added by SDL extensions.
 
 ```graphql
 type Query {

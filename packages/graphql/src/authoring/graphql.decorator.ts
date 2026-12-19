@@ -15,12 +15,38 @@ export type GraphqlResolverMetadata = {
   kind: 'resolver';
 };
 
-export type GraphqlOperationKind =
-  | 'query'
-  | 'mutation'
-  | 'resolveField'
-  | 'relation'
-  | 'resolveMultiField';
+const OPERATION_KINDS = [
+  'resolveField',
+  'query',
+  'mutation',
+  'relation',
+  'resolveMultiField',
+] as const;
+type OperationKind = (typeof OPERATION_KINDS)[number];
+
+const operationKind = (value: unknown): OperationKind | undefined =>
+  OPERATION_KINDS.find((kind) => kind === value);
+
+export const listOperationDecorators = (method: string, props: readonly object[]) =>
+  props.flatMap((prop) => {
+    const kind = operationKind(Reflect.get(prop, 'kind'));
+    if (!kind) return [];
+    const fieldName: unknown = Reflect.get(prop, 'fieldName');
+    return [{ kind, fieldName: typeof fieldName === 'string' ? fieldName : method }];
+  });
+
+/** @throws {Error} */
+export const readOperationDecorator = (
+  method: string,
+  props: readonly object[],
+): { readonly kind: OperationKind; readonly fieldName: string } | undefined => {
+  const operations = listOperationDecorators(method, props);
+  if (operations.length > 1)
+    throw new Error('Only one GraphQL operation decorator is allowed per method');
+  return operations[0];
+};
+
+export type GraphqlOperationKind = OperationKind;
 
 export type GraphqlOperationMetadata = {
   readonly kind: GraphqlOperationKind;
