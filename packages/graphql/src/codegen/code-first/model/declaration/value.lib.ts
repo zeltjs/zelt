@@ -1,57 +1,59 @@
-import type { GraphqlModelValue } from '../../../../runtime/model.types';
-import type { ModelTypeReader } from '../typescript/main';
-import { arrayElement, withoutNullish } from '../typescript/main';
+import type { Result, TypeReader } from '../../../../read/main';
+import { map, ok, rejected } from '../../../../read/main';
+import type { GraphqlOutputValue, GraphqlPrivateValue } from '../../../../runtime/value/main';
+import { descendList, MAX_LIST_DEPTH } from '../../../../runtime/value/main';
+import type { GraphqlTypeContext } from '../../output/codegen';
+import { resolveOutputField } from '../../output/codegen';
+import { primitiveName, readOutput } from '../../output/main';
+import { arrayElement, isPromiseLike, withoutNullish } from '../typescript/main';
 
-type Type = import('typescript').Type;
-
-// Recognize the optional ID marker before interpreting any underlying primitive brand.
-const isGraphqlId = (type: Type, reader: ModelTypeReader): boolean => {
-  const { checker } = reader;
-  const brand = checker.getPropertyOfType(type, '__zeltGraphqlScalar');
-  if (!brand || !checker.isTypeAssignableTo(type, checker.getStringType())) return false;
-  const value = checker.getNonNullableType(checker.getTypeOfSymbol(brand));
-  return value.isStringLiteral() && value.value === 'ID';
-};
-
-const scalarValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {
-  const { flags } = type;
-  const { TypeFlags } = reader.ts;
-  if (flags & TypeFlags.BooleanLike) return { kind: 'scalar', name: 'boolean' };
-  if (flags & TypeFlags.StringLike) return { kind: 'scalar', name: 'string' };
-  if (flags & TypeFlags.NumberLike) return { kind: 'scalar', name: 'number' };
-  if (type.isIntersection()) {
-    if (type.types.some((member) => Boolean(member.flags & TypeFlags.StringLike)))
-      return { kind: 'scalar', name: 'string' };
-    if (type.types.some((member) => Boolean(member.flags & TypeFlags.NumberLike)))
-      return { kind: 'scalar', name: 'number' };
+export const readModelValue = (
+  type: import('typescript').Type,
+  reader: TypeReader,
+  ctx: GraphqlTypeContext,
+  model: string,
+  key: string,
+): Result<GraphqlOutputValue> => {
+  const output = readOutput(type, reader, ctx.outputTypes);
+  if (output.kind === 'rejected') return output;
+  try {
+    return ok(resolveOutputField(ctx, model, key, output.value).value);
+  } catch (error) {
+    return rejected(error instanceof Error ? error.message : String(error));
   }
-  return { kind: 'opaque' };
 };
 
-const isBooleanUnion = (type: Type, reader: ModelTypeReader): boolean =>
-  type.isUnion() &&
-  type.types.every((member) => Boolean(member.flags & reader.ts.TypeFlags.BooleanLike));
-
-const nonNullValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {
-  if (isGraphqlId(type, reader)) return { kind: 'scalar', name: 'ID' };
-  const element = arrayElement(type, reader);
-  if (element) return { kind: 'array', item: readModelValue(element, reader) };
-  if (isBooleanUnion(type, reader)) return { kind: 'scalar', name: 'boolean' };
-  return type.isUnion() ? { kind: 'opaque' } : scalarValue(type, reader);
-};
-
-/**
- * The value a model property declares: `ID`, `string`, `number`, `boolean`, their arrays and
- * nullable forms. Anything else is opaque, which only private (`$`) properties may hold.
- */
-export const readModelValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {
+// Private data has no SDL definition. Only validate its primitive and list structure.
+export const readDependency = (
+  type: import('typescript').Type,
+  reader: TypeReader,
+  seen: ReadonlySet<import('typescript').Type> = new Set(),
+): Result<GraphqlPrivateValue> => {
+  if (isPromiseLike(type, reader))
+    return rejected('Promise is only allowed as the outer resolver return type');
   const split = withoutNullish(type, reader);
-  const value = nonNullValue(split.type, reader);
-  const nullable: GraphqlModelValue = split.nullable ? { kind: 'nullable', inner: value } : value;
-  return split.undefinable ? { kind: 'optional', inner: nullable } : nullable;
+  return map(dependencyBase(split.type, reader, seen), (base) => ({
+    type: base,
+    nullable: reader.checker.isTypeAssignableTo(reader.checker.getNullType(), type),
+    undefinable: reader.checker.isTypeAssignableTo(reader.checker.getUndefinedType(), type),
+  }));
 };
 
-export const isPublicValue = (value: GraphqlModelValue): boolean =>
-  value.kind === 'scalar' ||
-  ((value.kind === 'nullable' || value.kind === 'optional') && isPublicValue(value.inner)) ||
-  (value.kind === 'array' && isPublicValue(value.item));
+const dependencyBase = (
+  raw: import('typescript').Type,
+  reader: TypeReader,
+  seen: ReadonlySet<import('typescript').Type>,
+): Result<GraphqlPrivateValue['type']> => {
+  if (seen.has(raw)) return ok({ kind: 'opaque' });
+  const item = arrayElement(raw, reader);
+  if (!item) {
+    const name = primitiveName(reader.checker.getBaseTypeOfLiteralType(raw), reader);
+    return ok(name ? { kind: 'primitive', name } : { kind: 'opaque' });
+  }
+  if (descendList(seen.size) === undefined)
+    return rejected(`dependency exceeds ${MAX_LIST_DEPTH} nested lists`);
+  return map(readDependency(item, reader, new Set([...seen, raw])), (value) => ({
+    kind: 'array',
+    item: value,
+  }));
+};

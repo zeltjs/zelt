@@ -15,7 +15,7 @@ This page assumes the Code-first approach of [GraphQL](./graphql.md) (`@Query` s
 | Generated | Not generated (you write these) |
 | --- | --- |
 | A model type per table (`interface User`) | Root `@Query` (which rows to return, under which conditions) |
-| Fetching column values for IDs in batches | Computed fields (`@ResolveField`) |
+| Fetching column values for IDs in batches | Computed fields (`@ResolveMultiField`) |
 | Relations matching Drizzle's `relations()` | Authorization, filtering, paging |
 | | Validation of incoming IDs (the `args()` validator) |
 
@@ -214,7 +214,7 @@ For each exposed model, provide **exactly one** resolver that extends the genera
 // ---cut---
 // src/graphql/user.resolver.ts
 import { inject } from '@zeltjs/core';
-import { args, Query, ResolveField, Resolver } from '@zeltjs/graphql';
+import { args, type ModelRef, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import { eq } from 'drizzle-orm';
 import * as v from 'valibot';
 import { DrizzleService } from '../db/drizzle.service';
@@ -236,7 +236,7 @@ export class UserResolver extends GeneratedUserResolver {
   }
 
   @Query()
-  async user(input = args(GetUserInput)): Promise<Pick<User, 'id'> | null> {
+  async user(input = args(GetUserInput)): Promise<ModelRef<User> | null> {
     const [row] = await this.db.client
       .select({ id: users.id })
       .from(users)
@@ -244,9 +244,9 @@ export class UserResolver extends GeneratedUserResolver {
     return row ?? null;
   }
 
-  @ResolveField()
-  displayName(user: Pick<User, 'firstName' | 'lastName'>): string {
-    return `${user.firstName} ${user.lastName}`;
+  @ResolveMultiField()
+  displayName(user: Pick<User, 'firstName' | 'lastName'>): Pick<User, 'displayName'> {
+    return { displayName: `${user.firstName} ${user.lastName}` };
   }
 }
 ```
@@ -283,13 +283,13 @@ IDs from clients are strings for every primary key. Convert and validate them to
 
 ### Adding Fields {#add-field}
 
-To add a field to a generated model, do as with [GraphQL models](./graphql.md#code-first): declare it in the model type and resolve it with `@ResolveField`. The generated file cannot be edited, so declare it from the resolver's file by adding it to the generated `interface` with `declare module` (TypeScript declaration merging). The example above adds `User.displayName: String!`.
+To add a field to a generated model, do as with [GraphQL models](./graphql.md#code-first): declare it in the model type and resolve it with `@ResolveMultiField`. The generated file cannot be edited, so declare it from the resolver's file by adding it to the generated `interface` with `declare module` (TypeScript declaration merging). The example above adds `User.displayName: String!`.
 
-An added field becomes part of the model type, so it can be a dependency of another `@ResolveField` and can be referenced from related models (the target of `Post.author`). Declare the fields a computation needs with `Pick<User, ...>` in the `@ResolveField` parameter. `graphqlHidden` columns can also be referenced by their `$`-prefixed names.
+An added field becomes part of the model type, so it can be a dependency of another `@ResolveMultiField` and can be referenced from related models (the target of `Post.author`). Declare the fields a computation needs with `Pick<User, ...>` in the `@ResolveMultiField` parameter. `graphqlHidden` columns can also be referenced by their `$`-prefixed names.
 
 ```ts
 // @filename: graphql-drizzle/src/graphql/user.resolver.ts
-import { Resolver, ResolveField } from '@zeltjs/graphql';
+import { Resolver, ResolveMultiField } from '@zeltjs/graphql';
 import { GeneratedUserResolver, type User } from '../generated/drizzle-graphql';
 // ---cut---
 declare module '../generated/drizzle-graphql' {
@@ -302,35 +302,35 @@ declare module '../generated/drizzle-graphql' {
 
 @Resolver()
 export class UserResolver extends GeneratedUserResolver {
-  @ResolveField()
-  displayName(user: Pick<User, 'firstName' | 'lastName'>): string {
-    return `${user.firstName} ${user.lastName}`;
+  @ResolveMultiField()
+  displayName(user: Pick<User, 'firstName' | 'lastName'>): Pick<User, 'displayName'> {
+    return { displayName: `${user.firstName} ${user.lastName}` };
   }
 
-  @ResolveField()
-  initials(user: Pick<User, 'displayName'>): string {
-    return user.displayName
+  @ResolveMultiField()
+  initials(user: Pick<User, 'displayName'>): Pick<User, 'initials'> {
+    return { initials: user.displayName
       .split(' ')
       .map((part) => part.charAt(0))
-      .join('');
+      .join('') };
   }
 
-  @ResolveField()
-  hasPassword(user: Pick<User, '$passwordHash'>): boolean {
-    return user.$passwordHash.length > 0;
+  @ResolveMultiField()
+  hasPassword(user: Pick<User, '$passwordHash'>): Pick<User, 'hasPassword'> {
+    return { hasPassword: user.$passwordHash.length > 0 };
   }
 }
 ```
 
-A declared field without a `@ResolveField`, or a `@ResolveField` without a matching declaration, is a build error, per the [GraphQL contract](./graphql.md#runtime-contract).
+A declared field without a `@ResolveMultiField`, or a `@ResolveMultiField` without a matching declaration, is a build error, per the [GraphQL contract](./graphql.md#runtime-contract).
 
 ### Exposing a Column in a Different Form {#replace-field}
 
-To expose a transformed column value, make the column `graphqlHidden`, declare a field with the same name, and resolve it with `@ResolveField`. `posts.createdAt` in the schema above is an example.
+To expose a transformed column value, make the column `graphqlHidden`, declare a field with the same name, and resolve it with `@ResolveMultiField`. `posts.createdAt` in the schema above is an example.
 
 ```ts
 // @filename: graphql-drizzle/src/graphql/post.resolver.ts
-import { Resolver, ResolveField } from '@zeltjs/graphql';
+import { Resolver, ResolveMultiField } from '@zeltjs/graphql';
 import { GeneratedPostResolver, type Post } from '../generated/drizzle-graphql';
 // ---cut---
 declare module '../generated/drizzle-graphql' {
@@ -341,9 +341,9 @@ declare module '../generated/drizzle-graphql' {
 
 @Resolver()
 export class PostResolver extends GeneratedPostResolver {
-  @ResolveField()
-  createdAt(post: Pick<Post, '$createdAt'>): string {
-    return post.$createdAt.toISOString();
+  @ResolveMultiField()
+  createdAt(post: Pick<Post, '$createdAt'>): Pick<Post, 'createdAt'> {
+    return { createdAt: post.$createdAt.toISOString() };
   }
 }
 ```
@@ -407,7 +407,7 @@ In the following cases, `zelt build` / `zelt dev` fails at the generation or ana
 - A table's GraphQL type name is not a valid GraphQL name, is the same as a generated resolver name (`GeneratedXxxResolver`), or is a name GraphQL or TypeScript reserves (`ID`, `String`, `Query`, `string`, `class`, and so on)
 - No resolver extending an exposed model is registered with `graphql()`, or two or more are registered
 - An added field has the same name as a column or relation that is not `graphqlHidden`
-- An added field's declaration and its `@ResolveField` do not match
+- An added field's declaration and its `@ResolveMultiField` do not match
 
 ## Current Scope {#limitations}
 

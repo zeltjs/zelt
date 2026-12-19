@@ -2,7 +2,7 @@ import { Injectable, inject } from '@zeltjs/core';
 
 import { CatalogService } from '../catalog/catalog.service';
 import { CartStore } from './cart.store';
-import type { CartPublic, CartPublicItems } from './cart.types';
+import type { CartItem, CartPublic } from './cart.types';
 
 const FREE_SHIPPING_THRESHOLD_CENTS = 15000;
 const SHIPPING_CENTS = 900;
@@ -41,9 +41,14 @@ export class CartService {
     this.store.clear(customerId);
   }
 
-  private toCart(customerId: string, items: readonly CartPublicItems[]): CartPublic {
+  private toCart(customerId: string, stored: readonly CartItem[]): CartPublic {
+    const items = stored.map((item) => ({
+      ...item,
+      product: this.catalog.requireProduct(item.productId),
+      lineTotalCents: item.unitPriceCents * item.quantity,
+    }));
     const totalQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
-    const subtotalCents = items.reduce((sum, item) => sum + item.unitPriceCents * item.quantity, 0);
+    const subtotalCents = items.reduce((sum, item) => sum + item.lineTotalCents, 0);
     const shippingEstimateCents =
       subtotalCents === 0 || subtotalCents >= FREE_SHIPPING_THRESHOLD_CENTS ? 0 : SHIPPING_CENTS;
 

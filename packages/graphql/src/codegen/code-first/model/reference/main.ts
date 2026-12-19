@@ -1,13 +1,11 @@
+import { readModelRef } from '../../../../authoring/model-ref/main';
+import type { Read, TypeReader } from '../../../../read/main';
+import { ok, rejected } from '../../../../read/main';
 import type { GraphqlModelResultShape } from '../../../../runtime/model.types';
-import { readPick } from '../selection/main';
-import type { ModelTypeReader } from '../typescript/main';
-import { arrayElement, typeText, withoutNullish } from '../typescript/main';
-import type { Read } from '../typescript/read.types';
-import { ok, rejected } from '../typescript/read.types';
+import { arrayElement, withoutNullish } from '../typescript/main';
 
 type Type = import('typescript').Type;
 
-/** `X`, `X | null`, `readonly X[]`, `readonly (X | null)[] | null`: X and the shape around it. */
 export type Shaped = {
   readonly target: Type;
   readonly shape: GraphqlModelResultShape;
@@ -15,7 +13,7 @@ export type Shaped = {
   readonly undefinable: boolean;
 };
 
-export const readShape = (type: Type, reader: ModelTypeReader): Shaped => {
+export const readShape = (type: Type, reader: TypeReader): Shaped => {
   const outer = withoutNullish(type, reader);
   const element = arrayElement(outer.type, reader);
   if (!element)
@@ -32,20 +30,14 @@ export const readShape = (type: Type, reader: ModelTypeReader): Shaped => {
   };
 };
 
-/** A model reference: `Pick<Model, 'id'>` in one of the shapes above. */
 export type Reference = { readonly model: Type; readonly shape: GraphqlModelResultShape };
 
-export const readReference = (type: Type, reader: ModelTypeReader): Read<Reference> => {
+export const readReference = (type: Type, reader: TypeReader): Read<Reference> => {
   const shaped = readShape(type, reader);
-  const pick = readPick(shaped.target, reader);
-  if (pick.kind !== 'ok') return pick;
-  const { model, keys } = pick.value;
-  if (keys.length !== 1 || keys[0] !== 'id')
-    return rejected(
-      `must return Pick<Model, 'id'>, an array of it, or a nullable form; got ${typeText(type, reader)}`,
-    );
+  const target = readModelRef(shaped.target, reader);
+  if (target.kind !== 'ok') return target;
   if (shaped.undefinable) return rejected('references cannot be undefined; return null instead');
-  return ok({ model, shape: shaped.shape });
+  return ok({ model: target.value, shape: shaped.shape });
 };
 
 /** A reference fits a declared shape when it is never less null-safe or of another cardinality. */

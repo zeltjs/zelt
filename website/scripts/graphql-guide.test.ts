@@ -101,7 +101,7 @@ describe.each(Object.entries(guides))('GraphQL guide (%s)', (lang, { path, names
     return dir;
   };
 
-  it('generates the schema shown for the minimal Query and ResolveField', async () => {
+  it('generates the schema shown for the minimal Query and ResolveMultiField', async () => {
     const { ts, graphql } = await load();
     const dir = await project(ts[0], 'entry');
     const endpoint = await startGuideApp(dir, 'app.ts', [['user.resolver.ts', 'UserResolver']]);

@@ -43,10 +43,6 @@ class GraphqlCallbackFailure extends Error {
   }
 }
 
-export type GraphqlCallbackGuard = <Args extends unknown[], Result>(
-  callback: (...args: Args) => Result,
-) => (...args: Args) => Result;
-
 const toError = (value: unknown): Error =>
   value instanceof Error
     ? value
@@ -74,10 +70,10 @@ const guardGraphqlCallback =
     }
   };
 
-const passThroughGraphqlCallback: GraphqlCallbackGuard = (callback) => callback;
-
-export const selectGraphqlCallbackGuard = (captureCallbackErrors: boolean): GraphqlCallbackGuard =>
-  captureCallbackErrors ? guardGraphqlCallback : passThroughGraphqlCallback;
+export const guardTypeCheck =
+  <Context>(check: (value: unknown, context: Context) => Promise<boolean>) =>
+  (value: unknown, context: Context) =>
+    check(value, context).catch(rethrowCallbackFailure);
 
 export const guardGraphqlScalarOutput = (
   serialize: (value: unknown) => unknown,
@@ -93,7 +89,7 @@ const mapResolvedValue = (value: unknown, map: (value: unknown) => unknown): unk
 
 // A synchronous throw from next() fails the whole list; a rejected item fails only
 // that item, which is what a failure confined to one item means.
-const mapItemOrReject = (item: unknown, mapItem: (value: unknown) => unknown): unknown => {
+export const mapItemOrReject = (item: unknown, mapItem: (value: unknown) => unknown): unknown => {
   try {
     return mapItem(item);
   } catch (error) {

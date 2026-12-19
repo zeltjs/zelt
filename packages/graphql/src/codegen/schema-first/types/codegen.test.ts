@@ -145,3 +145,15 @@ describe('generateSchemaFirstCodegen manifest recording', () => {
     expect(entries.map((entry) => entry.helperPath)).toEqual([resolve(outA), resolve(outB)]);
   });
 });
+
+it('renders root and object extensions from the resolved schema', () => {
+  const generated = renderSchemaFirstCodegen(
+    'type Query { ok: Boolean } extend type Query { item: Item! } type Item { id: ID! } extend type Item { name: String! }',
+  );
+  expect(generated).toContain('export namespace item');
+  expect(generated).toContain('readonly name: string;');
+});
+
+it.each(['default', 'class'])('refuses unusable helper namespace %s', (name) => {
+  expect(() => renderSchemaFirstCodegen(`type Query { ${name}: String }`)).toThrow(`Query.${name}`);
+});

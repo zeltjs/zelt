@@ -11,7 +11,6 @@ import {
   graphqlError,
   Mutation,
   Query,
-  ResolveField,
   Resolver,
   readGraphqlArgs,
 } from '../../index';
@@ -176,11 +175,6 @@ const userResolver = (created: UserPublic[]) => {
       const user = { id: '2', name: 'Grace' };
       created.push(user);
       return user;
-    }
-
-    @ResolveField()
-    posts(_parent: UserPublic): readonly string[] {
-      return [];
     }
   }
 
@@ -406,8 +400,8 @@ describe('GraphQL HTTP protocol', () => {
                 Mutation: { createUser: { resolver: 'UserResolver', method: 'createUser' } },
               },
               scalars: {
-                JSON: gqlScalar<boolean>('JSON', {
-                  serialize: (value) =>
+                JSON: gqlScalar('JSON', {
+                  serialize: (value: boolean) =>
                     value
                       ? {
                           label: 'ok',

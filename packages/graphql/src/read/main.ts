@@ -1,3 +1,8 @@
+export type TypeReader = {
+  readonly checker: import('typescript').TypeChecker;
+  readonly ts: typeof import('typescript');
+};
+
 /** A checked meaning, or why the written form cannot have one. */
 export type Result<T> =
   | { kind: 'ok'; readonly value: T }
@@ -12,3 +17,6 @@ export const absent: Read<never> = { kind: 'absent' };
 
 export const andThen = <T, U>(result: Result<T>, next: (value: T) => Result<U>): Result<U> =>
   result.kind === 'ok' ? next(result.value) : result;
+
+export const map = <T, U>(result: Result<T>, next: (value: T) => U): Result<U> =>
+  result.kind === 'ok' ? ok(next(result.value)) : result;
