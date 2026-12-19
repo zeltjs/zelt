@@ -4,6 +4,11 @@ import { isLibSymbol, memberAnnotation, userName } from '../model/typescript/mai
 type Type = import('typescript').Type;
 type Node = import('typescript').TypeNode;
 type Symbol = import('typescript').Symbol;
+type ReferenceNode =
+  | import('typescript').TypeReferenceNode
+  | import('typescript').ExpressionWithTypeArguments;
+const isReference = (node: Node, { ts }: ModelTypeReader) =>
+  ts.isTypeReferenceNode(node) || ts.isExpressionWithTypeArguments(node);
 
 // The checker resolves shapes. An annotation retains the names erased by substitution and union reduction.
 type Annotation = {
@@ -11,48 +16,58 @@ type Annotation = {
   readonly arguments?: ReadonlyMap<Symbol, Annotation> | undefined;
 };
 export type Site = Annotation & { readonly type: Type };
+export type Argument =
+  | { kind: 'implicit' }
+  | { kind: 'declared'; readonly symbol: Symbol }
+  | { kind: 'nested'; readonly children: readonly Argument[] };
+
 export type ResolvedSite = Site & {
   readonly declaration: Symbol | undefined;
-  readonly parameters: readonly object[];
+  readonly parameters: readonly Argument[];
   readonly alternatives: readonly Site[];
 };
 
-const reference = (
-  node: import('typescript').TypeReferenceNode,
-  { checker, ts }: ModelTypeReader,
-) => {
-  const symbol = checker.getSymbolAtLocation(node.typeName);
+const reference = (node: ReferenceNode, { checker, ts }: ModelTypeReader) => {
+  const symbol = checker.getSymbolAtLocation(
+    ts.isTypeReferenceNode(node) ? node.typeName : node.expression,
+  );
   return symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
 };
 
 const parametersOf = (symbol: Symbol, { ts }: ModelTypeReader) => {
   for (const d of symbol.declarations ?? []) {
     if (ts.isTypeAliasDeclaration(d) || ts.isInterfaceDeclaration(d) || ts.isClassDeclaration(d))
-      return d.typeParameters;
+      return d.typeParameters ?? [];
   }
-  return undefined;
+  return [];
 };
 
+// A default can use earlier parameters. Explicit arguments belong to the caller's scope.
 const instantiation = (
   annotation: Annotation,
-  node: Pick<import('typescript').TypeReferenceNode, 'typeArguments'>,
+  node: ReferenceNode,
   symbol: Symbol,
   reader: ModelTypeReader,
 ) => {
   const parameters = parametersOf(symbol, reader);
-  if (!parameters) return annotation.arguments;
-  const bindings = new Map(annotation.arguments);
+  let bindings = annotation.arguments;
+  const slots: Annotation[] = [];
   for (const [i, parameter] of parameters.entries()) {
     const key = reader.checker.getSymbolAtLocation(parameter.name);
-    const arg = node.typeArguments?.[i] ?? parameter.default;
-    if (key && arg) bindings.set(key, { node: arg, arguments: annotation.arguments });
+    const explicit = node.typeArguments?.[i];
+    const argument = {
+      node: explicit ?? parameter.default,
+      arguments: explicit ? annotation.arguments : bindings,
+    };
+    slots.push(argument);
+    if (key && argument.node) bindings = new Map(bindings).set(key, argument);
   }
-  return bindings;
+  return { bindings, slots };
 };
 
 const referenced = (annotation: Annotation, reader: ModelTypeReader) => {
   const { node } = annotation;
-  if (!node || !reader.ts.isTypeReferenceNode(node)) return undefined;
+  if (!node || !isReference(node, reader)) return undefined;
   const symbol = reference(node, reader);
   if (!symbol || !userName(symbol)) return undefined;
   const argument = annotation.arguments?.get(symbol);
@@ -62,12 +77,12 @@ const referenced = (annotation: Annotation, reader: ModelTypeReader) => {
 
 const declarationBody = (
   annotation: Annotation,
-  node: import('typescript').TypeReferenceNode,
+  node: ReferenceNode,
   symbol: Symbol,
   reader: ModelTypeReader,
 ) => {
   const body = symbol.declarations?.find(reader.ts.isTypeAliasDeclaration);
-  const bindings = instantiation(annotation, node, symbol, reader);
+  const { bindings } = instantiation(annotation, node, symbol, reader);
   return {
     next: { node: body ? body.type : undefined, arguments: bindings },
     alias: body && !body.typeParameters ? symbol : undefined,
@@ -122,7 +137,7 @@ const expand = (
 export const resultSite = (site: Site, reader: ModelTypeReader): Site => {
   const { annotation } = expand(site, reader);
   const { node } = annotation;
-  if (!node || !reader.ts.isTypeReferenceNode(node)) return site;
+  if (!node || !isReference(node, reader)) return site;
   const symbol = reference(node, reader);
   if (!isLibSymbol(symbol, 'Promise') && !isLibSymbol(symbol, 'PromiseLike')) return site;
   return { type: site.type, node: node.typeArguments?.[0], arguments: annotation.arguments };
@@ -130,7 +145,7 @@ export const resultSite = (site: Site, reader: ModelTypeReader): Site => {
 
 const argumentAt = (annotation: Annotation, reader: ModelTypeReader): Annotation => {
   const { node } = annotation;
-  if (!node || !reader.ts.isTypeReferenceNode(node)) return annotation;
+  if (!node || !isReference(node, reader)) return annotation;
   const symbol = reference(node, reader);
   const arg = symbol && annotation.arguments?.get(symbol);
   return arg ? argumentAt(arg, reader) : annotation;
@@ -177,42 +192,66 @@ const valueDeclaration = (use: Annotation, base: Type, reader: ModelTypeReader) 
   }
 };
 
-const hasArguments = ({ node }: Annotation, { ts }: ModelTypeReader) =>
-  node && ts.isTypeReferenceNode(node) && node.typeArguments;
+const argumentSlots = (use: Annotation, reader: ModelTypeReader): readonly Annotation[] => {
+  const { node } = use;
+  if (!node || !isReference(node, reader)) return [];
+  const symbol = reference(node, reader);
+  if (!symbol) return [];
+  return instantiation(use, node, symbol, reader).slots;
+};
 
-// TypeScript has already distinguished concrete shapes. Preserve the declaration
-// references that can be lost when different arguments resolve to that same shape.
-const argumentDeclarations = (
+// TypeScript may erase an alias in any slot. Empty slots and nested argument
+// boundaries matter even when the checker gives two uses the same type.
+const argumentDeclaration = (
   use: Annotation,
   reader: ModelTypeReader,
   seen: ReadonlySet<Node>,
-): object[] => {
-  if (!use.node || seen.has(use.node)) return [];
-  const type = reader.checker.getTypeAtLocation(use.node);
-  const { alias, annotation, current } = valueDeclaration(use, type, reader);
-  if (alias) return [alias];
-  const resolved = argumentAt(current, reader);
-  const origin = hasArguments(resolved, reader) ? resolved : annotation;
-  const { node } = origin;
-  if (!node || seen.has(node)) return [];
-  const path = new Set([...seen, use.node, node]);
-  const names: object[] = [];
-  reader.ts.forEachChild(node, (child) => {
-    if (reader.ts.isTypeNode(child))
-      names.push(
-        ...argumentDeclarations({ node: child, arguments: origin.arguments }, reader, path),
-      );
-  });
-  return names;
-};
-
-const parameterSources = (site: Annotation, reader: ModelTypeReader): readonly object[] => {
-  const { node } = site;
-  if (!node || !reader.ts.isTypeReferenceNode(node)) return [];
-  return (node.typeArguments ?? []).flatMap((child) =>
-    argumentDeclarations({ node: child, arguments: site.arguments }, reader, new Set()),
+): Argument => {
+  if (!use.node || seen.has(use.node)) return { kind: 'implicit' };
+  const { alias, annotation, current } = valueDeclaration(
+    use,
+    reader.checker.getTypeAtLocation(use.node),
+    reader,
+  );
+  if (alias) return { kind: 'declared', symbol: alias };
+  return nestedArguments(
+    argumentAt(current, reader),
+    annotation,
+    reader,
+    new Set([...seen, use.node]),
   );
 };
+
+const nestedArguments = (
+  current: Annotation,
+  annotation: Annotation,
+  reader: ModelTypeReader,
+  seen: ReadonlySet<Node>,
+): Argument => {
+  const slots = argumentSlots(current, reader);
+  const origin = slots.length ? current : annotation;
+  const { node } = origin;
+  if (!node) return { kind: 'implicit' };
+  const path = new Set([...seen, node]);
+  const nested = slots.length ? slots : typeChildren(origin, node, reader);
+  const children = nested.map((child) => argumentDeclaration(child, reader, path));
+  return children.some((child) => child.kind !== 'implicit')
+    ? { kind: 'nested', children }
+    : { kind: 'implicit' };
+};
+
+const typeChildren = (origin: Annotation, node: Node, reader: ModelTypeReader) => {
+  const children: Annotation[] = [];
+  reader.ts.forEachChild(node, (child) => {
+    if (reader.ts.isTypeNode(child)) children.push({ node: child, arguments: origin.arguments });
+  });
+  return children;
+};
+
+const parameterSources = (site: Annotation, reader: ModelTypeReader): readonly Argument[] =>
+  argumentSlots(argumentAt(site, reader), reader).map((child) =>
+    argumentDeclaration(child, reader, new Set()),
+  );
 
 export const inspectSite = (site: Site, base: Type, reader: ModelTypeReader): ResolvedSite => {
   const { annotation, current, alias, alternatives } = valueDeclaration(site, base, reader);
@@ -239,19 +278,6 @@ export const elementSite = (site: ResolvedSite, type: Type, reader: ModelTypeRea
   arguments: site.arguments,
 });
 
-const inheritedBindings = (owner: Type, reader: ModelTypeReader, parent: Annotation) => {
-  const { checker } = reader;
-  const clauses = heritageOf(owner, reader);
-  let bindings = parent.arguments;
-  for (const clause of clauses) {
-    for (const ref of clause.types) {
-      const symbol = checker.getSymbolAtLocation(ref.expression);
-      if (symbol) bindings = instantiation({ ...parent, arguments: bindings }, ref, symbol, reader);
-    }
-  }
-  return bindings;
-};
-
 const heritageOf = (owner: Type, { ts }: ModelTypeReader) => {
   const declaration = owner
     .getSymbol()
@@ -259,18 +285,33 @@ const heritageOf = (owner: Type, { ts }: ModelTypeReader) => {
   return declaration?.heritageClauses ?? [];
 };
 
-// Mapped properties keep the declaration of the original member.
-const projectedOwner = (symbol: Symbol, parent: Annotation, reader: ModelTypeReader) => {
+const ownerCandidates = (
+  parent: Annotation,
+  owner: Type,
+  reader: ModelTypeReader,
+): readonly Node[] => {
   const { node } = parent;
+  if (node && isReference(node, reader)) return node.typeArguments ?? [];
+  return heritageOf(owner, reader).flatMap((clause) => clause.types);
+};
+
+// The checker retains the original declaration on mapped and inherited
+// properties. A matching field name alone does not establish ownership.
+const propertyOrigin = (
+  symbol: Symbol,
+  parent: Annotation,
+  owner: Type,
+  reader: ModelTypeReader,
+) => {
   const declaration = symbol.declarations?.[0];
-  if (!declaration || !node || !reader.ts.isTypeReferenceNode(node)) return undefined;
-  return node.typeArguments?.find((arg) => {
-    const original = reader.checker.getPropertyOfType(
-      reader.checker.getTypeAtLocation(arg),
-      symbol.name,
-    );
-    return original?.declarations?.includes(declaration);
+  if (!declaration) return undefined;
+  const candidates = ownerCandidates(parent, owner, reader).flatMap((node) => {
+    const use = argumentAt({ node, arguments: parent.arguments }, reader);
+    const type = reader.checker.getTypeAtLocation(use.node ?? node);
+    const original = reader.checker.getPropertyOfType(type, symbol.name);
+    return original?.declarations?.includes(declaration) ? [{ use, type }] : [];
   });
+  return candidates.length === 1 ? candidates[0] : undefined;
 };
 
 const propertyAnnotation = (
@@ -279,11 +320,17 @@ const propertyAnnotation = (
   parent: Annotation,
   owner: Type,
 ): Annotation => {
-  const arg = projectedOwner(symbol, parent, reader);
-  const bindings = arg
-    ? expand({ node: arg, arguments: parent.arguments }, reader).annotation.arguments
-    : inheritedBindings(owner, reader, parent);
-  return { node: memberAnnotation(symbol, reader), arguments: bindings };
+  let annotation = parent;
+  let type = owner;
+  const seen = new Set<Node>();
+  for (;;) {
+    const origin = propertyOrigin(symbol, annotation, type, reader);
+    if (!origin?.use.node || seen.has(origin.use.node)) break;
+    seen.add(origin.use.node);
+    annotation = expand(origin.use, reader).annotation;
+    type = origin.type;
+  }
+  return { node: memberAnnotation(symbol, reader), arguments: annotation.arguments };
 };
 
 export const propertySite = (

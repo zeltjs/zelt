@@ -20,8 +20,8 @@ type Data = { status: UserStatus; guest: Guest };
 `;
 
 /** @throws {Error} */
-const schema = (fields: string): string => {
-  const { type, reader } = read(`{ ${fields} }`, declarations);
+const schema = (fields: string, source = declarations): string => {
+  const { type, reader } = read(`{ ${fields} }`, source);
   const ctx = createGraphqlTypeContext();
   const output = readOutput({ type, node: undefined }, reader, ctx.outputTypes);
   if (output.kind === 'rejected') throw new Error(output.reason);
@@ -138,4 +138,60 @@ it('preserves distinct generic arguments inside another specialization', () => {
   expect(() => schema('a: Outer<Box<Client>>; b: Outer<Box<Guest>>')).toThrow(
     /Duplicate GraphQL object type: Outer/,
   );
+});
+
+const generics = `
+interface Base { id: string }
+type Guest = Base;
+type Pair<A, B> = { first: A; second: B };
+type Box<T> = { data: T };
+interface Child extends Box<Guest> {}
+`;
+
+it.each([
+  ['Pair', 'a: Pair<Guest, Base>; b: Pair<Base, Guest>'],
+  ['Pair', 'b: Pair<Base, Guest>; a: Pair<Guest, Base>'],
+  ['Box', 'a: Box<Pair<Guest, Base>>; b: Box<Pair<Base, Guest>>'],
+  ['Box', 'b: Box<Pair<Base, Guest>>; a: Box<Pair<Guest, Base>>'],
+])('rejects conflicting %s specializations regardless of field order in %s', (name, fields) => {
+  expect(() => schema(fields, generics)).toThrow(`Duplicate GraphQL object type: ${name}`);
+});
+
+it('reuses a repeated specialization without losing the position of the alias', () => {
+  const sdl = schema('a: Pair<Base, Guest>; b: Pair<Base, Guest>', generics);
+  expect(sdl.match(/type Pair\b/g)).toHaveLength(1);
+  expect(sdl).toContain('type Pair {\n  first: Base!\n  second: Guest!\n}');
+});
+
+it('preserves the declared property type through composed projections', () => {
+  const sdl = schema(
+    `
+    picked: Pick<Readonly<Box<Guest>>, 'data'>;
+    partial: Readonly<Partial<Box<Guest>>>;
+    inherited: Pick<Child, 'data'>;
+    indexed: Readonly<Pick<Box<Guest>, 'data'>>['data'];
+  `,
+    generics,
+  );
+  expect(sdl).toContain('type HolderPicked {\n  data: Guest!');
+  expect(sdl).toContain('type HolderPartial {\n  data: Guest\n');
+  expect(sdl).toContain('type HolderInherited {\n  data: Guest!');
+  expect(sdl).toContain('indexed: Guest!');
+});
+
+it('uses the same argument positions when defaults are omitted or explicit', () => {
+  const sdl = schema(
+    'a:Defaults<Guest>; b:Defaults<Guest,Base,Guest>',
+    `${generics}type Defaults<A,B=Base,C=A>={first:A;second:B;third:C};`,
+  );
+  expect(sdl.match(/type Defaults\b/g)).toHaveLength(1);
+  expect(sdl).toContain('first: Guest!\n  second: Base!\n  third: Guest!');
+});
+it('preserves arguments through a multi-level inherited and mapped projection', () => {
+  const sdl = schema(
+    "a: Readonly<Pick<Partial<Derived>,'data'>>; b:Derived['data']",
+    `${generics}interface Parent<T> extends Box<T> {} interface Derived extends Parent<Guest> {}`,
+  );
+  expect(sdl).toContain('data: Guest\n');
+  expect(sdl).toContain('b: Guest!');
 });

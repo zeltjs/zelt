@@ -1,8 +1,8 @@
 import { declaredName } from '../model/typescript/main';
 import type { GraphqlObjectOutput, GraphqlUnionOutput } from './output.types';
-import type { ResolvedSite } from './site.lib';
+import type { Argument, ResolvedSite } from './site.lib';
 
-type Specializations = Map<object, Specializations>;
+type Specializations = Map<object | undefined, Specializations>;
 
 // The graph is per schema. Only objects need forward references, since their fields can point back.
 export type OutputGraph = {
@@ -19,15 +19,27 @@ export const createOutputGraph = (): OutputGraph => ({
   specializations: new Map(),
 });
 
-const specialization = (graph: OutputGraph, type: object, parameters: readonly object[]) => {
-  if (!parameters.length) return type;
-  let current = graph.specializations;
-  for (const part of [type, ...parameters]) {
-    const next: Specializations = current.get(part) ?? new Map<object, Specializations>();
-    current.set(part, next);
-    current = next;
+const branch = (parent: Specializations, part: object | undefined): Specializations => {
+  const existing = parent.get(part);
+  if (existing) return existing;
+  const child: Specializations = new Map();
+  parent.set(part, child);
+  return child;
+};
+
+const specialize = (root: Specializations, parameters: readonly Argument[]): Specializations => {
+  let current = root;
+  for (const slot of parameters) {
+    if (slot.kind === 'implicit') current = branch(current, undefined);
+    if (slot.kind === 'declared') current = branch(current, slot.symbol);
+    if (slot.kind === 'nested') current = branch(current, specialize(root, slot.children));
   }
   return current;
+};
+
+const specialization = (graph: OutputGraph, type: object, parameters: readonly Argument[]) => {
+  if (parameters.every((slot) => slot.kind === 'implicit')) return type;
+  return specialize(branch(graph.specializations, type), parameters);
 };
 
 export const definitionOf = (site: ResolvedSite, graph: OutputGraph) => {
