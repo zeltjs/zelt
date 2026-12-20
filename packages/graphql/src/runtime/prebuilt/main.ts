@@ -1,11 +1,8 @@
 import type { GraphQLSchema } from 'graphql';
-import { buildSchema } from 'graphql';
 import { parseGqlScalar } from '../../authoring/scalar/main';
-import type {
-  GeneratedGraphqlBinding,
-  GeneratedGraphqlRuntime,
-  GraphqlPrebuiltEntry,
-} from './manifest.types';
+import { parseInvocation } from '../invocation/main';
+import { readOperationSchema, validateRootBindings } from '../root-operations/main';
+import type { GeneratedGraphqlRuntime, GraphqlPrebuiltEntry } from './manifest.types';
 import { parseGraphqlModelManifest } from './model-manifest.lib';
 import { validateGraphqlModelSchema } from './model-schema.lib';
 
@@ -27,15 +24,6 @@ const parseStringRecord = (value: unknown): Record<string, string> | undefined =
   return output;
 };
 
-const parseGeneratedGraphqlBinding = (value: unknown): GeneratedGraphqlBinding | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const resolver = readProperty(record, 'resolver');
-  const method = readProperty(record, 'method');
-  if (typeof resolver !== 'string' || typeof method !== 'string') return undefined;
-  return { resolver, method };
-};
-
 const parseGeneratedGraphqlBindings = (
   value: unknown,
 ): GeneratedGraphqlRuntime['bindings'] | undefined => {
@@ -47,7 +35,7 @@ const parseGeneratedGraphqlBindings = (
     if (!fields) return undefined;
     output[typeName] = {};
     for (const [fieldName, bindingValue] of Object.entries(fields)) {
-      const binding = parseGeneratedGraphqlBinding(bindingValue);
+      const binding = parseInvocation(bindingValue);
       if (!binding) return undefined;
       output[typeName][fieldName] = binding;
     }
@@ -218,7 +206,8 @@ export const parseGraphqlPrebuiltEntry = (value: unknown): GraphqlPrebuiltEntry 
 
 /** @throws {Error} */
 export const buildRuntimeSchema = (runtime: GeneratedGraphqlRuntime): GraphQLSchema => {
-  const schema = buildSchema(runtime.schemaSdl);
+  const schema = readOperationSchema(runtime.schemaSdl);
+  validateRootBindings(schema, runtime);
   validateGraphqlModelSchema(runtime, schema);
   return schema;
 };

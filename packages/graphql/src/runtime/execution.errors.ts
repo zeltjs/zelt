@@ -103,6 +103,14 @@ const mapItemOrReject = (item: unknown, mapItem: (value: unknown) => unknown): u
   }
 };
 
+export const completeListItem = (read: () => unknown): unknown => {
+  try {
+    return read();
+  } catch (error) {
+    return toError(error);
+  }
+};
+
 const mapIteration = (step: unknown, mapItem: (value: unknown) => unknown): unknown => {
   if (step === null || (typeof step !== 'object' && typeof step !== 'function')) return step;
   if (Reflect.get(step, 'done')) return { done: true };

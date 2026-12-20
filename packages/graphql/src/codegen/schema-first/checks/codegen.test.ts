@@ -2,7 +2,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Query, Relation, ResolveField, Resolver } from '../../../index';
+import { Query, Relation, Resolver } from '../../../index';
 import { tsconfig } from '../../../test/fixtures/tsconfig';
 import { generateSchemaFirstResolverChecks, renderSchemaFirstResolverChecks } from './codegen';
 
@@ -69,18 +69,22 @@ type Viewer {
 
     expect(generated).toContain("import type { Gql } from './graphql';");
     expect(generated).toContain('SchemaFirstCheckStorefrontResolver');
-    expect(generated).toContain("FirstArg<SchemaFirstCheckStorefrontResolver['product']>");
+    expect(generated).toContain(
+      "FirstArg<import('../codegen.test').SchemaFirstCheckStorefrontResolver['product']>",
+    );
     expect(generated).toContain('Gql.Query.product.Args');
     expect(generated).toContain('Gql.Query.product.Result');
     expect(generated).toContain(
-      "AssertTrue<IsMutuallyAssignable<Exclude<FirstArg<SchemaFirstCheckStorefrontResolver['product']>, undefined>, Gql.Query.product.Args>>",
+      "AssertTrue<IsMutuallyAssignable<Exclude<FirstArg<import('../codegen.test').SchemaFirstCheckStorefrontResolver['product']>, undefined>, Gql.Query.product.Args>>",
     );
     expect(generated).toContain('AssertTrue<IsOptionalArg<');
     expect(generated).toContain(
-      "AssertTrue<HasCompatibleTailParams<SchemaFirstCheckStorefrontResolver['product']>>",
+      "AssertTrue<HasCompatibleTailParams<import('../codegen.test').SchemaFirstCheckStorefrontResolver['product']>>",
     );
-    expect(generated).toContain('AwaitedValue<ReturnType<');
-    expect(generated).not.toContain('AllowsNoArgsField<SchemaFirstCheckStorefrontResolver');
+    expect(generated).toContain('Gql.Query.product.AsyncResult');
+    expect(generated).not.toContain(
+      "AllowsNoArgsField<import('../codegen.test').SchemaFirstCheckStorefrontResolver",
+    );
   });
 
   it('uses explicit decorator field names while checking the implementation method', async () => {
@@ -92,7 +96,9 @@ type Viewer {
       gqlTypesImport: './graphql',
     });
 
-    expect(generated).toContain("FirstArg<SchemaFirstCheckNamedStorefrontResolver['findProduct']>");
+    expect(generated).toContain(
+      "FirstArg<import('../codegen.test').SchemaFirstCheckNamedStorefrontResolver['findProduct']>",
+    );
     expect(generated).toContain('Gql.Query.product.Args');
     expect(generated).toContain('Gql.Query.product.Result');
   });
@@ -106,9 +112,11 @@ type Viewer {
       gqlTypesImport: './graphql',
     });
 
-    expect(generated).toContain("ReturnType<SchemaFirstCheckViewerResolver['viewer']>");
     expect(generated).toContain(
-      "AssertTrue<AllowsNoArgsField<SchemaFirstCheckViewerResolver['viewer'], Gql.Query.viewer.Args>>",
+      "ReturnType<import('../codegen.test').SchemaFirstCheckViewerResolver['viewer']>",
+    );
+    expect(generated).toContain(
+      "AssertTrue<AllowsNoArgsField<import('../codegen.test').SchemaFirstCheckViewerResolver['viewer'], Gql.Query.viewer.Args>>",
     );
     expect(generated).toContain(
       ': IsMutuallyAssignable<Exclude<FirstArg<Fn>, undefined>, Args> extends true',
@@ -116,10 +124,10 @@ type Viewer {
     expect(generated).toContain('type HasCompatibleTailParams<Fn>');
     expect(generated).toContain('? HasCompatibleTailParams<Fn>');
     expect(generated).not.toContain(
-      "IsOptionalArg<FirstArg<SchemaFirstCheckViewerResolver['viewer']>>",
+      "IsOptionalArg<FirstArg<import('../codegen.test').SchemaFirstCheckViewerResolver['viewer']>>",
     );
     expect(generated).not.toContain(
-      "Exclude<FirstArg<SchemaFirstCheckViewerResolver['viewer']>, undefined>",
+      "Exclude<FirstArg<import('../codegen.test').SchemaFirstCheckViewerResolver['viewer']>, undefined>",
     );
   });
 
@@ -132,9 +140,7 @@ type Viewer {
       gqlTypesImport: './graphql',
     });
 
-    expect(generated.match(/_Check_SchemaFirstCheckStorefrontResolver_product_args/g)).toHaveLength(
-      3,
-    );
+    expect(generated.match(/_Check_0_args/g)).toHaveLength(3);
   });
 
   it('writes the generated check file', async () => {
@@ -157,7 +163,7 @@ type Viewer {
 @Resolver()
 class MixedOperationsResolver {
   @Relation()
-  @ResolveField()
+  @Query()
   name(_parent: Pick<Product, 'id'>): string {
     return 'name';
   }
@@ -172,5 +178,17 @@ it('rejects model-only decorators even after a supported decorator', async () =>
       out: resolve(__dirname, 'generated/graphql-resolver-checks.ts'),
       gqlTypesImport: './graphql',
     }),
-  ).rejects.toThrow('Schema-first does not support @Relation()');
+  ).rejects.toThrow('Only one GraphQL operation decorator');
+});
+
+it('rejects missing bindings when checks are generated independently', async () => {
+  await expect(
+    renderSchemaFirstResolverChecks({
+      schemaSdl: 'type Query { viewer: Viewer! status: String! } type Viewer { id: ID! }',
+      resolvers: [SchemaFirstCheckViewerResolver],
+      tsconfig,
+      out: resolve(__dirname, 'checks.ts'),
+      gqlTypesImport: './helper',
+    }),
+  ).rejects.toThrow('resolver binding missing for Query.status');
 });

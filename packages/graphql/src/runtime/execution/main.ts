@@ -8,7 +8,6 @@ import type {
   ValidationRule,
 } from 'graphql';
 import {
-  defaultFieldResolver,
   execute,
   GraphQLError,
   GraphQLObjectType,
@@ -24,6 +23,7 @@ import {
   runWithGraphqlArgs,
 } from '../../authoring/arguments/main';
 import type { GraphqlResolverClass } from '../../authoring/graphql.decorator';
+import { indexResolverClasses } from '../../authoring/graphql.decorator';
 import type { GraphqlCallbackGuard, GraphqlInvocationTracker } from '../execution.errors';
 import {
   createGraphqlInvocationTracker,
@@ -32,11 +32,13 @@ import {
   guardGraphqlSchemaFields,
   selectGraphqlCallbackGuard,
 } from '../execution.errors';
+import { observeNativePromise, resolveInvocation } from '../invocation/main';
 import type { GraphqlModelField, GraphqlModels } from '../model.types';
 import { buildRuntimeSchema } from '../prebuilt/main';
 import type { GeneratedGraphqlBinding, GeneratedGraphqlRuntime } from '../prebuilt/manifest.types';
 import { createGraphqlModelExecution } from './model.lib';
 import { checkMutationLimit } from './mutation-limit.lib';
+import { projectOutput, resolveOutputField } from './output.lib';
 import { readOwnEntry } from './record.lib';
 
 // GraphQL over HTTP clients (Apollo, GraphiQL, ...) commonly send explicit
@@ -93,10 +95,10 @@ const readProperty = (value: object, key: string): unknown => Reflect.get(value,
 
 /** @throws {Error} */
 const findResolverClass = (
-  resolvers: readonly GraphqlResolverClass[],
+  resolvers: ReadonlyMap<string, GraphqlResolverClass>,
   binding: GeneratedGraphqlBinding,
 ): GraphqlResolverClass => {
-  const resolver = resolvers.find((candidate) => candidate.name === binding.resolver);
+  const resolver = resolvers.get(binding.resolver);
   if (!resolver) {
     throw new Error(`GraphQL resolver class not found: ${binding.resolver}`);
   }
@@ -123,23 +125,35 @@ type InvokeResolver = (
   captured: CapturedContext,
 ) => Promise<{ readonly value: unknown }>;
 
+const loadInstance = async (
+  resolve: CreateGraphqlExecutorOptions['resolveResolver'],
+  resolver: GraphqlResolverClass,
+) => {
+  const value = resolve(resolver);
+  return { instance: observeNativePromise(value) ? await value : value };
+};
+
+/** @throws {Error} */
 const createResolverInvoker = (options: CreateGraphqlExecutorOptions): InvokeResolver => {
-  const resolverCache = new Map<GraphqlResolverClass, Promise<object>>();
+  const classes = indexResolverClasses(options.resolvers);
+  const resolverCache = new Map<GraphqlResolverClass, ReturnType<typeof loadInstance>>();
   return async (binding, positionalArgs, args, captured) => {
-    const resolverClass = findResolverClass(options.resolvers, binding);
+    const resolverClass = findResolverClass(classes, binding);
     let pending = resolverCache.get(resolverClass);
     if (!pending) {
-      pending = Promise.resolve(options.resolveResolver(resolverClass));
+      pending = loadInstance(options.resolveResolver, resolverClass);
       resolverCache.set(resolverClass, pending);
     }
-    const instance = await pending.catch((error: unknown) => {
+    const { instance } = await pending.catch((error: unknown) => {
       if (resolverCache.get(resolverClass) === pending) resolverCache.delete(resolverClass);
       throw error;
     });
     return captured.run(() =>
-      runWithGraphqlArgs(args, () => ({
-        value: callResolverMethod(instance, binding.method, positionalArgs),
-      })),
+      runWithGraphqlArgs(args, () =>
+        resolveInvocation(binding, {
+          value: callResolverMethod(instance, binding.method, positionalArgs),
+        }),
+      ),
     );
   };
 };
@@ -167,7 +181,9 @@ const createBoundFieldResolver = (
   invoke: InvokeResolver,
   enumMapping: Readonly<Record<string, string>> | undefined,
   modelField: GraphqlModelField | undefined,
+  outputType: import('graphql').GraphQLOutputType,
 ): BoundFieldResolver => {
+  const isRoot = typeName === 'Query' || typeName === 'Mutation';
   return async (parent, args, context) => {
     if (modelField?.kind === 'query') {
       return context.models.resolveQuery(typeName, fieldName, binding, args);
@@ -175,8 +191,8 @@ const createBoundFieldResolver = (
     if (modelField) {
       return context.models.resolveField(typeName, fieldName, parent, args);
     }
-    const isRoot = typeName === 'Query' || typeName === 'Mutation';
     const result = await invoke(binding, isRoot ? [] : [parent], args, context.captured);
+    if (binding.resultMode) return projectOutput(outputType, result.value);
     const value = await result.value;
     return enumMapping ? normalizeEnumValue(value, enumMapping) : value;
   };
@@ -201,6 +217,7 @@ const attachTypeBindings = (
       invoke,
       readOwnEntry(enumFields, fieldName),
       readOwnEntry(modelFields, fieldName),
+      field.type,
     );
   }
 };
@@ -373,10 +390,10 @@ const attachRuntimeCallbacks = (
   attachBindingResolvers(schema, runtime, invoke);
   attachModelPropertyResolvers(schema, runtime);
   attachEnumFieldResolvers(schema, runtime);
-  if (!captureCallbackErrors) return { fieldResolver: defaultFieldResolver, invocations };
+  if (!captureCallbackErrors) return { fieldResolver: resolveOutputField, invocations };
   guardGraphqlSchemaFields(schema, invocations.lookup);
   return {
-    fieldResolver: guardGraphqlFieldResolver(defaultFieldResolver, invocations.lookup),
+    fieldResolver: guardGraphqlFieldResolver(resolveOutputField, invocations.lookup),
     invocations,
   };
 };
