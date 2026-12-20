@@ -1,6 +1,5 @@
 import type { GraphQLFieldResolver, GraphQLOutputType } from 'graphql';
 import { defaultFieldResolver, getNullableType, isListType, isObjectType } from 'graphql';
-import { completeListItem } from '../execution.errors';
 import { observeNativePromise } from '../invocation/main';
 import { hasDataProperty } from './record.lib';
 
@@ -22,28 +21,10 @@ const protectData = (value: unknown): unknown =>
 const protectObject = (value: unknown): unknown =>
   value instanceof Error ? value : protectData(value);
 
-// Each realm has its own Array.prototype, whose default iterator is its values method.
-const usesArrayValues = (rows: readonly unknown[]): boolean => {
-  const iterator = rows[Symbol.iterator];
-  if (iterator === Array.prototype.values) return true;
-  let prototype = Reflect.getPrototypeOf(rows);
-  while (prototype && !Array.isArray(prototype)) prototype = Reflect.getPrototypeOf(prototype);
-  return (
-    prototype !== null && Object.getOwnPropertyDescriptor(prototype, 'values')?.value === iterator
-  );
-};
-
 export const projectOutput = (type: GraphQLOutputType, value: unknown): unknown => {
   const output = getNullableType(type);
   if (isListType(output) && Array.isArray(value)) {
-    if (!usesArrayValues(value))
-      return Array.from(value, (item: unknown) =>
-        completeListItem(() => projectOutput(output.ofType, item)),
-      );
-    // A throwing indexed getter should fail only its own list item.
-    return Array.from({ length: value.length }, (_, index) =>
-      completeListItem(() => projectOutput(output.ofType, value[index])),
-    );
+    return Array.from(value, (item: unknown) => projectOutput(output.ofType, item));
   }
   return isObjectType(output) ? protectObject(value) : value;
 };
