@@ -30,6 +30,7 @@ export type GraphqlResolverMetadata = {
 };
 
 const OPERATION_KINDS = [
+  'isTypeOf',
   'resolveField',
   'query',
   'mutation',
@@ -60,7 +61,7 @@ export const readOperationDecorator = (
   return operations[0];
 };
 
-export type GraphqlOperationKind = OperationKind;
+export type GraphqlOperationKind = Exclude<OperationKind, 'isTypeOf'>;
 
 export type GraphqlOperationMetadata = {
   readonly kind: GraphqlOperationKind;

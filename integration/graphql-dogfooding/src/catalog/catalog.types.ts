@@ -4,7 +4,7 @@ export type ProductCategory = 'lighting' | 'stationery' | 'storage';
 
 export type ProductStatus = 'available' | 'low_stock' | 'sold_out';
 
-export type ProductPublic = {
+export type Product = {
   readonly id: ProductId;
   readonly name: string;
   readonly description: string;
@@ -14,7 +14,14 @@ export type ProductPublic = {
   readonly status: ProductStatus;
 };
 
+export type ProductPublic = Product & {
+  readonly __typename: 'ProductPublic';
+  readonly displayName: string;
+  readonly availabilityLabel: string;
+};
+
 export type CategoryPublic = {
+  readonly __typename: 'CategoryPublic';
   readonly slug: ProductCategory;
   readonly title: string;
 };

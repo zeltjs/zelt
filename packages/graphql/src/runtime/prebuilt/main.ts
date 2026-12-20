@@ -1,7 +1,9 @@
 import type { GraphQLSchema } from 'graphql';
 import { parseGqlScalar } from '../../authoring/scalar/main';
+import { bindEnums, parseEnums } from '../enum/main';
 import { parseInvocation } from '../invocation/main';
 import { readOperationSchema, validateRootBindings } from '../root-operations/main';
+import { parseUnionChecks, validateUnionChecks } from '../union/main';
 import type { GeneratedGraphqlRuntime, GraphqlPrebuiltEntry } from './manifest.types';
 import { parseGraphqlModelManifest } from './model-manifest.lib';
 import { validateGraphqlModelSchema } from './model-schema.lib';
@@ -12,17 +14,6 @@ const toObject = (value: unknown): object | undefined => {
 };
 
 const readProperty = (value: object, key: string): unknown => Reflect.get(value, key);
-
-const parseStringRecord = (value: unknown): Record<string, string> | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const output: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(record)) {
-    if (typeof entry !== 'string') return undefined;
-    output[key] = entry;
-  }
-  return output;
-};
 
 const parseGeneratedGraphqlBindings = (
   value: unknown,
@@ -43,42 +34,6 @@ const parseGeneratedGraphqlBindings = (
   return output;
 };
 
-const parseRuntimeEnumFields = (
-  value: unknown,
-): NonNullable<GeneratedGraphqlRuntime['enumFields']> | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const output: NonNullable<GeneratedGraphqlRuntime['enumFields']> = {};
-  for (const [typeName, fieldsValue] of Object.entries(record)) {
-    const fields = toObject(fieldsValue);
-    if (!fields) return undefined;
-    output[typeName] = {};
-    for (const [fieldName, mappingValue] of Object.entries(fields)) {
-      const mapping = parseStringRecord(mappingValue);
-      if (!mapping) return undefined;
-      output[typeName][fieldName] = mapping;
-    }
-  }
-  return output;
-};
-
-const parseRuntimeScalarRefs = (
-  value: unknown,
-): NonNullable<GeneratedGraphqlRuntime['scalarRefs']> | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const output: NonNullable<GeneratedGraphqlRuntime['scalarRefs']> = {};
-  for (const [typeName, refValue] of Object.entries(record)) {
-    const ref = toObject(refValue);
-    if (!ref) return undefined;
-    const modulePath = readProperty(ref, 'modulePath');
-    const exportName = readProperty(ref, 'exportName');
-    if (typeof modulePath !== 'string' || typeof exportName !== 'string') return undefined;
-    output[typeName] = { modulePath, exportName };
-  }
-  return output;
-};
-
 const parseRuntimeScalars = (
   value: unknown,
 ): NonNullable<GeneratedGraphqlRuntime['scalars']> | undefined => {
@@ -89,30 +44,6 @@ const parseRuntimeScalars = (
     const scalar = parseGqlScalar(scalarValue);
     if (!scalar) return undefined;
     output[typeName] = scalar;
-  }
-  return output;
-};
-
-const parseStringArray = (value: unknown): readonly string[] | undefined => {
-  if (!Array.isArray(value)) return undefined;
-  return value.every((entry) => typeof entry === 'string') ? value : undefined;
-};
-
-const parseRuntimeUnions = (
-  value: unknown,
-): NonNullable<GeneratedGraphqlRuntime['unions']> | undefined => {
-  const record = toObject(value);
-  if (!record) return undefined;
-  const output: NonNullable<GeneratedGraphqlRuntime['unions']> = {};
-  for (const [typeName, membersValue] of Object.entries(record)) {
-    const members = toObject(membersValue);
-    if (!members) return undefined;
-    output[typeName] = {};
-    for (const [memberName, fieldsValue] of Object.entries(members)) {
-      const fields = parseStringArray(fieldsValue);
-      if (!fields) return undefined;
-      output[typeName][memberName] = fields;
-    }
   }
   return output;
 };
@@ -129,24 +60,14 @@ const parseGeneratedGraphqlRuntimeBase = (
   return objectFields === 'data' ? { schemaSdl, bindings, objectFields } : undefined;
 };
 
-const addOptionalRuntimeEnumFields = (
+const addOptionalRuntimeEnums = (
   runtime: GeneratedGraphqlRuntime,
   record: object,
 ): GeneratedGraphqlRuntime | undefined => {
-  const enumFieldsValue = readProperty(record, 'enumFields');
-  if (enumFieldsValue === undefined) return runtime;
-  const enumFields = parseRuntimeEnumFields(enumFieldsValue);
-  return enumFields ? { ...runtime, enumFields } : undefined;
-};
-
-const addOptionalRuntimeScalarRefs = (
-  runtime: GeneratedGraphqlRuntime,
-  record: object,
-): GeneratedGraphqlRuntime | undefined => {
-  const scalarRefsValue = readProperty(record, 'scalarRefs');
-  if (scalarRefsValue === undefined) return runtime;
-  const scalarRefs = parseRuntimeScalarRefs(scalarRefsValue);
-  return scalarRefs ? { ...runtime, scalarRefs } : undefined;
+  const enumsValue = readProperty(record, 'enums');
+  if (enumsValue === undefined) return runtime;
+  const enums = parseEnums(enumsValue);
+  return enums ? { ...runtime, enums } : undefined;
 };
 
 const addOptionalRuntimeScalars = (
@@ -159,14 +80,14 @@ const addOptionalRuntimeScalars = (
   return scalars ? { ...runtime, scalars } : undefined;
 };
 
-const addOptionalRuntimeUnions = (
+const addTypeChecks = (
   runtime: GeneratedGraphqlRuntime,
   record: object,
 ): GeneratedGraphqlRuntime | undefined => {
-  const unionsValue = readProperty(record, 'unions');
-  if (unionsValue === undefined) return runtime;
-  const unions = parseRuntimeUnions(unionsValue);
-  return unions ? { ...runtime, unions } : undefined;
+  const value = readProperty(record, 'typeChecks');
+  if (value === undefined) return runtime;
+  const typeChecks = parseUnionChecks(value);
+  return typeChecks ? { ...runtime, typeChecks } : undefined;
 };
 
 const addOptionalRuntimeModels = (
@@ -185,15 +106,13 @@ const parseGeneratedGraphqlRuntime = (value: unknown): GeneratedGraphqlRuntime |
   if (!record) return undefined;
   const base = parseGeneratedGraphqlRuntimeBase(record);
   if (!base) return undefined;
-  const withEnumFields = addOptionalRuntimeEnumFields(base, record);
-  if (!withEnumFields) return undefined;
-  const withScalarRefs = addOptionalRuntimeScalarRefs(withEnumFields, record);
-  if (!withScalarRefs) return undefined;
-  const withScalars = addOptionalRuntimeScalars(withScalarRefs, record);
+  const withEnums = addOptionalRuntimeEnums(base, record);
+  if (!withEnums) return undefined;
+  const withScalars = addOptionalRuntimeScalars(withEnums, record);
   if (!withScalars) return undefined;
-  const withUnions = addOptionalRuntimeUnions(withScalars, record);
-  if (!withUnions) return undefined;
-  return addOptionalRuntimeModels(withUnions, record);
+  const withChecks = addTypeChecks(withScalars, record);
+  if (!withChecks) return undefined;
+  return addOptionalRuntimeModels(withChecks, record);
 };
 
 export const parseGraphqlPrebuiltEntry = (value: unknown): GraphqlPrebuiltEntry | undefined => {
@@ -207,9 +126,14 @@ export const parseGraphqlPrebuiltEntry = (value: unknown): GraphqlPrebuiltEntry 
 };
 
 /** @throws {Error} */
-export const buildRuntimeSchema = (runtime: GeneratedGraphqlRuntime): GraphQLSchema => {
-  const schema = readOperationSchema(runtime.schemaSdl);
+export const prepareRuntime = (
+  source: GeneratedGraphqlRuntime,
+): { schema: GraphQLSchema; runtime: GeneratedGraphqlRuntime } => {
+  const schema = readOperationSchema(source.schemaSdl);
+  bindEnums(schema, source.enums ?? {});
+  const typeChecks = validateUnionChecks(schema, source.typeChecks);
+  const runtime: GeneratedGraphqlRuntime = { ...source, typeChecks };
   validateRootBindings(schema, runtime);
   validateGraphqlModelSchema(runtime, schema);
-  return schema;
+  return { schema, runtime };
 };

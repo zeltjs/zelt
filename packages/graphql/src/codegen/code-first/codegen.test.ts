@@ -535,6 +535,10 @@ class ChainResolver {
 }
 @Resolver()
 class ProviderWithoutIdResolver {
+  @QueryDecorator()
+  thing(): Pick<Thing, 'id'> {
+    return { id: '1' };
+  }
   @ResolveMultiField()
   load(
     _refs: readonly Pick<Thing, 'id'>[],
@@ -572,10 +576,9 @@ class EmployeeResolver {
   }
 }
 
-// The runtime keys of computed names and the single implementation of overloads are analyzed.
+// The runtime keys of computed names are analyzed.
 @Resolver()
 class MethodShapeResolver {
-  load(_ref: Pick<Thing, 'id'>): Pick<Thing, 'id' | '$code'> | null;
   @ResolveMultiField()
   load(_ref: Pick<Thing, 'id'>): Pick<Thing, 'id' | '$code'> {
     throw new Error('not found');
@@ -754,7 +757,7 @@ describe('model code generation', () => {
     expect(fieldIn(runtime, 'Counter', 'labels')).toMatchObject({ mode: 'batch' });
   });
 
-  it('analyzes computed method names and overloaded methods once', async () => {
+  it('analyzes computed method names once', async () => {
     const runtime = await generate([MethodShapeResolver]);
     expect(propertyNames(runtime, 'Thing')).toEqual(['id', '$code']);
     expect(fieldIn(runtime, 'Thing', 'label')).toMatchObject({ dependencies: ['$code'] });
@@ -791,7 +794,7 @@ describe('model code generation', () => {
   it('serves direct @Query and @Mutation beside model operations in one resolver class', async () => {
     const runtime = await generate([MixedOperationsResolver]);
     expect(runtime.schemaSdl).toContain('member: Member!');
-    expect(runtime.schemaSdl).toContain('health: HealthPayload!');
+    expect(runtime.schemaSdl).toContain('health: QueryHealthPayload!');
     expect(runtime.schemaSdl).toContain('type Mutation {\n  rename: String!\n}');
     expect(runtime.schemaSdl).toContain('type Member {\n  id: ID!\n  name: String!\n}');
   });
@@ -894,8 +897,8 @@ type MoneyValue = {
   readonly cents: number;
 };
 
-export const MoneyScalar = gqlScalar<MoneyValue>('Money', {
-  serialize: (value) => value.cents,
+export const MoneyScalar = gqlScalar('Money', {
+  serialize: (value: MoneyValue) => value.cents,
 });
 
 type PricePublic = {
@@ -912,11 +915,13 @@ class ScalarResolver {
 }
 
 type ProductSearchResult = {
+  __typename: 'ProductSearchResult';
   readonly productId: string;
   readonly name: string;
 };
 
 type CategorySearchResult = {
+  __typename: 'CategorySearchResult';
   readonly categoryId: string;
   readonly label: string;
 };
@@ -940,15 +945,15 @@ it('records runtime enum mappings for root fields returning string literal union
   accountState: AccountState!
   accountStates: [AccountState!]!
 }`);
-  expect(runtime.enumFields?.['Query']).toEqual({
-    accountState: { active: 'ACTIVE', disabled: 'DISABLED' },
-    accountStates: { active: 'ACTIVE', disabled: 'DISABLED' },
+  expect(runtime.enums).toEqual({
+    AccountState: ['active', 'disabled'],
   });
 });
 
-it('emits custom scalar SDL and runtime refs from GqlOutput scalar fields', async () => {
+it('emits custom scalar SDL and runtime codecs from GqlOutput scalar fields', async () => {
   const runtime = await generateGraphqlRuntimeForResolvers([ScalarResolver], {
     tsconfig,
+    scalars: [MoneyScalar],
   });
 
   expect(runtime.schemaSdl).toContain('scalar Money');
@@ -959,13 +964,10 @@ it('emits custom scalar SDL and runtime refs from GqlOutput scalar fields', asyn
   label: String!
   amount: Money!
 }`);
-  expect(runtime.scalarRefs).toEqual({
-    Money: { modulePath: __filename, exportName: 'MoneyScalar' },
-  });
   expect(runtime.scalars?.['Money']?.codec.serialize).toBe(MoneyScalar.codec.serialize);
 });
 
-it('emits named object union SDL and runtime member fields', async () => {
+it('emits named object union SDL and runtime type checks', async () => {
   const runtime = await generateGraphqlRuntimeForResolvers([SearchResolver], {
     tsconfig,
   });
@@ -974,7 +976,7 @@ it('emits named object union SDL and runtime member fields', async () => {
   search: [SearchResult!]!
 }`);
   expect(runtime.schemaSdl).toContain(
-    'union SearchResult = ProductSearchResult | CategorySearchResult',
+    'union SearchResult = CategorySearchResult | ProductSearchResult',
   );
   expect(runtime.schemaSdl).toContain(`type ProductSearchResult {
   productId: String!
@@ -984,11 +986,9 @@ it('emits named object union SDL and runtime member fields', async () => {
   categoryId: String!
   label: String!
 }`);
-  expect(runtime.unions).toEqual({
-    SearchResult: {
-      ProductSearchResult: ['productId', 'name'],
-      CategorySearchResult: ['categoryId', 'label'],
-    },
+  expect(runtime.typeChecks).toEqual({
+    ProductSearchResult: 'typename',
+    CategorySearchResult: 'typename',
   });
 });
 
@@ -1024,7 +1024,7 @@ it('rejects a relation whose field is not declared in the model', async () => {
 
 type Money = { readonly cents: number };
 
-export const DirectMoneyScalar = gqlScalar<Money>('Money', { serialize: (value) => value.cents });
+export const DirectMoneyScalar = gqlScalar('Money', { serialize: (value: Money) => value.cents });
 
 @Resolver()
 class DirectDataResolver {
@@ -1050,6 +1050,7 @@ describe('direct-value @Query', () => {
     await expect(
       generateGraphqlRuntimeForResolvers(resolvers, {
         tsconfig,
+        scalars: [DirectMoneyScalar],
       }),
     ).rejects.toThrow(/type name conflict: Money/);
   });

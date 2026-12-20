@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { extname, relative, resolve, sep } from 'node:path';
 import type { PrebuiltContribution, ZeltPlugin } from '@zeltjs/cli';
 import { GENERATED_FILE_HEADER_MARKER } from '@zeltjs/cli';
 import type { ControllerClass, HttpStaticCapabilities } from '@zeltjs/core';
@@ -32,10 +31,9 @@ export type GraphqlPluginOptions = {
   readonly tsconfig?: string;
   readonly schemaAdapter?: GenerateSdlOptions['schemaAdapter'];
   readonly schemaResolver?: GenerateSdlOptions['schemaResolver'];
-  readonly scalarResolver?: GenerateSdlOptions['scalarResolver'];
 };
 
-export type GenerateGraphqlSdlOptions = GenerateSdlOptions & {
+export type GenerateGraphqlSdlOptions = GraphqlPluginOptions & {
   readonly cwd: string;
 };
 
@@ -62,6 +60,7 @@ const writeIfChanged = async (path: string, content: string): Promise<boolean> =
 // the generated runtime module: `schema` present selects schema-first,
 // absent selects code-first. Lines never mix resolvers across endpoints.
 type GraphqlEndpoint = {
+  readonly scalars?: GenerateSdlOptions['scalars'];
   readonly key: string;
   readonly path: string;
   readonly resolvers: readonly NonNullable<
@@ -79,26 +78,13 @@ const collectGraphqlEndpoints = (
     if (!metadata) continue;
     endpoints.push({
       key: metadata.key,
+      scalars: metadata.scalars,
       path: metadata.path,
       resolvers: metadata.resolvers,
       ...(metadata.schema !== undefined && { schema: metadata.schema }),
     });
   }
   return endpoints;
-};
-
-const toImportSpecifier = (modulePath: string): string => {
-  if (
-    modulePath.startsWith('file:') ||
-    modulePath.startsWith('node:') ||
-    /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(modulePath)
-  ) {
-    return modulePath;
-  }
-  if (isAbsolute(modulePath) || modulePath.startsWith('./') || modulePath.startsWith('../')) {
-    return pathToFileURL(resolve(modulePath)).href;
-  }
-  return modulePath;
 };
 
 const toSerializableRuntime = (
@@ -109,46 +95,16 @@ const toSerializableRuntime = (
   bindings: runtime.bindings,
   ...(runtime.models !== undefined && { models: runtime.models }),
   ...(runtime.modelFields !== undefined && { modelFields: runtime.modelFields }),
-  ...(runtime.enumFields !== undefined && { enumFields: runtime.enumFields }),
-  ...(runtime.scalarRefs !== undefined && { scalarRefs: runtime.scalarRefs }),
-  ...(runtime.unions !== undefined && { unions: runtime.unions }),
+  ...(runtime.enums !== undefined && { enums: runtime.enums }),
+  ...(runtime.typeChecks !== undefined && { typeChecks: runtime.typeChecks }),
 });
-
-const buildScalarImports = (runtime: GraphqlRuntimeManifest): string => {
-  const refs = Object.entries(runtime.scalarRefs ?? {});
-  if (refs.length === 0) return '';
-  const lines = refs.map(
-    ([, ref], index) =>
-      `import * as graphqlScalarModule${index} from ${JSON.stringify(toImportSpecifier(ref.modulePath))};`,
-  );
-  return `${lines.join('\n')}\n\n`;
-};
-
-const buildScalarObjectLiteral = (runtime: GraphqlRuntimeManifest): string | undefined => {
-  const refs = Object.entries(runtime.scalarRefs ?? {});
-  if (refs.length === 0) return undefined;
-  const entries = refs.map(
-    ([typeName, ref], index) =>
-      `    ${JSON.stringify(typeName)}: graphqlScalarModule${index}[${JSON.stringify(ref.exportName)}]`,
-  );
-  return `  "scalars": {\n${entries.join(',\n')}\n  }`;
-};
-
-const buildRuntimeLiteral = (runtime: GraphqlRuntimeManifest): string => {
-  const runtimeJson = JSON.stringify(toSerializableRuntime(runtime), null, 2);
-  const scalarLiteral = buildScalarObjectLiteral(runtime);
-  if (!scalarLiteral) return runtimeJson;
-  const trimmed = runtimeJson.replace(/\n}$/, '');
-  return `${trimmed},\n${scalarLiteral}\n}`;
-};
 
 const GRAPHQL_GENERATED_TS_HEADER = `// ${GENERATED_FILE_HEADER_MARKER}`;
 const GRAPHQL_GENERATED_SDL_HEADER = `# ${GENERATED_FILE_HEADER_MARKER}`;
 
 const buildPrebuiltModule = (runtime: GraphqlRuntimeManifest, resolversHash: string): string => {
-  const imports = buildScalarImports(runtime);
-  const runtimeLiteral = buildRuntimeLiteral(runtime);
-  return `${GRAPHQL_GENERATED_TS_HEADER}\n${imports}export const graphqlPrebuilt = {
+  const runtimeLiteral = JSON.stringify(toSerializableRuntime(runtime), null, 2);
+  return `${GRAPHQL_GENERATED_TS_HEADER}\nexport const graphqlPrebuilt = {
   "runtime": ${runtimeLiteral},
   "resolversHash": ${JSON.stringify(resolversHash)}
 };\n`;
@@ -250,14 +206,12 @@ type SdlAdapterOptions = {
   readonly tsconfig?: GenerateSdlOptions['tsconfig'];
   readonly schemaAdapter?: GenerateSdlOptions['schemaAdapter'];
   readonly schemaResolver?: GenerateSdlOptions['schemaResolver'];
-  readonly scalarResolver?: GenerateSdlOptions['scalarResolver'];
 };
 
 const toSdlOptions = (options: SdlAdapterOptions): GenerateSdlOptions => ({
   ...(options.tsconfig !== undefined && { tsconfig: options.tsconfig }),
   ...(options.schemaAdapter !== undefined && { schemaAdapter: options.schemaAdapter }),
   ...(options.schemaResolver !== undefined && { schemaResolver: options.schemaResolver }),
-  ...(options.scalarResolver !== undefined && { scalarResolver: options.scalarResolver }),
 });
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
@@ -270,7 +224,10 @@ const generateRuntimeForEndpoint = (
         schemaSdl: endpoint.schema.sdl,
         ...(options.tsconfig !== undefined && { tsconfig: options.tsconfig }),
       })
-    : generateGraphqlRuntimeForResolvers(endpoint.resolvers, toSdlOptions(options));
+    : generateGraphqlRuntimeForResolvers(endpoint.resolvers, {
+        ...toSdlOptions(options),
+        scalars: endpoint.scalars ?? [],
+      });
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
 const writeGraphqlEndpointModules = async (

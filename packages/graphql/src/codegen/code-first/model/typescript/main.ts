@@ -7,12 +7,34 @@ export type ModelTypeReader = { readonly checker: Checker; readonly ts: TS };
 
 const LIB_FILE = /[\\/]typescript[\\/]lib[\\/]lib\..*\.d\.ts$/;
 
+const isLibDeclared = (symbol: import('typescript').Symbol): boolean =>
+  Boolean(symbol.declarations?.some((d) => LIB_FILE.test(d.getSourceFile().fileName)));
+
 export const isLibSymbol = (
   symbol: import('typescript').Symbol | undefined,
   name: string,
-): boolean =>
-  symbol?.name === name &&
-  Boolean(symbol.declarations?.some((d) => LIB_FILE.test(d.getSourceFile().fileName)));
+): boolean => symbol?.name === name && isLibDeclared(symbol);
+
+const ANONYMOUS_SYMBOLS = new Set(['__type', '__object']);
+
+const userName = (symbol: import('typescript').Symbol | undefined): string | undefined =>
+  symbol && !ANONYMOUS_SYMBOLS.has(symbol.name) && !isLibDeclared(symbol) ? symbol.name : undefined;
+
+/**
+ * The name the user declared for a type: its alias, else its interface, class or enum.
+ * Names from the TypeScript lib (`Array`, `Pick`, `Omit`, `Readonly`) and anonymous symbols
+ * are not declarations of the user's type.
+ */
+export const declaredName = (type: Type): string | undefined =>
+  userName(type.aliasSymbol) ?? userName(type.getSymbol());
+
+/** The symbol of a built-in lib type such as `Date` or `Map`. */
+export const builtInName = (type: Type): string | undefined => {
+  const symbol = type.getSymbol();
+  return symbol && !ANONYMOUS_SYMBOLS.has(symbol.name) && isLibDeclared(symbol)
+    ? symbol.name
+    : undefined;
+};
 
 export const typeText = (type: Type, reader: ModelTypeReader): string =>
   reader.checker.typeToString(type);
@@ -62,4 +84,31 @@ export const mapEntry = (
   const [callback] = forEach ? parameterTypes(reader.checker.getTypeOfSymbol(forEach), reader) : [];
   const [value, key] = callback ? parameterTypes(callback, reader) : [];
   return key && value ? [key, value] : undefined;
+};
+
+const isDataDeclaration = (declaration: import('typescript').Declaration, ts: TS): boolean =>
+  ts.isPropertyDeclaration(declaration) ||
+  ts.isPropertySignature(declaration) ||
+  ts.isParameterPropertyDeclaration(declaration, declaration.parent) ||
+  ts.isPropertyAssignment(declaration) ||
+  ts.isShorthandPropertyAssignment(declaration) ||
+  ts.isGetAccessorDeclaration(declaration);
+
+export const isOutputMember = (
+  member: import('typescript').Symbol,
+  { ts }: ModelTypeReader,
+): boolean => {
+  if (String(member.getEscapedName()).startsWith('__@')) return false;
+
+  // Mapped properties may retain the original declaration but lose its symbol flags.
+  const declarations = member.getDeclarations();
+  if (!declarations?.length) return Boolean(member.flags & ts.SymbolFlags.Property);
+
+  return declarations.some((declaration) => {
+    const hidden = ts.ModifierFlags.Private | ts.ModifierFlags.Protected;
+    if (ts.getCombinedModifierFlags(declaration) & hidden) return false;
+    const name = ts.getNameOfDeclaration(declaration);
+    if (name && ts.isPrivateIdentifier(name)) return false;
+    return isDataDeclaration(declaration, ts);
+  });
 };

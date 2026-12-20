@@ -5,10 +5,7 @@ import type { GraphqlResolverClass } from '../../authoring/graphql.decorator';
 import { indexResolverClasses } from '../../authoring/graphql.decorator';
 import { inspectMethods } from './methods.lib';
 
-type InspectionOptions = {
-  readonly tsconfig?: string;
-  readonly expandStrategy: 'all-named' | 'always';
-};
+type InspectionOptions = { readonly tsconfig?: string };
 
 type TS = typeof import('typescript');
 type TSClassDeclaration = import('typescript').ClassDeclaration;
@@ -77,7 +74,7 @@ const buildInspectOptions = (
   options: InspectionOptions,
 ): Parameters<typeof getTypeMetadata>[1] => ({
   ...(options.tsconfig ? { tsconfig: options.tsconfig } : {}),
-  expandStrategy: options.expandStrategy,
+  expandStrategy: 'all-named',
 });
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
@@ -95,12 +92,16 @@ const inspectResolver = async (
   return {
     resolver: resolver.name,
     metadata: result.value,
-    ...found,
+    classNode: found.classNode,
+    checker: found.checker,
+    ts: found.ts,
+    sourceFile: found.classNode.getSourceFile().fileName,
+    methods: inspectMethods(resolver.name, result.value, found.classNode, found),
   };
 };
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
-export const inspectDeclarations = async (
+export const inspectClasses = async (
   resolvers: readonly GraphqlResolverClass[],
   options: InspectionOptions,
 ) => {
@@ -111,14 +112,4 @@ export const inspectDeclarations = async (
   );
 };
 
-/** @throws {Error | UnsupportedTypeScriptVersionError} */
-export const inspectClasses = async (
-  resolvers: readonly GraphqlResolverClass[],
-  options: { readonly tsconfig?: string },
-) => {
-  const classes = await inspectDeclarations(resolvers, { ...options, expandStrategy: 'all-named' });
-  return classes.map(({ resolver, metadata, classNode, checker, ts }) => ({
-    sourceFile: classNode.getSourceFile().fileName,
-    methods: inspectMethods(resolver, metadata, classNode, { checker, ts }),
-  }));
-};
+export type InspectedClass = Awaited<ReturnType<typeof inspectClasses>>[number];

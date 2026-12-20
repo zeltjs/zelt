@@ -4,5 +4,5 @@ export type GenerateSdlOptions = {
   readonly tsconfig?: string;
   readonly schemaAdapter?: GraphqlSchemaAdapter;
   readonly schemaResolver?: GqlSchemaResolver;
-  readonly scalarResolver?: GqlSchemaResolver;
+  readonly scalars?: readonly import('../../authoring/scalar/main').AnyGqlScalar[];
 };

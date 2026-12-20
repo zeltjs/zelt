@@ -4,9 +4,11 @@ export type OrderPublicItems = {
   readonly productId: string;
   readonly quantity: number;
   readonly unitPriceCents: number;
+  readonly lineTotalCents: number;
 };
 
 export type OrderPublic = {
+  __typename: 'OrderPublic';
   readonly id: string;
   readonly status: OrderStatus;
   readonly itemCount: number;
@@ -15,6 +17,7 @@ export type OrderPublic = {
 };
 
 export type EmptyCart = {
+  __typename: 'EmptyCart';
   readonly code: 'CART_EMPTY';
 };
 

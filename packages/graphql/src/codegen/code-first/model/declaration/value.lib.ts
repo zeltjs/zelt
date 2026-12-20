@@ -1,3 +1,4 @@
+import { readScalarName } from '../../../../authoring/scalar/main';
 import type { GraphqlModelValue } from '../../../../runtime/model.types';
 import type { ModelTypeReader } from '../typescript/main';
 import { arrayElement, withoutNullish } from '../typescript/main';
@@ -6,11 +7,8 @@ type Type = import('typescript').Type;
 
 // Recognize the optional ID marker before interpreting any underlying primitive brand.
 const isGraphqlId = (type: Type, reader: ModelTypeReader): boolean => {
-  const { checker } = reader;
-  const brand = checker.getPropertyOfType(type, '__zeltGraphqlScalar');
-  if (!brand || !checker.isTypeAssignableTo(type, checker.getStringType())) return false;
-  const value = checker.getNonNullableType(checker.getTypeOfSymbol(brand));
-  return value.isStringLiteral() && value.value === 'ID';
+  const scalar = readScalarName(type, reader);
+  return scalar.kind === 'ok' && scalar.value === 'ID';
 };
 
 const scalarValue = (type: Type, reader: ModelTypeReader): GraphqlModelValue => {

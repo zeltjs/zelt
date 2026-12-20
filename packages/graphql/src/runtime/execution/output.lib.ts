@@ -1,18 +1,27 @@
-import type { GraphQLFieldResolver, GraphQLOutputType } from 'graphql';
-import { defaultFieldResolver, getNullableType, isListType, isObjectType } from 'graphql';
+import type { GraphQLOutputType } from 'graphql';
+import {
+  getNullableType,
+  isCompositeType,
+  isListType,
+  isScalarType,
+  isSpecifiedScalarType,
+} from 'graphql';
 import { observeNativePromise } from '../invocation/main';
 import { hasDataProperty } from './record.lib';
 
 // Both async functions and graphql-js probe then on their result. Keep data
-// boxed until a selected field reads it.
+// boxed until its consumer (a codec, union discriminator or field) reads it.
 class OutputData {
   constructor(readonly value: object) {}
 }
 
+export const outputData = (input: unknown): unknown =>
+  input instanceof OutputData ? input.value : input;
+
 const isObjectSource = (value: unknown) =>
   (value !== null && typeof value === 'object') || typeof value === 'function';
 
-const readOutputProperty = (source: unknown, key: string): unknown =>
+export const readOutputProperty = (source: unknown, key: string): unknown =>
   isObjectSource(source) && hasDataProperty(source, key) ? Reflect.get(source, key) : undefined;
 
 const protectData = (value: unknown): unknown =>
@@ -21,25 +30,33 @@ const protectData = (value: unknown): unknown =>
 const protectObject = (value: unknown): unknown =>
   value instanceof Error ? value : protectData(value);
 
-export const projectOutput = (type: GraphQLOutputType, value: unknown): unknown => {
-  const output = getNullableType(type);
-  if (isListType(output) && Array.isArray(value)) {
-    return Array.from(value, (item: unknown) => projectOutput(output.ofType, item));
-  }
-  return isObjectType(output) ? protectObject(value) : value;
+type Project = (value: unknown) => unknown;
+
+const projectList =
+  (item: Project): Project =>
+  (value) =>
+    Array.isArray(value) ? Array.from(value, (entry: unknown) => item(entry)) : value;
+
+type Projection = {
+  readonly read: 'property' | 'default';
+  readonly project: Project;
 };
 
-export const resolveOutputField: GraphQLFieldResolver<unknown, unknown> = (
-  parent,
-  args,
-  context,
-  info,
-) => {
-  if (!(parent instanceof OutputData)) return defaultFieldResolver(parent, args, context, info);
-  const source = parent.value;
-  const field = readOutputProperty(source, info.fieldName);
-  const project = (value: unknown) => projectOutput(info.returnType, value);
-  if (typeof field !== 'function') return project(field);
-  const result: unknown = Reflect.apply(field, source, [args, context, info]);
-  return observeNativePromise(result) ? Promise.resolve(result).then(project) : project(result);
+export type OutputProjector = (type: GraphQLOutputType) => Projection;
+
+export const createOutputProjector = (): OutputProjector => {
+  const object: Projection = { read: 'default', project: protectObject };
+  const scalar: Projection = { read: 'property', project: protectData };
+  const direct: Projection = { read: 'default', project: (value) => value };
+  const outputFor: OutputProjector = (type) => {
+    const output = getNullableType(type);
+    if (isListType(output)) {
+      const item = outputFor(output.ofType);
+      return { read: item.read, project: projectList(item.project) };
+    }
+    if (isCompositeType(output)) return object;
+    if (isScalarType(output) && !isSpecifiedScalarType(output)) return scalar;
+    return direct;
+  };
+  return outputFor;
 };
