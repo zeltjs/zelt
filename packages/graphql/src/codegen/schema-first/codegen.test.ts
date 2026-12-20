@@ -697,20 +697,13 @@ class OverloadedPing {
   }
 }
 
-it('executes an overloaded operation with one consistent return type', async () => {
-  const resolvers = [OverloadedPing];
-  const runtime = await generateSchemaFirstGraphqlRuntimeForResolvers(resolvers, {
-    schemaSdl: 'type Query { ping: String! }',
-    tsconfig,
-  });
-  expect(
-    await executeGraphqlRequest({
-      runtime,
-      resolvers,
-      resolveResolver: () => new OverloadedPing(),
-      request: { query: '{ping}' },
+it('rejects overloaded operation methods', async () => {
+  await expect(
+    generateSchemaFirstGraphqlRuntimeForResolvers([OverloadedPing], {
+      schemaSdl: 'type Query { ping: String! }',
+      tsconfig,
     }),
-  ).toEqual({ data: { ping: 'ok' } });
+  ).rejects.toThrow(/overloaded @Query methods are not supported: ping/);
 });
 
 it('preserves the iteration order of output arrays', async () => {
@@ -729,51 +722,6 @@ it('preserves the iteration order of output arrays', async () => {
       request: { query: '{product{id}}' },
     }),
   ).toEqual({ data: { product: [{ id: 'b' }, { id: 'a' }] } });
-});
-
-@Resolver()
-class AmbiguousPing {
-  ping(): string;
-  ping(input: { id: string }): Promise<string>;
-  @Query()
-  ping(input?: { id: string }): string | Promise<string> {
-    return input ? Promise.resolve(input.id) : 'ok';
-  }
-}
-
-it('rejects overloads with conflicting result modes', async () => {
-  await expect(
-    generateSchemaFirstGraphqlRuntimeForResolvers([AmbiguousPing], {
-      schemaSdl: 'type Query { ping: String! }',
-      tsconfig,
-    }),
-  ).rejects.toThrow(/ambiguous return types.*ping/);
-});
-
-@Resolver()
-class OverloadedObjectProduct {
-  product(id: string): { id: string };
-  product(): { id: string };
-  @Query()
-  product(id = 'p1'): { id: string } {
-    return { id };
-  }
-}
-
-it('accepts overloads returning structurally identical anonymous object types', async () => {
-  const resolvers = [OverloadedObjectProduct];
-  const runtime = await generateSchemaFirstGraphqlRuntimeForResolvers(resolvers, {
-    schemaSdl: 'type Query { product: Product! } type Product { id: ID! }',
-    tsconfig,
-  });
-  expect(
-    await executeGraphqlRequest({
-      runtime,
-      resolvers,
-      resolveResolver: () => new OverloadedObjectProduct(),
-      request: { query: '{product{id}}' },
-    }),
-  ).toEqual({ data: { product: { id: 'p1' } } });
 });
 
 it('reads regular fields from a proxy that implements only a get trap', async () => {

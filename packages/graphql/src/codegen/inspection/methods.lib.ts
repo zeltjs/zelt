@@ -15,43 +15,17 @@ const implementationOf = (
 };
 
 /** @throws {Error} */
-const sameReturnContract = (
-  left: import('typescript').Type,
-  right: import('typescript').Type,
-  reader: TypeReader,
-): boolean => {
-  const leftMode = resultMode(left, awaited(left, reader), reader);
-  const rightMode = resultMode(right, awaited(right, reader), reader);
-  return (
-    leftMode === rightMode &&
-    reader.checker.isTypeAssignableTo(left, right) &&
-    reader.checker.isTypeAssignableTo(right, left)
-  );
-};
-
-/** @throws {Error} */
 const operationSignature = (
   method: import('typescript').Symbol,
   declaration: Method,
   kind: OperationKind,
   reader: TypeReader,
 ) => {
-  const signatures = reader.checker.getTypeOfSymbol(method).getCallSignatures();
-  const first = signatures[0];
-  if (
-    reader.checker.isImplementationOfOverload(declaration) &&
-    first &&
-    signatures
-      .slice(1)
-      .some(
-        (signature) =>
-          !sameReturnContract(signature.getReturnType(), first.getReturnType(), reader),
-      )
-  ) {
+  if (reader.checker.isImplementationOfOverload(declaration)) {
     const decorator = kind[0]?.toUpperCase() + kind.slice(1);
-    throw new Error(`ambiguous return types for overloaded @${decorator} method: ${method.name}`);
+    throw new Error(`overloaded @${decorator} methods are not supported: ${method.name}`);
   }
-  return first;
+  return reader.checker.getTypeOfSymbol(method).getCallSignatures()[0];
 };
 
 /** @throws {Error} */
