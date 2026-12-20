@@ -749,3 +749,25 @@ it('rejects overloads with conflicting result modes', async () => {
     }),
   ).rejects.toThrow(/ambiguous return types.*ping/);
 });
+
+it('keeps a throwing array getter local to its list item across realms', async () => {
+  const resolvers = [SchemaFirstStorefrontResolver];
+  const runtime = await generateSchemaFirstGraphqlRuntimeForResolvers(resolvers, {
+    schemaSdl: 'type Query { product: [Int]! }',
+    tsconfig,
+  });
+  const rows: unknown = runInNewContext('[1, 2]');
+  Object.defineProperty(rows, '0', {
+    get() {
+      throw new Error('unavailable');
+    },
+  });
+  const result = await executeGraphqlRequest({
+    runtime,
+    resolvers,
+    resolveResolver: () => ({ product: () => rows }),
+    request: { query: '{product}' },
+  });
+  expect(result.data).toEqual({ product: [null, 2] });
+  expect(result.errors?.map((error) => error.path)).toEqual([['product', 0]]);
+});

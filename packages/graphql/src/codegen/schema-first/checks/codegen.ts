@@ -81,7 +81,9 @@ const collectResolverChecks = async (options: GenerateSchemaFirstResolverChecksO
 // TypeScript accepts inherited Object methods even when the resolver declares no such field.
 // Recursive children can be assignable to their parents while declaring different keys.
 const explicitKeyChecks = [
-  'type Supplied<T> = T extends (...args: never[]) => infer V ? Supplied<V> : T extends PromiseLike<infer V> ? unknown extends V ? T : Supplied<V> : T;',
+  // A synchronous then() can infer unknown, which has no keys. A genuine Promise<any> permits every key.
+  'type Supplied<T> = T extends (...args: never[]) => infer V ? Supplied<V>',
+  '  : T extends PromiseLike<infer V> ? unknown extends V ? keyof V extends never ? T : V : Supplied<V> : T;',
   'type Visit<T, S> = (pair: [T, S, keyof T]) => [T, S, keyof T];',
   'type MissingKeys<T, S, Seen = never> = S extends (...args: never[]) => unknown ? never',
   '  : T extends object ? Visit<T, S> extends Seen ? never',

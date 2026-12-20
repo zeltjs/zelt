@@ -171,6 +171,8 @@ it.each([
   ['{then:String!}', 'PromiseLike<{then:string}>', true],
   ['{then:String!}', '{then():string}', true],
   ['{toString:String!}', '{}', false],
+  ['{toString:String!}', 'Promise<any>', true],
+  ['{toString:String!}', 'Promise<{}>', false],
   ['{then:String! toString:String!}', '{then():never}', false],
   ['{then:String! toString:String!}', '{then():never;toString():string}', true],
   ['{toString:String!}', '{toString():string}', true],

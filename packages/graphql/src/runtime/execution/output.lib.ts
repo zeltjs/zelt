@@ -22,10 +22,21 @@ const protectData = (value: unknown): unknown =>
 const protectObject = (value: unknown): unknown =>
   value instanceof Error ? value : protectData(value);
 
+// Each realm has its own Array.prototype, whose default iterator is its values method.
+const usesArrayValues = (rows: readonly unknown[]): boolean => {
+  const iterator = rows[Symbol.iterator];
+  if (iterator === Array.prototype.values) return true;
+  let prototype = Reflect.getPrototypeOf(rows);
+  while (prototype && !Array.isArray(prototype)) prototype = Reflect.getPrototypeOf(prototype);
+  return (
+    prototype !== null && Object.getOwnPropertyDescriptor(prototype, 'values')?.value === iterator
+  );
+};
+
 export const projectOutput = (type: GraphQLOutputType, value: unknown): unknown => {
   const output = getNullableType(type);
   if (isListType(output) && Array.isArray(value)) {
-    if (value[Symbol.iterator] !== Array.prototype[Symbol.iterator])
+    if (!usesArrayValues(value))
       return Array.from(value, (item: unknown) =>
         completeListItem(() => projectOutput(output.ofType, item)),
       );

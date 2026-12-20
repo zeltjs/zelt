@@ -138,31 +138,31 @@ const createShutdownHandler = (state: DevServerState) => {
   };
 };
 
-/** @throws {ZeltMultipleBuildHooksError} */
-const createRestartHandler = (
-  state: DevServerState,
+export const createRestartHandler = (
+  state: Pick<DevServerState, 'childProcess' | 'isShuttingDown'>,
   cwd: string,
   entry: string,
   config: ZeltConfig,
+  start = startProcess,
 ) => {
-  return async (): Promise<void> => {
-    if (state.isShuttingDown) {
-      return;
-    }
-
-    consola.info('File changed, restarting...');
-
+  // Plugin outputs share paths across generations. Never let two builds write them concurrently.
+  let pending = Promise.resolve();
+  const shuttingDown = () => state.isShuttingDown;
+  /** @throws {ZeltMultipleBuildHooksError | ZeltDuplicatePrebuiltContributionError | ZeltInvalidPrebuiltContributionError | ZeltCorruptOutputsLedgerError} */
+  const restart = async (): Promise<void> => {
+    if (shuttingDown()) return;
     if (state.childProcess !== undefined) {
       await killProcess(state.childProcess);
+      state.childProcess = undefined;
     }
-
-    try {
-      await runHooks(cwd, config);
-    } catch (error) {
-      consola.error('Plugin hook failed:', error);
-    }
-
-    state.childProcess = startProcess(cwd, entry);
+    await runHooks(cwd, config);
+    if (!shuttingDown()) state.childProcess = start(cwd, entry);
+  };
+  return (): Promise<void> => {
+    pending = pending.then(restart).catch((error: unknown) => {
+      consola.error('Dev server did not start. Waiting for changes:', error);
+    });
+    return pending;
   };
 };
 
@@ -213,18 +213,12 @@ export const startDevServer = async (options: DevServerOptions): Promise<void> =
     },
   });
 
-  try {
-    await runHooks(cwd, config);
-  } catch (error) {
-    consola.error('Plugin hook failed:', error);
-  }
-
-  state.childProcess = startProcess(cwd, devConfig.entry);
-
-  consola.success(`Dev server started. Watching for changes...`);
+  consola.info('Watching for changes...');
   consola.info(`  Entry: ${devConfig.entry}`);
   consola.info(`  Watch: ${watchPatterns.join(', ')}`);
   consola.info(`  Ignore: ${ignorePatterns.join(', ')}`);
+
+  await restart();
 
   return new Promise(() => {
     // Keep the process running until signal received
