@@ -36,9 +36,7 @@ const textProperty = (name: string): GraphqlModelProperty =>
   name.startsWith('$')
     ? {
         name,
-        optional: false,
         visibility: 'private',
-        value: { type: { kind: 'primitive', name: 'string' }, nullable: false, undefinable: false },
       }
     : {
         name,
@@ -573,72 +571,46 @@ describe('model execution contracts', () => {
     const result = await execute('{ users { label } }');
     expect(result.errors).toBeUndefined();
   });
-  it.each([
-    {
-      optional: false,
-      value: { nullable: false, undefinable: true, type: { kind: 'primitive', name: 'string' } },
-      supplied: { $friend: undefined },
-      valid: true,
-    },
-    {
-      optional: false,
-      value: { nullable: false, undefinable: true, type: { kind: 'primitive', name: 'string' } },
-      supplied: {},
-      valid: false,
-    },
-    {
-      optional: false,
-      value: { nullable: false, undefinable: true, type: { kind: 'primitive', name: 'string' } },
-      supplied: { $friend: null },
-      valid: false,
-    },
-    {
-      optional: true,
-      value: { nullable: false, undefinable: true, type: { kind: 'primitive', name: 'string' } },
-      supplied: {},
-      valid: true,
-    },
-    {
-      optional: false,
-      value: { nullable: true, undefinable: false, type: { kind: 'primitive', name: 'string' } },
-      supplied: { $friend: null },
-      valid: true,
-    },
-    {
-      optional: false,
-      value: { nullable: true, undefinable: false, type: { kind: 'primitive', name: 'string' } },
-      supplied: { $friend: undefined },
-      valid: false,
-    },
-  ] satisfies readonly (Pick<
-    Extract<GraphqlModelProperty, { visibility: 'private' }>,
-    'optional' | 'value'
-  > & {
-    supplied: object;
-    valid: boolean;
-  })[])(
-    'distinguishes missing, undefined, and null source properties: %j',
-    async ({ optional, value, supplied, valid }) => {
+  it('leaves private properties untouched when only a public field is selected', async () => {
+    const row = new Proxy(
+      { name: 'Ada' },
+      {
+        has(target, key) {
+          if (key === '$friend') throw new Error('unexpected dependency lookup');
+          return Reflect.has(target, key);
+        },
+      },
+    );
+    const { execute } = fixture({
+      users: () => [{ id: 'a' }],
+      provide: () => new Map([['a', row]]),
+    });
+    expect(await execute('{ users { name } }')).toEqual({ data: { users: [{ name: 'Ada' }] } });
+  });
+
+  it.each([{}, { $friend: undefined }, { $friend: null }])(
+    'preserves the presence and value of private dependencies: %j',
+    async (supplied) => {
       const definitions = userModels(
         [
           { ...provide, outputs: ['$friend'] },
           { ...labelProvider, dependencies: ['$friend'] },
         ],
-        [
-          idProperty,
-          { name: '$friend', visibility: 'private', optional, value },
-          textProperty('label'),
-        ],
+        [idProperty, { name: '$friend', visibility: 'private' }, textProperty('label')],
       );
       const { execute } = fixture(
         {
+          label: ([row]) => {
+            expect(row).toStrictEqual(supplied);
+            return { label: 'ok' };
+          },
           users: () => [{ id: 'a' }],
           provide: () => new Map([['a', { id: 'a', ...supplied }]]),
         },
         definitions,
       );
       const result = await execute('{ users { label } }');
-      expect(result.errors === undefined).toBe(valid);
+      expect(result.errors).toBeUndefined();
     },
   );
   it('consumes only id from references without reading unrelated getters', async () => {
@@ -701,7 +673,6 @@ describe('model execution contracts', () => {
   it('keeps identical IDs in different model caches independent', async () => {
     const calls: string[] = [];
     const execution = createGraphqlModelExecution({
-      isEnumMember: () => false,
       graph: graphOf(
         {
           User: models.User,
@@ -824,22 +795,6 @@ describe('model execution contracts', () => {
       () =>
         new Map([
           ['a', { id: 'wrong', name: 'A', $friend: 'b' }],
-          ['b', null],
-        ]),
-    ],
-    [
-      'missing private field',
-      () =>
-        new Map([
-          ['a', { id: 'a', name: 'A' }],
-          ['b', null],
-        ]),
-    ],
-    [
-      'invalid property',
-      () =>
-        new Map([
-          ['a', { id: 'a', name: 1, $friend: 'b' }],
           ['b', null],
         ]),
     ],

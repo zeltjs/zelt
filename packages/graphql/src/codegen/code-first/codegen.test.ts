@@ -717,11 +717,10 @@ describe('model code generation', () => {
     const runtime = await generate([SampleResolver]);
     const property = (name: string) => propertyIn(runtime, 'Sample', name);
     expect(providerFor(runtime, 'Sample', 'maybe')).toMatchObject({ mode: 'single' });
-    const type = { kind: 'scalar', name: 'string' };
-    expect(property('id')?.value).toEqual({ type, nullable: false, undefinable: false });
-    expect(property('maybe')?.value).toEqual({ type, nullable: false, undefinable: true });
-    expect(property('both')?.value).toEqual({ type, nullable: true, undefinable: true });
-    expect(property('$secret')?.value.type.kind).toBe('opaque');
+    expect(property('$secret')).toEqual({
+      name: '$secret',
+      visibility: 'private',
+    });
     expect(runtime.schemaSdl).toContain('id: String!');
     expect(runtime.schemaSdl).toContain('flag: Boolean\n');
     expect(runtime.schemaSdl).toContain('optional: Float\n');

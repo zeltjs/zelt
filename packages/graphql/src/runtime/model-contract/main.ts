@@ -15,12 +15,9 @@ import { MAX_LIST_DEPTH, withinListDepth } from '../value/main';
 const modelProof = Symbol('validated model');
 const graphProof = Symbol('validated model graph');
 
-export type ValidatedProvider = GraphqlProvider & {
-  readonly properties: readonly GraphqlModelProperty[];
-};
 export type FieldSource =
   | { kind: 'identity' }
-  | { kind: 'provider'; readonly provider: ValidatedProvider }
+  | { kind: 'provider'; readonly provider: GraphqlProvider }
   | { kind: 'relation'; readonly relation: GraphqlModelField };
 export type ValidatedModel = GraphqlModelDefinition & {
   [modelProof]: true;
@@ -33,7 +30,7 @@ export type ValidatedModelGraph = {
 };
 
 type Fields = ReadonlyMap<string, GraphqlModelField>;
-type Sources = ReadonlyMap<string, ValidatedProvider>;
+type Sources = ReadonlyMap<string, GraphqlProvider>;
 
 const validId = (property: GraphqlModelProperty): boolean =>
   match(property)
@@ -52,6 +49,14 @@ const validId = (property: GraphqlModelProperty): boolean =>
     )
     .otherwise(() => false);
 
+const propertyIssue = (property: GraphqlModelProperty): string | undefined => {
+  if (property.name.startsWith('$') !== (property.visibility === 'private'))
+    return 'invalid visibility';
+  if (property.visibility === 'public' && !withinListDepth(property.value))
+    return `exceeds ${MAX_LIST_DEPTH} nested lists`;
+  return undefined;
+};
+
 const propertyNames = (
   name: string,
   model: GraphqlModelDefinition,
@@ -61,10 +66,8 @@ const propertyNames = (
   for (const p of model.properties) {
     if (keys.has(p.name) || fields.has(p.name))
       return rejected(`duplicate field ${name}.${p.name}`);
-    if (p.name.startsWith('$') !== (p.visibility === 'private'))
-      return rejected(`invalid visibility for ${name}.${p.name}`);
-    if (!withinListDepth(p.value))
-      return rejected(`${name}.${p.name} exceeds ${MAX_LIST_DEPTH} nested lists`);
+    const issue = propertyIssue(p);
+    if (issue) return rejected(`${name}.${p.name}: ${issue}`);
     keys.add(p.name);
   }
   if (!model.properties.some(validId))
@@ -86,11 +89,11 @@ const claimed = (key: string, sources: Sources, fields: Fields) =>
 const indexProviders = (
   owner: string,
   providers: readonly GraphqlProvider[],
-  properties: readonly GraphqlModelProperty[],
+  names: ReadonlySet<string>,
   fields: Fields,
 ): Result<Sources> => {
-  const sources = new Map<string, ValidatedProvider>();
-  const byName = new Map(properties.map((property) => [property.name, property]));
+  const sources = new Map<string, GraphqlProvider>();
+
   const invocations = providers.map(({ invocation }) =>
     JSON.stringify([invocation.resolver, invocation.method]),
   );
@@ -99,14 +102,11 @@ const indexProviders = (
   for (const provider of providers) {
     const issue = supplyIssue(owner, provider);
     if (issue) return rejected(issue);
-    const outputs: GraphqlModelProperty[] = [];
-    const plan = { ...provider, properties: outputs };
+
     for (const key of provider.outputs.filter((name) => name !== 'id')) {
       if (claimed(key, sources, fields)) return rejected(`duplicate field ${owner}.${key}`);
-      const property = byName.get(key);
-      if (!property) return rejected(`${owner} has no property ${key}`);
-      outputs.push(property);
-      sources.set(key, plan);
+      if (!names.has(key)) return rejected(`${owner} has no property ${key}`);
+      sources.set(key, provider);
     }
   }
   return { kind: 'ok', value: sources };
@@ -198,7 +198,7 @@ export const validateModel = (
   const providers = model.kind === 'grouped' ? model.providers : [];
   if (model.kind === 'grouped' && !providers.length)
     return rejected(`empty provider group for ${name}`);
-  const sources = indexProviders(name, providers, model.properties, fields);
+  const sources = indexProviders(name, providers, names.value, fields);
   if (sources.kind === 'rejected') return sources;
   const issue = modelIssue(name, providers, fields, sources.value, names.value);
   if (issue) return rejected(issue);

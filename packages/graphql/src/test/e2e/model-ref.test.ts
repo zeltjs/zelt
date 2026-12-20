@@ -279,7 +279,9 @@ it.each(['customScalar', 'object', 'enum'] as const)(
     const model = generated.models?.['Account'];
     if (!model) throw new Error('missing Account');
     const properties = model.properties.map((p) =>
-      p.name === 'name' ? { ...p, value: { ...p.value, type: { kind, name: 'String' } } } : p,
+      p.visibility === 'public' && p.name === 'name'
+        ? { ...p, value: { ...p.value, type: { kind, name: 'String' } } }
+        : p,
     );
     const entry = parseGraphqlPrebuiltEntry(
       JSON.parse(
@@ -454,7 +456,5 @@ it('reuses the supplied reference ID across aliases and isolates invalid list en
   const result = await invalid({ query: '{link{siblings{id}}}' });
   expect(result.data).toEqual({ link: { siblings: [{ id: 'a' }, null] } });
   expect(result.errors?.[0]?.path).toEqual(['link', 'siblings', 1]);
-  expect((await invalid({ query: '{link{label}}' })).errors?.[0]?.message).toContain(
-    'invalid Link.siblings',
-  );
+  expect((await invalid({ query: '{link{label}}' })).data).toEqual({ link: { label: 'accepted' } });
 });

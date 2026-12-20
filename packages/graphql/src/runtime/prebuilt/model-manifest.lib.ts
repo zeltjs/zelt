@@ -9,7 +9,7 @@ import type {
 } from '../model.types';
 import type { ValidatedModelGraph } from '../model-contract/main';
 import { validateModelGraph } from '../model-contract/main';
-import type { GraphqlOutputBase, GraphqlPrivateBase, Value } from '../value/main';
+import type { GraphqlOutputBase, GraphqlOutputValue } from '../value/main';
 import { descendList } from '../value/main';
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
@@ -31,41 +31,23 @@ const parseOutput = (value: unknown) =>
     }))
     .otherwise(() => undefined);
 
-const parsePrivate = (value: unknown) =>
-  match(value)
-    .returnType<GraphqlPrivateBase | undefined>()
-    .with({ kind: 'primitive', name: P.union('string', 'number', 'boolean') }, ({ name }) => ({
-      kind: 'primitive',
-      name,
-    }))
-    .with({ kind: 'opaque' }, () => ({ kind: 'opaque' }))
-    .otherwise(() => undefined);
-
-const parseValue = <T extends GraphqlOutputBase | GraphqlPrivateBase>(
-  value: unknown,
-  leaf: (entry: unknown) => T | undefined,
-  depth = 0,
-): Value<T> | undefined => {
+const parseValue = (value: unknown, depth = 0): GraphqlOutputValue | undefined => {
   const entry = record(value);
   if (!entry) return undefined;
   const nullable = entry['nullable'];
   const undefinable = entry['undefinable'];
   if (typeof nullable !== 'boolean' || typeof undefinable !== 'boolean') return undefined;
-  const type = parseType(entry['type'], leaf, depth);
+  const type = parseType(entry['type'], depth);
   return type && { nullable, undefinable, type };
 };
 
-const parseType = <T extends GraphqlOutputBase | GraphqlPrivateBase>(
-  raw: unknown,
-  leaf: (entry: unknown) => T | undefined,
-  depth: number,
-): Value<T>['type'] | undefined => {
+const parseType = (raw: unknown, depth: number): GraphqlOutputValue['type'] | undefined => {
   const entry = record(raw);
   if (!entry) return undefined;
-  if (entry['kind'] !== 'array') return leaf(entry);
+  if (entry['kind'] !== 'array') return parseOutput(entry);
   const next = descendList(depth);
   if (next === undefined) return undefined;
-  const item = parseValue(entry['item'], leaf, next);
+  const item = parseValue(entry['item'], next);
   return item && { kind: 'array', item };
 };
 
@@ -73,19 +55,13 @@ const parseProperty = (value: unknown): GraphqlModelProperty | undefined => {
   const entry = record(value);
   if (!entry) return undefined;
   const name = entry['name'];
+  if (typeof name !== 'string') return undefined;
+  const visibility = entry['visibility'];
+  if (visibility === 'private') return { name, visibility };
   const optional = entry['optional'];
-  if (typeof name !== 'string' || typeof optional !== 'boolean') return undefined;
-  return match(entry['visibility'])
-    .returnType<GraphqlModelProperty | undefined>()
-    .with('private', (visibility) => {
-      const typed = parseValue(entry['value'], parsePrivate);
-      return typed && { name, optional, visibility, value: typed };
-    })
-    .with('public', (visibility) => {
-      const typed = parseValue(entry['value'], parseOutput);
-      return typed && { name, optional, visibility, value: typed };
-    })
-    .otherwise(() => undefined);
+  if (visibility !== 'public' || typeof optional !== 'boolean') return undefined;
+  const typed = parseValue(entry['value']);
+  return typed && { name, visibility, optional, value: typed };
 };
 
 const parseArray = <T>(

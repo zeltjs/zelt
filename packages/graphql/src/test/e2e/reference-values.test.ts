@@ -117,12 +117,12 @@ it('does not read unselected IDs and localizes failing ID getters to each select
   expect(reads).toBe(1);
 });
 
-it('distinguishes undefined from null for nullable reference elements', async () => {
+it('uses GraphQL nullability for nullable reference elements', async () => {
   const child = { id: 'a', code: 'abc' };
   const refs = [child, null];
   Reflect.set(refs, 1, undefined);
   const execute = await setup(child, refs);
   const result = await execute({ query: '{row{title refs{id}}}' });
   expect(result.data).toEqual({ row: { title: 'OK', refs: [{ id: 'a' }, null] } });
-  expect(result.errors?.map((error) => error.path)).toEqual([['row', 'refs', 1]]);
+  expect(result.errors).toBeUndefined();
 });

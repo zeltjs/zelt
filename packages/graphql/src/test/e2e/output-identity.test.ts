@@ -79,9 +79,10 @@ it('reuses resolved types across operations, nested lists and model fields', asy
     },
   });
   expect(await execute({ query: 'mutation { update }' })).toEqual({ data: { update: 'CLOSED' } });
-  expect((await execute({ query: '{ user { visible } }' })).errors?.[0]?.message).toContain(
-    'invalid User.visible',
-  );
+  expect((await execute({ query: '{user{visible}}' })).errors?.[0]?.path).toEqual([
+    'user',
+    'visible',
+  ]);
 });
 type Secretive = { id: string; secret: string };
 type Draft = { title: string; draft: boolean };
@@ -324,13 +325,29 @@ it.each([ReservedField, ReservedQuery, InvalidMutation])(
   },
 );
 
-type AsyncInput = { id: string; $pending: readonly Promise<number>[] };
+type AsyncInput = { total: number; id: string; $pending: readonly Promise<number>[] };
 @Resolver()
 class AsyncProvider {
+  @Query() asyncInput(): ModelRef<AsyncInput> {
+    return { id: '1' };
+  }
+  @ResolveMultiField() async sum(
+    row: Pick<AsyncInput, '$pending'>,
+  ): Promise<Pick<AsyncInput, 'total'>> {
+    return { total: (await Promise.all(row.$pending)).reduce((a, b) => a + b, 0) };
+  }
   @ResolveMultiField() load(_row: Pick<AsyncInput, 'id'>): Pick<AsyncInput, '$pending'> {
     return { $pending: [Promise.resolve(1)] };
   }
 }
-it('rejects nested promises in provider dependencies', async () => {
-  await expect(generate(AsyncProvider)).rejects.toThrow(/Promise is only allowed/);
+it('lets the consuming resolver handle private promises', async () => {
+  const runtime = await generate(AsyncProvider);
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [AsyncProvider],
+    resolveResolver: () => new AsyncProvider(),
+  });
+  expect(await execute({ query: '{asyncInput{total}}' })).toEqual({
+    data: { asyncInput: { total: 1 } },
+  });
 });

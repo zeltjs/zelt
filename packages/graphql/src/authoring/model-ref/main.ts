@@ -54,9 +54,6 @@ export const readModelRef = (type: Type, reader: TypeReader): Read<Type> => {
   return ok(model);
 };
 
-export const hasReferenceProperty = (value: unknown): boolean =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) && Reflect.has(value, 'id');
-
 export const readModelRefId = (value: unknown): Result<string> => {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     return rejected('GraphQL model reference must be an object');

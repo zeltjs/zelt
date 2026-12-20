@@ -1,30 +1,27 @@
 import type { Invocation } from './invocation/main';
-import type { GraphqlOutputValue, GraphqlPrivateValue } from './value/main';
+import type { GraphqlOutputValue } from './value/main';
 import { renderOutputValue } from './value/main';
 
 export type {
   GraphqlModelScalar,
-  GraphqlModelValue,
   GraphqlOutputValue,
-  GraphqlPrivateValue,
 } from './value/main';
 export { MAX_LIST_DEPTH, renderOutputValue } from './value/main';
 export type GraphqlModelBinding = Invocation;
 
 export type GraphqlModelProperty = {
   readonly name: string;
-  readonly optional: boolean;
 } & (
-  | { visibility: 'public'; readonly value: GraphqlOutputValue }
-  | { visibility: 'private'; readonly value: GraphqlPrivateValue }
+  | { visibility: 'public'; readonly optional: boolean; readonly value: GraphqlOutputValue }
+  | { visibility: 'private' }
 );
 
-export type GraphqlProvider = {
+export type ModelResolver = {
   readonly invocation: Invocation;
   readonly dependencies: readonly string[];
-  readonly outputs: readonly string[];
   readonly mode: 'single' | 'batch';
 };
+export type GraphqlProvider = ModelResolver & { readonly outputs: readonly string[] };
 export type GraphqlModelDefinition =
   | {
       kind: 'grouped';
@@ -40,15 +37,11 @@ export type GraphqlModelResultShape =
   | { kind: 'one'; readonly nullable: boolean }
   | { kind: 'many'; readonly nullable: boolean; readonly itemNullable: boolean };
 
-export type GraphqlModelField = {
+export type GraphqlModelField = ModelResolver & {
   kind: 'relation';
-  readonly invocation: Invocation;
   readonly target: string;
   readonly shape: GraphqlModelResultShape;
-  readonly dependencies: readonly string[];
-  readonly mode: 'single' | 'batch';
 };
-
 export type GraphqlModels = Readonly<Record<string, GraphqlModelDefinition>>;
 export type GraphqlModelFields = Readonly<
   Record<string, Readonly<Record<string, GraphqlModelField>>>

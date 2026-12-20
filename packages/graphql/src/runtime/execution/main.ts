@@ -188,12 +188,8 @@ const attachModelResolvers = (
         args: Readonly<Record<string, unknown>>,
         context: OperationContext,
       ) => {
-        const { value, property } = await context.models.resolveField(name, key, parent, args);
-        const project = context.outputFor(
-          field.type,
-          property?.visibility === 'public' ? property.value : undefined,
-          `${name}.${key}`,
-        );
+        const { value } = await context.models.resolveField(name, key, parent, args);
+        const project = context.outputFor(field.type);
         return project ? project(value) : value;
       };
     }
@@ -348,10 +344,10 @@ const createOperationContext = (
   captured: CapturedContext,
 ): OperationContext => ({
   captured,
-  outputFor: createOutputProjector(runtime.graph, runtime.isEnumMember),
+  outputFor: createOutputProjector(runtime.graph),
   models: createGraphqlModelExecution({
     graph: runtime.graph,
-    isEnumMember: runtime.isEnumMember,
+
     invoke: (binding, positional, fieldArgs) => invoke(binding, positional, fieldArgs, captured),
   }),
 });

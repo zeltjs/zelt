@@ -10,7 +10,7 @@ import {
   isScalarType,
 } from 'graphql';
 import { computeSchemaSdlHash, upsertGraphqlCodegenManifestEntry } from '../manifest/main';
-import { readSchemaFirstSchema } from '../operation/main';
+import { readHelperSchema } from './main';
 
 const BUILTIN_SCALARS = new Map<string, string>([
   ['ID', 'string'],
@@ -135,7 +135,7 @@ const renderOperationNamespace = (
 
 /** @throws {Error} */
 export const renderSchemaFirstCodegen = (schemaSdl: string): string => {
-  const schema = readSchemaFirstSchema(schemaSdl);
+  const schema = readHelperSchema(schemaSdl);
   const query = schema.getQueryType();
   const mutation = schema.getMutationType();
   const objectTypes = Object.values(schema.getTypeMap())

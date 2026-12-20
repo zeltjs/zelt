@@ -1,6 +1,5 @@
 import type { GraphQLSchema } from 'graphql';
 import { parseGqlScalar } from '../../authoring/scalar/main';
-import type { EnumMembership } from '../enum/main';
 import { bindEnums, parseEnums } from '../enum/main';
 import { parseInvocation } from '../invocation/main';
 import type { ValidatedModelGraph } from '../model-contract/main';
@@ -144,7 +143,6 @@ export const parseGraphqlPrebuiltEntry = (value: unknown): GraphqlPrebuiltEntry 
 
 export type ValidatedRuntime = Omit<GeneratedGraphqlRuntime, 'models' | 'modelFields'> & {
   readonly graph: ValidatedModelGraph;
-  readonly isEnumMember: EnumMembership;
 };
 
 /** @throws {Error} */
@@ -160,12 +158,12 @@ export const prepareRuntime = (
   const bindings = parseGeneratedGraphqlBindings(rest.bindings);
   if (!bindings) throw new Error('Invalid GraphQL root binding; rebuild the endpoint');
   const schema = readOperationSchema(rest.schemaSdl);
+  bindEnums(schema, rest.enums ?? {});
   const runtime = {
     ...rest,
     bindings,
     graph,
     typeChecks: validateUnionChecks(schema, rest.typeChecks),
-    isEnumMember: bindEnums(schema, rest.enums ?? {}),
   };
   validateGraphqlModelSchema(graph, schema);
   validateReferenceTypes(schema, graph, runtime.referenceTypes);

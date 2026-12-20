@@ -2,10 +2,10 @@ import type { ClassMetadata } from '@zeltjs/decorator-metadata/inspect';
 import { getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import type { GraphqlResolverClass } from '../../authoring/graphql.decorator';
 import type { GraphqlRuntimeManifest } from '../../runtime/prebuilt/manifest.types';
-import { validateRootBindings } from '../../runtime/root-operations/main';
+import { readOperationSchema, validateRootBindings } from '../../runtime/root-operations/main';
 import { addRuntimeBinding } from '../bindings/main';
 import type { RootOperation } from './operation/main';
-import { readRootOperation, readSchemaFirstSchema } from './operation/main';
+import { readRootOperation } from './operation/main';
 
 type SchemaFirstRuntimeOptions = {
   readonly schemaSdl: string;
@@ -62,7 +62,7 @@ export const generateSchemaFirstGraphqlRuntimeForResolvers = async (
   resolvers: readonly GraphqlResolverClass[],
   options: SchemaFirstRuntimeOptions,
 ): Promise<GraphqlRuntimeManifest> => {
-  const schema = readSchemaFirstSchema(options.schemaSdl);
+  const schema = readOperationSchema(options.schemaSdl);
   const bindings: RuntimeBindings = {};
   for (const resolver of resolvers) {
     await registerResolver(bindings, resolver, options);

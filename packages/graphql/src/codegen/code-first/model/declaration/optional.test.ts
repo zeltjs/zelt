@@ -78,14 +78,7 @@ it.each([true, false])(
         optional: true,
         value: { nullable: true, undefinable: !exact },
       });
-      expect(property('$nick')).toMatchObject({
-        optional: true,
-        value: { nullable: false, undefinable: !exact },
-      });
-      expect(property('$note')).toMatchObject({
-        optional: true,
-        value: { nullable: false, undefinable: true },
-      });
+      for (const key of ['$nick', '$note']) expect(property(key)).not.toHaveProperty('value');
     }
   },
 );
@@ -104,7 +97,7 @@ class Users {
 }
 
 it.each([true, false])(
-  'checks present provider values after a prebuilt round trip (exact=%s)',
+  'uses GraphQL nullability after a prebuilt round trip (exact=%s)',
   async (exact) => {
     const model = generate('User', exact);
     const fields = model.properties
@@ -132,8 +125,7 @@ it.each([true, false])(
     expect(await run({ note: undefined, $note: undefined })).toEqual(missing);
     for (const key of ['nick', '$nick']) {
       const result = await run({ [key]: undefined });
-      if (exact) expect(result.errors?.[0]?.message).toContain(`invalid User.${key}`);
-      else expect(result).toEqual(missing);
+      expect(result).toEqual(missing);
     }
   },
 );

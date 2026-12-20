@@ -2,7 +2,6 @@ import type { GraphQLSchema } from 'graphql';
 import { getNamedType, isEnumType, isInterfaceType, isObjectType } from 'graphql';
 
 export type EnumDeclarations = Readonly<Record<string, readonly string[]>>;
-export type EnumMembership = (name: string, value: unknown) => boolean;
 
 const enumName = (value: string): string => {
   const normalized = value
@@ -56,12 +55,9 @@ const outputEnums = (schema: GraphQLSchema) => {
 };
 
 /** @throws {Error} */
-export const bindEnums = (
-  schema: GraphQLSchema,
-  declarations: EnumDeclarations,
-): EnumMembership => {
+export const bindEnums = (schema: GraphQLSchema, declarations: EnumDeclarations): void => {
   const pending = outputEnums(schema);
-  const members = new Map<string, ReadonlyMap<string, string>>();
+
   for (const [name, values] of Object.entries(declarations)) {
     const type = schema.getType(name);
     const mapping = enumMapping(name, values);
@@ -73,7 +69,7 @@ export const bindEnums = (
     ) {
       throw new Error(`Invalid GraphQL enum definition: ${name}`);
     }
-    members.set(name, mapping);
+
     type.coerceOutputValue = (value) => {
       const wire = typeof value === 'string' ? mapping.get(value) : undefined;
       if (!wire) throw new Error(`Invalid GraphQL enum value for ${name}`);
@@ -84,5 +80,4 @@ export const bindEnums = (
     throw new Error(
       `Missing GraphQL enum definitions: ${[...pending].join(', ')}; rebuild the endpoint`,
     );
-  return (name, value) => typeof value === 'string' && members.get(name)?.has(value) === true;
 };

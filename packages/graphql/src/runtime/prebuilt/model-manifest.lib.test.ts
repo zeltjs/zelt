@@ -52,8 +52,6 @@ describe('GraphQL model manifest boundary', () => {
           {
             name: '$private',
             visibility: 'private',
-            optional: true,
-            value: descriptor({ kind: 'opaque' }),
           },
           {
             name: 'values',
@@ -74,12 +72,10 @@ describe('GraphQL model manifest boundary', () => {
     expect(parseGraphqlModelManifest({}, {})).toEqual({ models: {}, modelFields: {} });
   });
 
-  it('keeps primitive validation descriptors private', () => {
+  it('identifies private dependencies by name without a type descriptor', () => {
     const dependency = {
       name: '$limit',
       visibility: 'private',
-      optional: false,
-      value: descriptor({ kind: 'primitive', name: 'number' }),
     };
     const parse = (name: string) =>
       parseGraphqlModelManifest(

@@ -1,8 +1,7 @@
-import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { GraphqlPrivateValue, renderOutputValue } from '../../../../runtime/value/main';
+import { describe, expect, it } from 'vitest';
 import { read } from '../../../../test/fixtures/model-subject';
 import { createGraphqlTypeContext } from '../../output/codegen';
-import { readDependency, readModelValue } from './value.lib';
+import { readModelValue } from './value.lib';
 
 const required = (type: unknown) => ({ type, nullable: false, undefinable: false });
 
@@ -35,14 +34,6 @@ describe('model property value', () => {
   });
 });
 
-it('bounds recursive lists even in private dependencies', () => {
-  const { type, reader } = read('Loop<string>', 'type Loop<T> = readonly Loop<T[]>[];');
-  expect(readDependency(type, reader)).toMatchObject({
-    kind: 'rejected',
-    reason: expect.stringContaining('nested lists'),
-  });
-});
-
 it('distinguishes nullable lists from undefinable elements and keeps enum identity', () => {
   const { type, reader } = read("readonly ('a'|'b'|undefined)[]|null");
   expect(readModelValue(type, reader, createGraphqlTypeContext(), 'Thing', 'value')).toEqual({
@@ -57,22 +48,3 @@ it('distinguishes nullable lists from undefinable elements and keeps enum identi
     },
   });
 });
-
-it('keeps private values outside the SDL renderer contract', () => {
-  expectTypeOf<GraphqlPrivateValue>().not.toExtend<Parameters<typeof renderOutputValue>[0]>();
-});
-
-it.each([
-  ['unknown', true, true],
-  ['Date', false, false],
-  ['Date | undefined', false, true],
-] as const)(
-  'preserves nullish values allowed by a private %s dependency',
-  (form, nullable, undefinable) => {
-    const { type, reader } = read(form);
-    expect(readDependency(type, reader)).toEqual({
-      kind: 'ok',
-      value: { type: { kind: 'opaque' }, nullable, undefinable },
-    });
-  },
-);

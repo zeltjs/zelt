@@ -245,7 +245,7 @@ class Invoices {
     return { total: row.$amount * 2 };
   }
 }
-it('checks private inputs before a dependent resolver can coerce them', async () => {
+it('passes private inputs to the dependent resolver unchanged', async () => {
   const runtime = await generate(Invoices);
   expect(runtime.schemaSdl).not.toContain('$amount');
   const execute = createGraphqlExecutor({
@@ -254,5 +254,5 @@ it('checks private inputs before a dependent resolver can coerce them', async ()
     resolveResolver: () => new Invoices(),
   });
   const result = await execute({ query: '{invoice{total}}' });
-  expect(result.errors?.[0]?.message).toContain('invalid Invoice.$amount');
+  expect(result.data).toEqual({ invoice: { total: 10 } });
 });

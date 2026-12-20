@@ -52,7 +52,7 @@ it('preserves enum literals for dependencies and serializes them only at GraphQL
   });
 });
 
-it('rejects undeclared values, including wire names, in direct outputs and provider dependencies', async () => {
+it('rejects undeclared values, including wire names, only at GraphQL output', async () => {
   const runtime = await roundTrip();
   for (const state of ['invalid', 'PROTO']) {
     const execute = createGraphqlExecutor({
@@ -68,9 +68,9 @@ it('rejects undeclared values, including wire names, in direct outputs and provi
     expect((await execute({ query: '{state}' })).errors?.[0]?.message).toContain(
       'Invalid GraphQL enum value',
     );
-    expect((await execute({ query: '{entry{label}}' })).errors?.[0]?.message).toContain(
-      'invalid Entry.states',
-    );
+    const result = await execute({ query: '{entry{states label}}' });
+    expect(result.data).toEqual({ entry: { states: [null, null], label: 'accepted' } });
+    expect(result.errors?.[0]?.path).toEqual(['entry', 'states', 1]);
   }
 });
 

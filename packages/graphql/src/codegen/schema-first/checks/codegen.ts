@@ -7,7 +7,8 @@ import { getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import type { GraphQLSchema } from 'graphql';
 import type { GraphqlResolverClass } from '../../../authoring/graphql.decorator';
 import type { RootOperation } from '../operation/main';
-import { readRootOperation, readSchemaFirstSchema } from '../operation/main';
+import { readRootOperation } from '../operation/main';
+import { readHelperSchema } from '../types/main';
 
 export type GenerateSchemaFirstResolverChecksOptions = {
   readonly schemaSdl: string;
@@ -100,7 +101,7 @@ const addRootCheck = (
 const collectResolverChecks = async (
   options: GenerateSchemaFirstResolverChecksOptions,
 ): Promise<readonly ResolverCheck[]> => {
-  const schema = readSchemaFirstSchema(options.schemaSdl);
+  const schema = readHelperSchema(options.schemaSdl);
   const checks: ResolverCheck[] = [];
 
   for (const resolver of new Set(options.resolvers)) {

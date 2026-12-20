@@ -241,3 +241,16 @@ it('rejects ambiguous operation decorators in schema-first resolvers', async () 
     }),
   ).rejects.toThrow('Only one GraphQL operation decorator');
 });
+@Resolver()
+class DefaultResolver {
+  @Query('default') lookup() {
+    return 'ok';
+  }
+}
+it('binds GraphQL names independently of TypeScript helper generation', async () => {
+  const runtime = await generateSchemaFirstGraphqlRuntimeForResolvers([DefaultResolver], {
+    schemaSdl: 'type Query { default: String! }',
+    tsconfig,
+  });
+  expect(runtime.bindings.Query?.['default']?.method).toBe('lookup');
+});

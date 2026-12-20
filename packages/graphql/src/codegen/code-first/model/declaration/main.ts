@@ -1,5 +1,5 @@
 import type { Result, TypeReader } from '../../../../read/main';
-import { map, ok, rejected } from '../../../../read/main';
+import { ok, rejected } from '../../../../read/main';
 import type {
   GraphqlModelDefinition,
   GraphqlModelProperty,
@@ -7,7 +7,7 @@ import type {
 } from '../../../../runtime/model.types';
 import { isPublicName } from '../../../../runtime/names/main';
 import { isOutputMember, readModelName, typeText } from '../typescript/main';
-import { readDependency, readModelValue } from './value.lib';
+import { readModelValue } from './value.lib';
 
 type Type = import('typescript').Type;
 type Symbol = import('typescript').Symbol;
@@ -45,17 +45,11 @@ const readModelProperty = (
 ): Result<GraphqlModelProperty> => {
   const symbol = model.properties.get(name);
   if (!symbol) return rejected(`${model.name} has no property ${name}`);
+  if (name.startsWith('$')) return ok({ name, visibility: 'private' });
   const optional = Boolean(symbol.flags & reader.ts.SymbolFlags.Optional);
   // At the model declaration the checker excludes absence from a present value's type,
   // including mapped properties that have no declaration of their own.
   const type = reader.checker.getTypeOfSymbolAtLocation(symbol, model.location);
-  if (name.startsWith('$'))
-    return map(readDependency(type, reader), (value) => ({
-      name,
-      optional,
-      visibility: 'private',
-      value,
-    }));
   if (!isPublicName(name)) return rejected(`invalid public property ${name}`);
   const result = readModelValue(type, reader, ctx, model.name, name);
   if (result.kind === 'rejected')

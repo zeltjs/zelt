@@ -235,13 +235,12 @@ original TypeScript literals. Providers and their dependencies use those values,
 and GraphQL converts them to enum names at the output boundary. Each union
 member records its tag or check method. Startup rejects incomplete definitions.
 
-Prebuilt models in the old `provided` or `computed`
-formats must be regenerated. Regenerate prebuilt files containing model
-properties as well. Each value now records null and undefined separately at
-each list level. An optional property may be absent even when a present value
-must be defined. With `exactOptionalPropertyTypes`, a provider can omit
-`nick?: string` but cannot supply `nick: undefined`. Declare
-`nick?: string | undefined` to allow both.
+Regenerate prebuilt files after upgrading. TypeScript checks provider return types.
+Zelt passes selected properties to dependent providers unchanged, preserving the
+difference between an absent property and an explicit `undefined`. Private
+properties have no GraphQL type. GraphQL applies output coercion and nullability
+when a public field is selected. Model IDs and batch result keys must still
+match the requested rows.
 
 Replace `@ResolveField()` methods on models with
 `@ResolveMultiField()` and return an object even for one field. Replace full
@@ -282,8 +281,8 @@ Regenerate prebuilt files and client types after upgrading. Check fragments
 that mention erased aliases and client code that expected a one-value enum.
 
 Codegen limits a schema to 10,000 distinct object types during inspection
-and 10,000 generated object definitions. Outputs and private dependencies
-allow up to 256 nested lists. Nullable and optional wrappers do not count.
+and 10,000 generated object definitions. GraphQL outputs allow up to
+256 nested lists. Nullable and optional wrappers do not count.
 These limits bound recursive generic
 instantiations and the expansion of anonymous projections.
 

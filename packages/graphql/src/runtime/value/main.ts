@@ -8,8 +8,6 @@ import {
   isUnionType,
 } from 'graphql';
 import { match } from 'ts-pattern';
-import { hasReferenceProperty } from '../../authoring/model-ref/main';
-import type { EnumMembership } from '../enum/main';
 
 const scalarNames = {
   ID: 'ID',
@@ -25,10 +23,6 @@ export type GraphqlOutputBase =
   | { kind: 'customScalar'; readonly name: string }
   | { kind: 'scalar'; readonly name: GraphqlModelScalar };
 
-export type GraphqlPrivateBase =
-  | { kind: 'primitive'; readonly name: 'string' | 'number' | 'boolean' }
-  | { kind: 'opaque' };
-
 export type Value<T> = {
   readonly nullable: boolean;
   readonly undefinable: boolean;
@@ -36,8 +30,6 @@ export type Value<T> = {
 };
 
 export type GraphqlOutputValue = Value<GraphqlOutputBase>;
-export type GraphqlPrivateValue = Value<GraphqlPrivateBase>;
-export type GraphqlModelValue = GraphqlOutputValue | GraphqlPrivateValue;
 
 // Recursive generics can instantiate a new type at each level, escaping cycle detection.
 export const MAX_LIST_DEPTH = 256;
@@ -53,7 +45,7 @@ const renderType = (type: GraphqlOutputValue['type']): string => {
 export const renderOutputValue = ({ type, nullable, undefinable }: GraphqlOutputValue): string =>
   renderType(type) + (nullable || undefinable ? '' : '!');
 
-export const withinListDepth = (value: GraphqlModelValue): boolean => {
+export const withinListDepth = (value: GraphqlOutputValue): boolean => {
   let depth = 0;
   let current = value;
   while (current.type.kind === 'array') {
@@ -65,45 +57,7 @@ export const withinListDepth = (value: GraphqlModelValue): boolean => {
   return true;
 };
 
-const isModelId = (value: unknown): boolean => typeof value === 'string';
-
-const matchesPrimitive = (value: unknown, name: GraphqlModelScalar): boolean =>
-  match(name)
-    .with('ID', () => isModelId(value))
-    .with('string', () => typeof value === 'string')
-    .with('number', () => typeof value === 'number')
-    .with('boolean', () => typeof value === 'boolean')
-    .exhaustive();
-
-const matchesOutputScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
-  matchesPrimitive(value, name) && (name !== 'number' || Number.isFinite(value));
-
-export const matchesValue = (
-  value: unknown,
-  descriptor: GraphqlModelValue,
-  isEnumMember: EnumMembership,
-): boolean => {
-  if (value === null) return descriptor.nullable;
-  if (value === undefined) return descriptor.undefinable;
-  return match(descriptor.type)
-    .with({ kind: 'enum' }, ({ name }) => isEnumMember(name, value))
-    .with({ kind: 'modelRef' }, () => hasReferenceProperty(value))
-    .with({ kind: 'object' }, () => typeof value === 'object' && !Array.isArray(value))
-    .with({ kind: 'customScalar' }, { kind: 'opaque' }, () => true)
-    .with({ kind: 'primitive' }, ({ name }) => matchesPrimitive(value, name))
-    .with({ kind: 'scalar' }, ({ name }) => matchesOutputScalar(value, name))
-    .with(
-      { kind: 'array' },
-      ({ item }) =>
-        Array.isArray(value) &&
-        Array.from(value).every((entry: unknown) => matchesValue(entry, item, isEnumMember)),
-    )
-    .exhaustive();
-};
-
-export const outputBase = <T extends GraphqlOutputBase | GraphqlPrivateBase>(
-  value: Value<T>,
-): T => {
+export const outputBase = <T extends GraphqlOutputBase>(value: Value<T>): T => {
   let leaf = value.type;
   while (leaf.kind === 'array') leaf = leaf.item.type;
   return leaf;
