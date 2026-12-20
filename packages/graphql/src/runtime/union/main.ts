@@ -4,7 +4,7 @@ import type { TypeReader } from '../../read/main';
 import type { Invocation } from '../invocation/main';
 import { parseInvocation } from '../invocation/main';
 
-const TAG = '__typename';
+export const TAG = '__typename';
 export const isTypename = (name: string): boolean => name === TAG;
 
 /** `__typename` is runtime metadata for union resolution, not a GraphQL field. */
@@ -24,9 +24,6 @@ export const readTypename = (
     optional: Boolean(symbol.flags & reader.ts.SymbolFlags.Optional),
   };
 };
-
-export const typenameOf = (value: unknown): unknown =>
-  typeof value === 'object' && value !== null ? Reflect.get(value, TAG) : undefined;
 
 /** @throws {Error} */
 export const unionCheck = (

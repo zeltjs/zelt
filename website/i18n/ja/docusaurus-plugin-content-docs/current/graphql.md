@@ -736,6 +736,8 @@ Provider の入出力と Relation の入力には `Pick<Model, keys>` を直接�
 
 ## Schema-first {#schema-first}
 
+Schema-first の生成対象はオブジェクト型と組み込みスカラーです。SDL にカスタムスカラー、列挙型、ユニオン、インターフェース、入力オブジェクトが宣言されている場合、未使用でも実行定義・型ヘルパー・リゾルバ検査コードの生成時にエラーになります。
+
 既存の GraphQL スキーマ（SDL）を起点として開発する場合は、Schema-first モードを利用できます。
 
 ```graphql
@@ -764,13 +766,15 @@ import { readGraphqlArgs as $readGraphqlArgs, validateGraphqlArgs as $validateGr
 
 export const schema = { sdl: "type Query { product(id: ID!): Product }\ntype Product { id: ID!, name: String! }" } as const;
 
+type $Async<T> = PromiseLike<T>;
 namespace $Gql {
   export namespace Query {
     export namespace product {
       export type Args = {
     readonly id: string;
   };
-      export type Result = $Gql.Product | null;
+      export type Result = $Gql.Product<true> | null;
+      export type AsyncResult = $Async<Result>;
       export function args(): Args;
       export function args<Schema extends $StandardSchemaV1<unknown, Args>>(
         schema: Schema,
@@ -780,9 +784,9 @@ namespace $Gql {
       }
     }
   }
-  export type Product = {
-    readonly id: string;
-    readonly name: string;
+  export type Product<_$Methods extends boolean = false> = {
+    readonly id: string | (_$Methods extends true ? (args: { readonly [key: string]: never }) => string | globalThis.Promise<string> : never);
+    readonly name: string | (_$Methods extends true ? (args: { readonly [key: string]: never }) => string | globalThis.Promise<string> : never);
   };
 }
 export { $Gql as Gql };
@@ -810,13 +814,15 @@ import { readGraphqlArgs as $readGraphqlArgs, validateGraphqlArgs as $validateGr
 
 export const schema = { sdl: "type Query { product(id: ID!): Product }\ntype Product { id: ID!, name: String! }" } as const;
 
+type $Async<T> = PromiseLike<T>;
 namespace $Gql {
   export namespace Query {
     export namespace product {
       export type Args = {
     readonly id: string;
   };
-      export type Result = $Gql.Product | null;
+      export type Result = $Gql.Product<true> | null;
+      export type AsyncResult = $Async<Result>;
       export function args(): Args;
       export function args<Schema extends $StandardSchemaV1<unknown, Args>>(
         schema: Schema,
@@ -826,9 +832,9 @@ namespace $Gql {
       }
     }
   }
-  export type Product = {
-    readonly id: string;
-    readonly name: string;
+  export type Product<_$Methods extends boolean = false> = {
+    readonly id: string | (_$Methods extends true ? (args: { readonly [key: string]: never }) => string | globalThis.Promise<string> : never);
+    readonly name: string | (_$Methods extends true ? (args: { readonly [key: string]: never }) => string | globalThis.Promise<string> : never);
   };
 }
 export { $Gql as Gql };

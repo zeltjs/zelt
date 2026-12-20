@@ -11,3 +11,6 @@ export const reservedNames: ReadonlyMap<string, 'builtin' | 'root'> = new Map<
 ]);
 export const isPublicName = (name: string): boolean =>
   !name.startsWith('__') && /^[_A-Za-z][_0-9A-Za-z]*$/.test(name);
+
+export const isPrototypeKey = (key: string): boolean =>
+  Object.getOwnPropertyDescriptor(Object.prototype, key) !== undefined;

@@ -24,6 +24,7 @@ export type AnyGqlScalar = {
 };
 
 const MARKER = '__zeltGraphqlScalar';
+const ID_MARKER = '__zeltGraphqlId';
 
 /**
  * Marks a type as the GraphQL scalar `TName`. The schema generator reads this property through the
@@ -55,7 +56,7 @@ export type GqlOutput<TScalar> =
  * Plain `string` stays `String`; only properties declared with this type become `ID`.
  * The optional marker preserves the underlying type, including its brands.
  */
-export type ID<T extends string = string> = T & GqlScalarBrand<'ID'>;
+export type ID<T extends string = string> = T & { [ID_MARKER]?: 'ID' };
 
 /** A name a custom scalar may take: a GraphQL name that no built-in or root type uses. */
 const isCustomScalarName = (name: string): boolean =>
@@ -123,25 +124,20 @@ type Type = import('typescript').Type;
 
 const brandName = (member: Type, reader: TypeReader): Read<string> => {
   const property = reader.checker.getPropertyOfType(member, MARKER);
-  if (!property) return absent;
-  const value = reader.checker.getNonNullableType(reader.checker.getTypeOfSymbol(property));
-  return value.isStringLiteral()
-    ? ok(value.value)
-    : rejected(
-        `scalar brand must be one string literal; got ${reader.checker.typeToString(value)}`,
-      );
-};
-
-const validateName = (type: Type, name: string, reader: TypeReader): Read<string> => {
-  if (name === 'ID') {
-    return reader.checker.isTypeAssignableTo(type, reader.checker.getStringType())
-      ? ok(name)
+  if (!property) {
+    if (!reader.checker.getPropertyOfType(member, ID_MARKER)) return absent;
+    return reader.checker.isTypeAssignableTo(member, reader.checker.getStringType())
+      ? ok('ID')
       : rejected('ID must be a string');
   }
-  if (!isCustomScalarName(name)) {
-    return rejected(`invalid GraphQL scalar name ${name}`);
-  }
-  return ok(name);
+  const value = reader.checker.getNonNullableType(reader.checker.getTypeOfSymbol(property));
+  if (!value.isStringLiteral())
+    return rejected(
+      `scalar brand must be one string literal; got ${reader.checker.typeToString(value)}`,
+    );
+  return isCustomScalarName(value.value)
+    ? ok(value.value)
+    : rejected(`invalid GraphQL scalar name ${value.value}`);
 };
 
 /**
@@ -163,5 +159,5 @@ export const readScalarName = (type: Type, reader: TypeReader): Read<string> => 
   if (names.size > 1 || name === undefined) {
     return rejected(`mixes scalars ${[...names].join(', ')}`);
   }
-  return validateName(type, name, reader);
+  return ok(name);
 };

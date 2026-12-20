@@ -20,3 +20,10 @@ export const andThen = <T, U>(result: Result<T>, next: (value: T) => Result<U>):
 
 export const map = <T, U>(result: Result<T>, next: (value: T) => U): Result<U> =>
   result.kind === 'ok' ? ok(next(result.value)) : result;
+
+type Type = import('typescript').Type;
+export const awaited = (type: Type, reader: TypeReader): Type =>
+  reader.checker.getAwaitedType(type) ?? type;
+
+export const isPromiseLike = (type: Type, reader: TypeReader): boolean =>
+  awaited(type, reader) !== type;

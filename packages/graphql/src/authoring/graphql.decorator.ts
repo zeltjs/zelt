@@ -4,6 +4,20 @@ import { createClassDecorator, createMethodDecorator } from '@zeltjs/decorator-m
 
 export type GraphqlResolverClass = new (...args: never[]) => object;
 
+/** @throws {Error} */
+export const indexResolverClasses = (
+  resolvers: readonly GraphqlResolverClass[],
+): ReadonlyMap<string, GraphqlResolverClass> => {
+  const index = new Map<string, GraphqlResolverClass>();
+  for (const resolver of resolvers) {
+    const previous = index.get(resolver.name);
+    if (previous && previous !== resolver)
+      throw new Error(`Duplicate GraphQL resolver class name: ${resolver.name}`);
+    index.set(resolver.name, resolver);
+  }
+  return index;
+};
+
 // Presence of `schema` distinguishes a schema-first line from a code-first
 // one at the endpoint level: each graphql() endpoint independently opts into
 // schema-first by passing the generated codegen helper's `schema` export.

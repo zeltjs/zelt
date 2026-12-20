@@ -25,7 +25,7 @@ type Product {
     expect(generated).toContain('export namespace product');
     expect(generated).toContain('export type Args = {');
     expect(generated).toContain('readonly id: string;');
-    expect(generated).toContain('export type Result = $Gql.Product | null;');
+    expect(generated).toContain('export type Result = $Gql.Product<boolean> | null;');
     expect(generated).toContain('export function args(): Args;');
     expect(generated).toContain('readGraphqlArgs<Args>()');
   });
@@ -48,8 +48,8 @@ type Product {
     expect(generated).toContain('export namespace Mutation');
     expect(generated).toContain('export namespace renameProduct');
     expect(generated).toContain('readonly id: string;');
-    expect(generated).toContain('readonly name: string;');
-    expect(generated).toContain('export type Result = $Gql.Product;');
+    expect(generated).toContain('readonly name: string | (_$Methods extends true');
+    expect(generated).toContain('export type Result = $Gql.Product<boolean>;');
   });
 
   it('maps nullable, non-null and list GraphQL types to TypeScript types', () => {
@@ -64,9 +64,11 @@ type Product {
 }
 `);
 
-    expect(generated).toContain('readonly ids: readonly string[];');
-    expect(generated).toContain('export type Result = readonly $Gql.Product[];');
-    expect(generated).toContain('readonly tags: readonly (string | null)[] | null;');
+    expect(generated).toContain('readonly ids: readonly (string)[];');
+    expect(generated).toContain('export type Result = readonly ($Gql.Product<boolean>)[];');
+    expect(generated).toContain(
+      'readonly tags: readonly (string | null)[] | null | (_$Methods extends true',
+    );
   });
 
   it('fails clearly for unsupported custom scalars', () => {
@@ -151,7 +153,7 @@ it('renders root and object extensions from the resolved schema', () => {
     'type Query { ok: Boolean } extend type Query { item: Item! } type Item { id: ID! } extend type Item { name: String! }',
   );
   expect(generated).toContain('export namespace item');
-  expect(generated).toContain('readonly name: string;');
+  expect(generated).toContain('readonly name: string | (_$Methods extends true');
 });
 
 it.each(['default', 'class', 'constructor', 'toString'])(

@@ -5,8 +5,8 @@ import type { ValidatedModel, ValidatedModelGraph } from '../model-contract/main
 import { isModelType } from '../references/main';
 import { matchesOutputType } from '../value/main';
 
-/** @throws {Error} from model-schema.lib.ts:validateModelFieldNames */
-const validateModelFieldNames = (
+/** @throws {Error} from model-schema.lib.ts:validateModelFields */
+const validateModelFields = (
   name: string,
   model: ValidatedModel,
   fields: ReturnType<GraphQLObjectType['getFields']>,
@@ -17,7 +17,9 @@ const validateModelFieldNames = (
       .map((property) => property.name),
     ...[...model.sources].flatMap(([key, source]) => (source.kind === 'relation' ? [key] : [])),
   ]);
-  for (const field of Object.keys(fields)) {
+  for (const [field, definition] of Object.entries(fields)) {
+    if (definition.args.length)
+      throw new Error(`GraphQL model field ${name}.${field} cannot have arguments`);
     if (!allowed.has(field)) throw new Error(`Unexpected GraphQL model field: ${name}.${field}`);
   }
 };
@@ -34,7 +36,7 @@ export const validateGraphqlModelSchema = (
     if (!(type instanceof GraphQLObjectType))
       throw new Error(`GraphQL model type missing: ${name}`);
     const fields = type.getFields();
-    validateModelFieldNames(name, model, fields);
+    validateModelFields(name, model, fields);
     validateRelations(name, model, fields);
     for (const property of model.properties.filter((p) => p.visibility === 'public')) {
       const field = fields[property.name];

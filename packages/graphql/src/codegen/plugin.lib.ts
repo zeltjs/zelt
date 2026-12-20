@@ -91,6 +91,7 @@ const toSerializableRuntime = (
   runtime: GraphqlRuntimeManifest,
 ): Omit<GraphqlRuntimeManifest, 'scalars'> => ({
   schemaSdl: runtime.schemaSdl,
+  ...(runtime.objectFields && { objectFields: runtime.objectFields }),
   bindings: runtime.bindings,
   ...(runtime.referenceTypes && { referenceTypes: runtime.referenceTypes }),
   ...(runtime.models !== undefined && { models: runtime.models }),

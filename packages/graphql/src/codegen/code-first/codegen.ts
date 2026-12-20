@@ -95,7 +95,7 @@ const registerRootMethod = async (
   options: GenerateSdlOptions,
 ): Promise<void> => {
   const { resolver: resolverName, kind, fieldName } = method;
-  if (!hasOnlyOptionalParameters(method.declaration, 0))
+  if (!hasOnlyOptionalParameters(method, 0))
     throw new Error(
       `${resolverName}.${method.name}: ${kind} parameters require defaults; use args(schema) for GraphQL arguments`,
     );
@@ -146,6 +146,7 @@ export const generateGraphqlRuntimeForResolvers = async (
   validateReferenceTypes(schema, graph, referenceTypes);
   return {
     schemaSdl,
+    objectFields: 'data',
     bindings: state.bindings,
     ...(Object.keys(graph.models).length
       ? {

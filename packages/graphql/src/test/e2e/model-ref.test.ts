@@ -458,3 +458,70 @@ it('reuses the supplied reference ID across aliases and isolates invalid list en
   expect(result.errors?.[0]?.path).toEqual(['link', 'siblings', 1]);
   expect((await invalid({ query: '{link{label}}' })).data).toEqual({ link: { label: 'accepted' } });
 });
+
+@Resolver()
+class ExplicitReceiver {
+  @Query() account(this: ExplicitReceiver): Ref {
+    return { id: 'a' };
+  }
+  @ResolveMultiField() details(
+    this: ExplicitReceiver,
+    row: Pick<Account, 'id'>,
+  ): Pick<Account, 'name'> {
+    return { name: row.id };
+  }
+}
+it('does not count a TypeScript this parameter as a resolver argument', async () => {
+  const resolvers = [ExplicitReceiver];
+  const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers,
+    resolveResolver: () => new ExplicitReceiver(),
+  });
+  expect(await execute({ query: '{account{name}}' })).toEqual({ data: { account: { name: 'a' } } });
+});
+@Resolver()
+class RestBatch {
+  @Query() account(): Ref {
+    return { id: 'a' };
+  }
+  @ResolveMultiField() details(...rows: Pick<Account, 'id'>[]): Map<string, Pick<Account, 'name'>> {
+    return new Map(rows.map((row) => [row.id, { name: row.id }]));
+  }
+}
+it('requires a single parent array instead of variadic batch arguments', async () => {
+  await expect(generateGraphqlRuntimeForResolvers([RestBatch], { tsconfig })).rejects.toThrow(
+    'rest parameter',
+  );
+});
+
+@Resolver()
+class SharedRows {
+  constructor(private readonly row: Account) {}
+  @Query() account(): Ref {
+    return this.row;
+  }
+  @ResolveMultiField() name(_row: Pick<Account, 'id'>): Pick<Account, 'name'> {
+    return this.row;
+  }
+}
+it('shares the ID of a reference also returned as the provider row', async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers([SharedRows], { tsconfig });
+  let reads = 0;
+  const resolver = new SharedRows({
+    name: 'Ada',
+    get id() {
+      return String(++reads);
+    },
+  });
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [SharedRows],
+    resolveResolver: () => resolver,
+  });
+  expect(await execute({ query: '{account{id name}}' })).toEqual({
+    data: { account: { id: '1', name: 'Ada' } },
+  });
+  expect(reads).toBe(1);
+});

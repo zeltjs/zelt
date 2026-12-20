@@ -1,6 +1,6 @@
 import type { Result, TypeReader } from '../../../../read/main';
-import { ok, rejected } from '../../../../read/main';
-import { isPromiseLike, mapEntry } from '../typescript/main';
+import { isPromiseLike, ok, rejected } from '../../../../read/main';
+import { mapEntry } from '../typescript/main';
 import type { Parent } from './parent.lib';
 
 type Type = import('typescript').Type;

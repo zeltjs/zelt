@@ -2,7 +2,13 @@ import type { ZeltPrebuilt } from '@zeltjs/core';
 import { createApp, http } from '@zeltjs/core';
 import { describe, expect, it } from 'vitest';
 import type { GeneratedGraphqlRuntime } from '../../index';
-import { computeGraphqlPrebuiltHash, graphql, Query, Resolver } from '../../index';
+import {
+  computeGraphqlPrebuiltHash,
+  executeGraphqlRequest,
+  graphql,
+  Query,
+  Resolver,
+} from '../../index';
 
 const toGraphqlPrebuilt = async (
   path: string,
@@ -172,4 +178,24 @@ it('lets GraphQL resolve object methods on the original parent', async () => {
   } finally {
     await app.shutdown();
   }
+});
+
+it('does not assimilate a synchronous resolver instance with a then method', async () => {
+  class Status {
+    // biome-ignore lint/suspicious/noThenProperty: This is the resolver method selected by the query.
+    then(...args: unknown[]) {
+      if (args.length) throw new Error('resolver instance was awaited');
+      return 'ok';
+    }
+  }
+  const result = await executeGraphqlRequest({
+    runtime: {
+      schemaSdl: 'type Query { status:String! }',
+      bindings: { Query: { status: { resolver: 'Status', method: 'then', resultMode: 'sync' } } },
+    },
+    resolvers: [Status],
+    resolveResolver: () => new Status(),
+    request: { query: '{status}' },
+  });
+  expect(result).toEqual({ data: { status: 'ok' } });
 });

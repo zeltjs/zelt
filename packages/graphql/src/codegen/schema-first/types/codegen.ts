@@ -9,6 +9,7 @@ import {
   isObjectType,
   isScalarType,
 } from 'graphql';
+import { declaresThenField } from '../../../runtime/invocation/main';
 import { computeSchemaSdlHash, upsertGraphqlCodegenManifestEntry } from '../manifest/main';
 import { readHelperSchema } from './main';
 
@@ -31,6 +32,7 @@ export type SchemaFirstCodegenResult = {
 };
 
 type TypeRenderOptions = {
+  readonly methods?: 'boolean' | '_$Methods';
   readonly nullable: boolean;
 };
 
@@ -44,8 +46,8 @@ const writeIfChanged = async (path: string, content: string): Promise<boolean> =
 };
 
 /** @throws {Error} */
-const renderNamedType = (type: GraphQLType): string => {
-  if (isObjectType(type)) return `$Gql.${type.name}`;
+const renderNamedType = (type: GraphQLType, methods: TypeRenderOptions['methods']): string => {
+  if (isObjectType(type)) return `$Gql.${type.name}<${methods ?? 'false'}>`;
   if (isScalarType(type)) {
     const scalar = BUILTIN_SCALARS.get(type.name);
     if (scalar) return scalar;
@@ -54,19 +56,16 @@ const renderNamedType = (type: GraphQLType): string => {
   throw new Error(`Schema-first codegen does not support GraphQL type "${String(type)}" yet.`);
 };
 
-const parenthesizeArrayElement = (type: string): string =>
-  type.includes(' | ') ? `(${type})` : type;
-
 /** @throws {Error} */
 const renderType = (type: GraphQLType, options: TypeRenderOptions): string => {
   if (isNonNullType(type)) {
-    return renderType(type.ofType, { nullable: false });
+    return renderType(type.ofType, { ...options, nullable: false });
   }
 
   const nullable = options.nullable;
   const rendered = isListType(type)
-    ? `readonly ${parenthesizeArrayElement(renderType(type.ofType, { nullable: true }))}[]`
-    : renderNamedType(type);
+    ? `readonly (${renderType(type.ofType, { ...options, nullable: true })})[]`
+    : renderNamedType(type, options.methods);
 
   return nullable ? `${rendered} | null` : rendered;
 };
@@ -87,18 +86,25 @@ const renderArgsType = (field: GraphQLField<unknown, unknown>): string => {
   return ['{', ...args.map((arg) => renderInputField(arg)), '  }'].join('\n');
 };
 
+const resolvedType = (type: GraphQLField<unknown, unknown>['type'], result: string): string =>
+  declaresThenField(type) ? `$Resolved<${result}>` : result;
+
 /** @throws {Error} */
 const renderObjectField = (field: GraphQLField<unknown, unknown>): string => {
-  return `    readonly ${field.name}: ${renderType(field.type, {
-    nullable: true,
-  })};`;
+  const result = renderType(field.type, { nullable: true, methods: '_$Methods' });
+  const resolved = resolvedType(field.type, result);
+  const asyncResult = ` | globalThis.Promise<${resolved}>`;
+  const method = field.args.length
+    ? ` | ((args: ${renderArgsType(field)}) => ${result}${asyncResult})`
+    : ` | (_$Methods extends true ? (args: ${renderArgsType(field)}) => ${result}${asyncResult} : never)`;
+  return `    readonly ${field.name}: ${result}${method};`;
 };
 
 /** @throws {Error} */
 const renderObjectType = (type: GraphQLObjectType): string => {
   const fields = Object.values(type.getFields());
   return [
-    `  export type ${type.name} = {`,
+    `  export type ${type.name}<_$Methods extends boolean = false> = {`,
     ...fields.map((field) => renderObjectField(field)),
     '  };',
   ].join('\n');
@@ -109,7 +115,8 @@ const renderOperationField = (field: GraphQLField<unknown, unknown>): string =>
   [
     `    export namespace ${field.name} {`,
     `      export type Args = ${renderArgsType(field)};`,
-    `      export type Result = ${renderType(field.type, { nullable: true })};`,
+    `      export type Result = ${renderType(field.type, { nullable: true, methods: 'boolean' })};`,
+    `      export type AsyncResult = $Async<${resolvedType(field.type, 'Result')}>;`,
     '      export function args(): Args;',
     '      export function args<Schema extends $StandardSchemaV1<unknown, Args>>(',
     '        schema: Schema,',
@@ -148,6 +155,14 @@ export const renderSchemaFirstCodegen = (schemaSdl: string): string => {
     `export const schema = { sdl: ${JSON.stringify(schemaSdl)} } as const;`,
     '',
     // GraphQL names cannot contain $, so user fields cannot shadow internal references.
+    'type $Async<T> = PromiseLike<T>;',
+    [query, mutation, ...objectTypes]
+      .filter(isObjectType)
+      .some((type) =>
+        Object.values(type.getFields()).some((field) => declaresThenField(field.type)),
+      )
+      ? 'type $Resolved<T> = T extends { readonly then: infer F } ? T & { readonly then: Exclude<F, (...args: never[]) => unknown> } : T;'
+      : undefined,
     'namespace $Gql {',
     renderOperationNamespace('Query', query),
     renderOperationNamespace('Mutation', mutation),

@@ -16,6 +16,7 @@ import {
   request,
 } from '@zeltjs/core';
 import type { GqlSchemaRef, GraphqlResolverClass } from '../../authoring/graphql.decorator';
+import { indexResolverClasses } from '../../authoring/graphql.decorator';
 import { indexGqlScalars } from '../../authoring/scalar/main';
 import type { CreateGraphqlExecutorOptions, GraphqlExecution } from '../execution/main';
 import { createGraphqlExecution } from '../execution/main';
@@ -98,7 +99,7 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
     this.path = options.path;
     if (options.name !== undefined) assertValidGraphqlName(options.name);
     this.key = options.name ?? GRAPHQL_FEATURE_KEY;
-    this.validateUniqueResolverNames(options.resolvers);
+    indexResolverClasses(options.resolvers);
     const GraphqlEndpointController = this.createController();
     this.controller = GraphqlEndpointController;
     controllerMetadata.set(GraphqlEndpointController, {
@@ -108,17 +109,6 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
       ...(options.scalars && { scalars: options.scalars }),
       ...(options.schema !== undefined && { schema: options.schema }),
     });
-  }
-
-  /** @throws {Error} */
-  private validateUniqueResolverNames(resolvers: readonly GraphqlResolverClass[]): void {
-    const seen = new Set<string>();
-    for (const resolver of resolvers) {
-      if (seen.has(resolver.name)) {
-        throw new Error(`Duplicate GraphQL resolver class name: ${resolver.name}`);
-      }
-      seen.add(resolver.name);
-    }
   }
 
   readonly featureClasses = (): readonly ControllerClass[] => [

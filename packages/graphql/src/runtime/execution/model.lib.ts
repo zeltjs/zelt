@@ -1,10 +1,11 @@
 import DataLoader from 'dataloader';
-import { readModelRefId } from '../../authoring/model-ref/main';
+import { createReferenceResolver } from '../../authoring/model-ref/main';
 import type { MethodResult } from '../invocation/main';
 import { observeNativePromise } from '../invocation/main';
 import type { GraphqlModelBinding, ModelResolver } from '../model.types';
 import type { FieldSource, ValidatedModelGraph } from '../model-contract/main';
-import { readOwnEntry } from './record.lib';
+import { isPrototypeKey } from '../names/main';
+import { hasDataProperty, readOwnEntry } from './record.lib';
 
 type Source = Readonly<Record<string, unknown>>;
 
@@ -42,24 +43,17 @@ const oncePerId = <Key, T>(
   }
   const existing = rows.get(id);
   if (existing) return existing;
-  const pending = load();
+  // Publish the pending row before following dependencies, regardless of graph depth.
+  const pending = Promise.resolve().then(load);
   rows.set(id, pending);
   return pending;
 };
 
 type RootExecution = {
   readonly options: Options;
+  readonly resolveReference: ReturnType<typeof createReferenceResolver>;
   readonly results: Cache<ModelResolver, ReadField>;
   readonly fields: Map<ModelResolver, BatchFieldLoader>;
-};
-
-/**
- * @throws {Error} from model.lib.ts:identity
- */
-const identity = (value: unknown): string => {
-  const result = readModelRefId(value);
-  if (result.kind === 'rejected') throw new Error(result.reason);
-  return result.value;
 };
 
 /** @throws {Error} from model.lib.ts:nativeMap */
@@ -99,12 +93,12 @@ const rejectPromiseMapValues = (values: Iterable<unknown>): void => {
 };
 
 /** @throws {Error} */
-const requireData = (model: string, id: string, value: unknown): object => {
+const requireData = (root: RootExecution, model: string, id: string, value: unknown): object => {
   if (value === null || value === undefined)
     throw new Error(`GraphQL provider returned no data for a requested ${model} id`);
   if (typeof value !== 'object' || Array.isArray(value))
     throw new Error('GraphQL model data must be an object');
-  if (Reflect.has(value, 'id') && identity(value) !== id)
+  if (Reflect.has(value, 'id') && root.resolveReference(value).id !== id)
     throw new Error(`GraphQL provider returned a mismatched id for ${model}`);
   return value;
 };
@@ -116,7 +110,7 @@ const readRow = (row: object): ReadField => {
     const previous = slots.get(name);
     if (previous) return previous;
     const slot = Promise.resolve().then(() => {
-      if (!Reflect.has(row, name)) return { present: false, value: undefined };
+      if (!hasDataProperty(row, name)) return { present: false, value: undefined };
       const value: unknown = Reflect.get(row, name);
       return { present: true, value };
     });
@@ -171,7 +165,7 @@ const invokeField = async (
   args: Readonly<Record<string, unknown>>,
 ): Promise<MethodResult> => {
   const binding = descriptor.invocation;
-  const input = await dependencies(root, typeName, id, descriptor.dependencies);
+  const { input } = await dependencies(root, typeName, id, descriptor.dependencies);
   if (descriptor.mode === 'single') return root.options.invoke(binding, [input], args);
   const entry = batchField(root, descriptor, args);
   entry.parents.set(id, input);
@@ -198,7 +192,7 @@ const readProperty = async (
       owner.kind === 'relation' ? args : {},
     );
     if (owner.kind === 'relation') return () => Promise.resolve({ present: true, value });
-    return readRow(requireData(model, id, value));
+    return readRow(requireData(root, model, id, value));
   });
   return read(name);
 };
@@ -209,28 +203,43 @@ const dependencies = async (
   model: string,
   id: string,
   names: readonly string[],
-): Promise<Source> => {
+): Promise<{ readonly input: Source }> => {
   const slots = await Promise.all(names.map((name) => readProperty(root, model, id, name, {})));
-  return Object.fromEntries(
-    names.flatMap((name, index) => (slots[index]?.present ? [[name, slots[index].value]] : [])),
+  // An inherited method must not fill in a missing selected property.
+  const shadowsPrototype = names.some(
+    (name, index) => !slots[index]?.present && isPrototypeKey(name),
   );
+  const input: Record<string, unknown> = shadowsPrototype ? { __proto__: null } : {};
+  names.forEach((name, index) => {
+    const slot = slots[index];
+    if (slot?.present)
+      Object.defineProperty(input, name, {
+        value: slot.value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+  });
+  return { input };
 };
 
 /** Each root field owns its loaders and model results. */
 export const createGraphqlModelExecution = (options: Options) => {
   const root: RootExecution = {
     options,
+    resolveReference: createReferenceResolver(),
     results: new Map(),
     fields: new Map(),
   };
   return {
+    resolveReference: root.resolveReference,
     resolveField: async (
       typeName: string,
       fieldName: string,
       parent: unknown,
       args: Readonly<Record<string, unknown>>,
     ): Promise<MethodResult> => {
-      const id = identity(parent);
+      const { id } = root.resolveReference(parent);
       const { value } = await readProperty(root, typeName, id, fieldName, args);
       return { value };
     },

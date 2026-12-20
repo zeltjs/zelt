@@ -1,7 +1,7 @@
 import { createMethodDecorator } from '@zeltjs/decorator-metadata';
 import { expect, it } from 'vitest';
 import { generateGraphqlRuntimeForResolvers } from '../../codegen/codegen';
-import type { GqlOutput, ModelRef } from '../../index';
+import type { GqlOutput, ID, ModelRef } from '../../index';
 import {
   createGraphqlExecutor,
   gqlScalar,
@@ -435,3 +435,120 @@ it('leaves no unhandled rejection when a non-null item aborts a nested list', as
   expect(result.errors?.map((error) => error.path)).toEqual([['matrix', 0, 0]]);
   await new Promise<void>((resolve) => setImmediate(resolve));
 });
+
+type PrivateUser = { id: string; name: string };
+const masked = gqlScalar('MaskedUser', { serialize: (_value: ModelRef<PrivateUser>) => 'masked' });
+type Masked = GqlOutput<typeof masked>;
+@Resolver()
+class MaskedUsers {
+  @Query() maskedUser(): Masked {
+    return { id: 'secret' };
+  }
+  @Query() user(): ModelRef<PrivateUser> {
+    return { id: 'public' };
+  }
+  @ResolveMultiField() name(_row: Pick<PrivateUser, 'id'>): Pick<PrivateUser, 'name'> {
+    return { name: 'Ada' };
+  }
+}
+it('respects scalar output even when the codec consumes a model reference', async () => {
+  const resolvers = [MaskedUsers];
+  const runtime = await generateGraphqlRuntimeForResolvers(resolvers, {
+    tsconfig,
+    scalars: [masked],
+  });
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers,
+    resolveResolver: () => new MaskedUsers(),
+  });
+  expect(await execute({ query: '{maskedUser user{name}}' })).toEqual({
+    data: { maskedUser: 'masked', user: { name: 'Ada' } },
+  });
+  expect((await execute({ query: '{maskedUser{id}}' })).errors).toHaveLength(1);
+});
+
+type PrivateGroup = { id: string; owner: PrivateUser };
+@Resolver()
+class MaskedRelation {
+  @Query() group(): ModelRef<PrivateGroup> {
+    return { id: 'g' };
+  }
+  @Relation() owner(_row: Pick<PrivateGroup, 'id'>): Masked {
+    return { id: 'secret' };
+  }
+}
+it('rejects a scalar as the result of a model relation', async () => {
+  await expect(
+    generateGraphqlRuntimeForResolvers([MaskedUsers, MaskedRelation], {
+      tsconfig,
+      scalars: [masked],
+    }),
+  ).rejects.toThrow('must return ModelRef');
+});
+
+const maskedId = gqlScalar('MaskedId', { serialize: (id: ID) => id.slice(-2) });
+type MaskedId = GqlOutput<typeof maskedId>;
+type Payload = { user: ModelRef<PrivateUser>; code: EpochMillis };
+@Resolver()
+class Payloads {
+  @Query() payload(): Payload {
+    return Object.assign(() => 0, { user: { id: '1' }, code: 12 });
+  }
+}
+@Resolver()
+class Identifiers {
+  @Query() identifiers(): { raw: ID; masked: MaskedId } {
+    const id: ID = 'user-42';
+    return { raw: id, masked: id };
+  }
+}
+it('serializes an ID through the declared outer scalar', async () => {
+  const resolvers = [Identifiers];
+  const runtime = await generateGraphqlRuntimeForResolvers(resolvers, {
+    tsconfig,
+    scalars: [maskedId],
+  });
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers,
+    resolveResolver: () => new Identifiers(),
+  });
+  expect(await execute({ query: '{identifiers{raw masked}}' })).toEqual({
+    data: { identifiers: { raw: 'user-42', masked: '42' } },
+  });
+});
+it('reads references and scalar properties on callable sources', async () => {
+  const resolvers = [Payloads, MaskedUsers];
+  const runtime = await generateGraphqlRuntimeForResolvers(resolvers, {
+    tsconfig,
+    scalars: [millis, masked],
+  });
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers,
+    resolveResolver: (resolver) => new resolver(),
+  });
+  expect(await execute({ query: '{payload{user{id} code}}' })).toEqual({
+    data: { payload: { user: { id: '1' }, code: 'ms:12' } },
+  });
+});
+
+const reserved = gqlScalar('ID', { serialize: (_id: string) => 'masked' });
+@Resolver()
+class ReservedId {
+  @Query() token(): GqlOutput<typeof reserved> {
+    return 'secret';
+  }
+}
+it.each([true, false])(
+  'rejects reserved custom scalar names (registered=%s)',
+  async (registered) => {
+    await expect(
+      generateGraphqlRuntimeForResolvers([ReservedId], {
+        tsconfig,
+        scalars: registered ? [reserved] : [],
+      }),
+    ).rejects.toThrow('invalid GraphQL scalar name ID');
+  },
+);

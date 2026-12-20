@@ -1,5 +1,5 @@
 import { inject } from '@zeltjs/core';
-import { args, IsTypeOf, Query, Resolver } from '@zeltjs/graphql';
+import { args, Query, Resolver } from '@zeltjs/graphql';
 import { CartService } from '../cart/cart.service';
 import type { CartPublic } from '../cart/cart.types';
 import { CatalogService } from '../catalog/catalog.service';
@@ -42,16 +42,6 @@ export class StorefrontResolver {
   @Query()
   featuredProducts(): readonly ProductPublic[] {
     return this.catalogService.featuredProducts();
-  }
-
-  @IsTypeOf<ProductPublic>()
-  isProduct(value: unknown): boolean {
-    return this.catalogService.listProducts().some((product) => product === value);
-  }
-
-  @IsTypeOf<CategoryPublic>()
-  isCategory(value: unknown): boolean {
-    return this.catalogService.listCategories().some((category) => category === value);
   }
 
   @Query()

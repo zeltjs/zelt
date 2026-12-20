@@ -1,6 +1,6 @@
 import type { Read, TypeReader } from '../../../../read/main';
 import { absent, ok, rejected } from '../../../../read/main';
-import { hasOnlyOptionalParameters } from '../../inspection/parameters/main';
+import { hasOnlyOptionalParameters, positionalParameters } from '../../inspection/parameters/main';
 import type { ModelMethod } from '../../resolver.types';
 import type { PickRef } from '../selection/main';
 import { readPick } from '../selection/main';
@@ -12,7 +12,9 @@ export type Parent = { readonly ref: PickRef; readonly batch: boolean };
 // The parent is the only input of a field method; GraphQL arguments are not part of the contract.
 const parameterProblem = (method: ModelMethod): string | undefined => {
   if (method.hasArgs) return 'args() is not supported on model field methods';
-  return hasOnlyOptionalParameters(method.declaration, 1)
+  if (positionalParameters(method)[0]?.dotDotDotToken)
+    return 'a model parent cannot be a rest parameter';
+  return hasOnlyOptionalParameters(method, 1)
     ? undefined
     : 'additional parameters require defaults';
 };

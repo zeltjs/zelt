@@ -1,9 +1,9 @@
 import type { CategoryPublic, Product, ProductPublic } from './catalog.types';
 
 export const catalogCategories: readonly CategoryPublic[] = [
-  { slug: 'lighting', title: 'Lighting' },
-  { slug: 'stationery', title: 'Stationery' },
-  { slug: 'storage', title: 'Storage' },
+  { __typename: 'CategoryPublic', slug: 'lighting', title: 'Lighting' },
+  { __typename: 'CategoryPublic', slug: 'stationery', title: 'Stationery' },
+  { __typename: 'CategoryPublic', slug: 'storage', title: 'Storage' },
 ];
 
 const products: readonly Product[] = [
@@ -40,6 +40,7 @@ const toProductPublic = (product: Product): ProductPublic => {
   const category = catalogCategories.find((item) => item.slug === product.category);
   return {
     ...product,
+    __typename: 'ProductPublic',
     displayName: `${product.name} - ${category?.title ?? product.category}`,
     availabilityLabel: availabilityLabel(product),
   };

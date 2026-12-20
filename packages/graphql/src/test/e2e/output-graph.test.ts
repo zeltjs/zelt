@@ -156,6 +156,12 @@ class Profiles {
   @Query() profile(): Profile {
     return new Profile('1', 'key', 'salt');
   }
+  @Query() view(): Readonly<Profile> {
+    return this.profile();
+  }
+  @Query() selected(): Pick<Profile, 'id' | 'valid' | 'nickname'> {
+    return this.profile();
+  }
 }
 it('exposes public properties and getters, not methods, setters or hidden members', async () => {
   const runtime = await generate(Profiles);
@@ -168,6 +174,11 @@ it('exposes public properties and getters, not methods, setters or hidden member
   expect(await execute({ query: '{profile{id valid}}' })).toEqual({
     data: { profile: { id: '1', valid: true } },
   });
+  const projected = await execute({ query: '{view{id valid} selected{id valid}}' });
+  expect(projected).toEqual({
+    data: { view: { id: '1', valid: true }, selected: { id: '1', valid: true } },
+  });
+  expect(runtime.schemaSdl).not.toMatch(/\b(?:nickname|greet):/);
   const denied = await execute({ query: '{profile{token salt}}' });
   expect(denied.errors?.map((e) => e.message)).toEqual([
     expect.stringContaining('Cannot query field "token"'),

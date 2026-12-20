@@ -238,7 +238,12 @@ original TypeScript literals. Providers and their dependencies use those values,
 and GraphQL converts them to enum names at the output boundary. Each union
 member records its tag or check method. Startup rejects incomplete definitions.
 
-Regenerate prebuilt files after upgrading. TypeScript checks provider return types.
+Regenerate prebuilt files after upgrading. Old direct root bindings lack
+`resultMode` and retain JavaScript's automatic thenable resolution. Regeneration
+lets Zelt distinguish synchronous data from a declared `PromiseLike`.
+A legacy root binding whose output declares a `then` field requires a rebuild
+before startup because it lacks this distinction.
+TypeScript checks provider return types.
 Zelt passes selected properties to dependent providers unchanged, preserving the
 difference between an absent property and an explicit `undefined`. Private
 properties have no GraphQL type. GraphQL applies output coercion and nullability
@@ -253,6 +258,11 @@ Replace `gqlScalar<T>(name, codec)` with `gqlScalar(name, codec)` and annotate
 the serializer parameter with `T`. Register each codec in `graphql({ scalars })`
 and regenerate prebuilt files. This replaces `scalarResolver` and `scalarRefs`. The same scalar markers apply to direct outputs.
 The generated module stores data only. Codecs come from the live endpoint.
+Use the same scalar declaration for `GqlOutput` and endpoint registration.
+The scalar name is the lookup key. TypeScript erases the codec's argument type,
+so registering a different codec under that name can cause a runtime error.
+A `GqlOutput` is serialized as a scalar even if its codec accepts a `ModelRef`.
+Use a provider for such fields. A relation must return a model reference.
 
 The [GraphQL guide](https://zeltjs.com/docs/graphql) defines the model contract,
 nullability, batching behavior, and source examples. Legacy resolvers without
@@ -273,7 +283,9 @@ A projected type such as `Pick<User, 'name'>` can be shared if TypeScript retain
 a name for it. Distinct resolved types that request the same GraphQL name cause
 a generation error.
 
-Only public properties and getters become fields. Each object needs at least
+Code-first reads public properties and getters as data. It never calls a
+function stored in a field to compute the field value. Regenerate prebuilt
+files to apply this behavior. Each object needs at least
 one field. A single string literal, including `'active' | null`, maps to
 String. Two or more string literals form an enum. The non-null type supplies
 the name when available. Otherwise codegen uses a name retained on the
@@ -323,7 +335,10 @@ argument identifies one concrete union member. It takes one `unknown` and
 returns `boolean` or `Promise<boolean>`. Define at most one check per object
 type. If a member declares `__typename`, the property must be required even
 when a check is registered. Checks run only for union values without a
-tag. A field returning a specific object type needs no runtime type check.
+tag. The first matching member in SDL order wins. Code-first sorts members
+by name. Make checks mutually exclusive or return an explicit tag when a
+value could match multiple types. A field returning a specific object type
+needs no runtime type check.
 
 Regenerate prebuilt files after migrating from field-based inference. A
 union of `ModelRef<Model>` references is unsupported. Code-first GraphQL
@@ -331,7 +346,7 @@ methods cannot be overloaded. Only the method's outer return value may
 be asynchronous. Resolve promises inside objects and lists before returning.
 
 A method declared to always return a promise can return a `PromiseLike<T>`.
-When a provider can return either a row or a promise, use a native promise
+When a resolver can return either data or a promise, declare the async branch as `Promise<T>` and use a native promise
 for its asynchronous branch. Zelt checks for native promises without reading
 a synchronous row's `then` property. For a custom thenable, declare the method
 as always asynchronous and wrap synchronous results in a promise.
@@ -489,6 +504,13 @@ and a `schema` export (`{ sdl }`) that identifies this schema. It also upserts
 an entry into `<cwd>/.zelt/graphql-codegen.json`, pairing the schema's content
 hash with this helper's path — `graphqlPlugin()` uses that pairing later to
 find where to write resolverChecks for an endpoint (see Build flow below).
+
+Use `Gql.Product` for plain data and `Gql.Query.product.Result` for resolver
+results. The result type also accepts methods for fields without arguments,
+including methods on nested objects. Use `Gql.Query.product.AsyncResult`
+for a method that always returns a PromiseLike. Generated checks compare
+the declared return type directly with these two alternatives. Regenerate
+schema-first helpers before rebuilding with the updated checks.
 
 Resolvers use generated `Gql` helpers:
 
@@ -699,16 +721,26 @@ to embed type fingerprints.
 
 - Schema-first codegen currently supports built-in scalars, object types,
   `Query`, and `Mutation`.
-- Custom scalars, enums, unions, interfaces, and input objects are intentionally
-  limited or deferred.
-- Schema-first support for custom scalar codecs and named unions is still
-  limited and will be expanded separately.
-- Root `Query` and `Mutation` fields must have resolver bindings.
+- Runtime manifest generation, TypeScript helper generation, and resolver
+  checks reject SDL declaring custom scalars, enums, unions, interfaces,
+  or input objects before emitting artifacts. This includes unused declarations.
+- Root `Query` and `Mutation` fields must have resolver bindings. Zelt reserves
+  these types for operation roots. A field cannot return a root type directly,
+  in a list, or through an abstract type.
 - The TypeScript helper requires valid namespace and type names. It rejects
   inherited names such as `constructor` on root fields because namespace
   initialization would modify an inherited value. This restriction applies
   only when generating the helper and its checks.
-- Object fields may rely on GraphQL default field resolution.
+- Object fields use GraphQL default field resolution. An argument-bearing
+  field can hold a constant value or a method that receives the arguments
+  for that selection. For example, `price({ currency })` can return a different
+  price for each alias. Return objects with a callable `then` field synchronously.
+  JavaScript calls that method during Promise resolution regardless of the
+  GraphQL arguments. Use a data value such as `then: 'later'` in async results.
+  For asynchronous nested methods return a native Promise. Wrap lazy queries
+  with `Promise.resolve(query)` inside the method. Zelt cannot distinguish
+  a structural Promise from ordinary data with the same methods. Resolve
+  asynchronous properties before returning a data object.
 - Generated `Gql.Query.<field>.args()` helpers are the main schema-first args
   API.
 - User-facing `args<T>()` is intentionally not supported.

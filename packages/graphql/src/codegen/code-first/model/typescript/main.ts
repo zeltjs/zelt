@@ -51,12 +51,6 @@ export const readModelName = (type: Type, reader: TypeReader): Result<string> =>
   return ok(name);
 };
 
-export const awaited = (type: Type, reader: TypeReader): Type =>
-  reader.checker.getAwaitedType(type) ?? type;
-
-export const isPromiseLike = (type: Type, reader: TypeReader): boolean =>
-  awaited(type, reader) !== type;
-
 /** Splits `T | null | undefined` into `T` and whether `null` / `undefined` were present. */
 export const withoutNullish = (
   type: Type,
@@ -95,23 +89,32 @@ export const mapEntry = (type: Type, reader: TypeReader): readonly [Type, Type] 
   return key && value ? [key, value] : undefined;
 };
 
-/**
- * A member is exposed when it is public data: a property or a getter.
- * Methods, setter-only accessors, symbol-keyed members and members hidden by `private`,
- * `protected` or `#` are behavior or internals, not fields.
- */
+const isDataDeclaration = (
+  declaration: import('typescript').Declaration,
+  ts: TypeReader['ts'],
+): boolean =>
+  ts.isPropertyDeclaration(declaration) ||
+  ts.isPropertySignature(declaration) ||
+  ts.isParameterPropertyDeclaration(declaration, declaration.parent) ||
+  ts.isPropertyAssignment(declaration) ||
+  ts.isShorthandPropertyAssignment(declaration) ||
+  ts.isGetAccessorDeclaration(declaration);
+
 export const isOutputMember = (
   member: import('typescript').Symbol,
   { ts }: TypeReader,
 ): boolean => {
-  if (member.name.startsWith('__@')) return false;
-  if (!(member.flags & (ts.SymbolFlags.Property | ts.SymbolFlags.GetAccessor))) return false;
-  const hidden = ts.ModifierFlags.Private | ts.ModifierFlags.Protected;
-  return !member.declarations?.some((declaration) => {
+  if (String(member.getEscapedName()).startsWith('__@')) return false;
+
+  // Mapped properties may retain the original declaration but lose its symbol flags.
+  const declarations = member.getDeclarations();
+  if (!declarations?.length) return Boolean(member.flags & ts.SymbolFlags.Property);
+
+  return declarations.some((declaration) => {
+    const hidden = ts.ModifierFlags.Private | ts.ModifierFlags.Protected;
+    if (ts.getCombinedModifierFlags(declaration) & hidden) return false;
     const name = ts.getNameOfDeclaration(declaration);
-    return (
-      Boolean(ts.getCombinedModifierFlags(declaration) & hidden) ||
-      (name !== undefined && ts.isPrivateIdentifier(name))
-    );
+    if (name && ts.isPrivateIdentifier(name)) return false;
+    return isDataDeclaration(declaration, ts);
   });
 };

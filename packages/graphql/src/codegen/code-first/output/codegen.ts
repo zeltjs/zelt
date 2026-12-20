@@ -96,7 +96,11 @@ const ensureEnum = (
 ): BaseRef => {
   const { name: enumName, fresh } = claimDefinition(ctx.definitions, type, hint ?? 'GraphqlEnum');
   if (fresh)
-    ctx.definitions.set(enumName, { kind: 'enum', source: type.source, values: type.values });
+    ctx.definitions.set(enumName, {
+      kind: 'enum',
+      source: type.source,
+      values: [...type.values].sort(),
+    });
   return { value: { kind: 'enum', name: enumName } };
 };
 
@@ -171,7 +175,11 @@ const registerMembers = (
   members: readonly GraphqlUnionMember[],
 ): string[] => {
   const names = new Set<string>();
-  for (const member of members) {
+  // The first matching check wins, so order by public names, independent of TS allocation order.
+  const ordered = members
+    .map((member) => ({ member, name: toGraphqlTypeName(member.name) }))
+    .sort((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)));
+  for (const { member } of ordered) {
     const name = defineObject(member, ctx, undefined);
     if (names.has(name)) throw new Error(`union ${union} has two members named ${name}`);
     names.add(name);

@@ -351,3 +351,30 @@ it('lets the consuming resolver handle private promises', async () => {
     data: { asyncInput: { total: 1 } },
   });
 });
+
+class Display {
+  #name = 'Ada';
+  get name() {
+    return this.#name;
+  }
+  private set name(value: string) {
+    this.#name = value;
+  }
+}
+@Resolver()
+class Displays {
+  @Query() display(): Display {
+    return new Display();
+  }
+}
+it('exposes a public getter independently of setter visibility', async () => {
+  const runtime = await generate(Displays);
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [Displays],
+    resolveResolver: () => new Displays(),
+  });
+  expect(await execute({ query: '{display{name}}' })).toEqual({
+    data: { display: { name: 'Ada' } },
+  });
+});

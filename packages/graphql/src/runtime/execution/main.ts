@@ -9,13 +9,13 @@ import type {
   ValidationRule,
 } from 'graphql';
 import {
-  defaultFieldResolver,
+  defaultTypeResolver,
   execute,
   GraphQLError,
   GraphQLObjectType,
   GraphQLScalarType,
-  GraphQLUnionType,
   getNamedType,
+  isAbstractType,
   isInterfaceType,
   isSpecifiedScalarType,
   parse,
@@ -28,20 +28,21 @@ import {
   runWithGraphqlArgs,
 } from '../../authoring/arguments/main';
 import type { GraphqlResolverClass } from '../../authoring/graphql.decorator';
+import { indexResolverClasses } from '../../authoring/graphql.decorator';
 import {
   guardGraphqlFieldResolver,
   guardGraphqlSchemaCallbacks,
   markGraphqlArgumentInputErrors,
 } from '../execution.errors';
-import { resolveInvocation } from '../invocation/main';
+import { observeNativePromise, resolveInvocation } from '../invocation/main';
 import type { ValidatedRuntime } from '../prebuilt/main';
 import { prepareRuntime } from '../prebuilt/main';
 import type { GeneratedGraphqlBinding, GeneratedGraphqlRuntime } from '../prebuilt/manifest.types';
-import { typenameOf } from '../union/main';
+import { TAG } from '../union/main';
 import { createGraphqlModelExecution } from './model.lib';
 import { checkMutationLimit } from './mutation-limit.lib';
 import type { OutputProjector } from './output.lib';
-import { createOutputProjector, outputData } from './output.lib';
+import { createOutputProjector, outputData, readOutputProperty } from './output.lib';
 import { readOwnEntry } from './record.lib';
 
 // GraphQL over HTTP clients (Apollo, GraphiQL, ...) commonly send explicit
@@ -96,10 +97,10 @@ type RootScope = {
 
 /** @throws {Error} */
 const findResolverClass = (
-  resolvers: readonly GraphqlResolverClass[],
+  resolvers: ReadonlyMap<string, GraphqlResolverClass>,
   binding: GeneratedGraphqlBinding,
 ): GraphqlResolverClass => {
-  const resolver = resolvers.find((candidate) => candidate.name === binding.resolver);
+  const resolver = resolvers.get(binding.resolver);
   if (!resolver) {
     throw new Error(`GraphQL resolver class not found: ${binding.resolver}`);
   }
@@ -126,25 +127,36 @@ type InvokeResolver = (
   captured: CapturedContext,
 ) => Promise<{ readonly value: unknown }>;
 
+const loadInstance = async (
+  resolve: CreateGraphqlExecutorOptions['resolveResolver'],
+  resolver: GraphqlResolverClass,
+) => {
+  const value = resolve(resolver);
+  return { instance: observeNativePromise(value) ? await value : value };
+};
+
+/** @throws {Error} */
 const createResolverInvoker = (options: CreateGraphqlExecutorOptions): InvokeResolver => {
-  const resolverCache = new Map<GraphqlResolverClass, Promise<object>>();
+  const classes = indexResolverClasses(options.resolvers);
+  const resolverCache = new Map<GraphqlResolverClass, ReturnType<typeof loadInstance>>();
   return async (binding, positionalArgs, args, captured) => {
-    const resolverClass = findResolverClass(options.resolvers, binding);
+    const resolverClass = findResolverClass(classes, binding);
     let pending = resolverCache.get(resolverClass);
     if (!pending) {
-      pending = Promise.resolve(options.resolveResolver(resolverClass));
+      pending = loadInstance(options.resolveResolver, resolverClass);
       resolverCache.set(resolverClass, pending);
     }
-    const instance = await pending.catch((error: unknown) => {
+    const { instance } = await pending.catch((error: unknown) => {
       if (resolverCache.get(resolverClass) === pending) resolverCache.delete(resolverClass);
       throw error;
     });
-    const result = captured.run(() =>
-      runWithGraphqlArgs(args, () => ({
-        value: callResolverMethod(instance, binding.method, positionalArgs),
-      })),
+    return captured.run(() =>
+      runWithGraphqlArgs(args, () =>
+        resolveInvocation(binding, {
+          value: callResolverMethod(instance, binding.method, positionalArgs),
+        }),
+      ),
     );
-    return resolveInvocation(binding, result);
   };
 };
 
@@ -166,9 +178,11 @@ const attachRoots = (
         context: OperationContext,
         info: GraphQLResolveInfo,
       ) => {
-        const { value } = await invoke(binding, [], args, context.captured);
         const output = context.forRoot(info).outputFor(field.type);
-        return output ? output.project(value) : value;
+        const { value } = await invoke(binding, [], args, context.captured);
+        if (binding.resultMode === undefined && output.read === 'default')
+          return output.project(await value);
+        return output.project(value);
       };
     }
   }
@@ -194,7 +208,7 @@ const attachModelResolvers = (
         const { models: execution, outputFor } = context.forRoot(info);
         const { value } = await execution.resolveField(name, key, parent, args);
         const output = outputFor(field.type);
-        return output ? output.project(value) : value;
+        return output.project(value);
       };
     }
   }
@@ -254,18 +268,23 @@ const readTypeChecks = (
 /**
  * @throws {Error}
  */
-const attachUnionTypeChecks = (
+const attachAbstractTypeResolvers = (
   schema: GraphQLSchema,
   runtime: GeneratedGraphqlRuntime,
   invoke: InvokeResolver,
 ): void => {
   const checks = readTypeChecks(runtime, invoke);
   for (const type of Object.values(schema.getTypeMap())) {
-    if (!(type instanceof GraphQLUnionType)) continue;
+    if (!isAbstractType(type)) continue;
+    if (isInterfaceType(type)) {
+      type.resolveType = (source, context, info, abstractType) =>
+        defaultTypeResolver(outputData(source), context, info, abstractType);
+      continue;
+    }
     const members = type.getTypes();
     type.resolveType = async (source: unknown, context: OperationContext) => {
       const value = outputData(source);
-      const tag = typenameOf(value);
+      const tag = readOutputProperty(value, TAG);
       if (typeof tag === 'string') return tag;
       for (const member of members) {
         const check = checks.get(member.name);
@@ -309,7 +328,7 @@ const attachRuntimeCallbacks = (
   captureCallbackErrors: boolean,
 ): ((forRoot: OperationContext['forRoot']) => GraphQLFieldResolver<unknown, unknown>) => {
   attachScalarSerializers(schema, runtime);
-  attachUnionTypeChecks(schema, runtime, invoke);
+  attachAbstractTypeResolvers(schema, runtime, invoke);
   attachRoots(schema, runtime.bindings, invoke);
   attachModelResolvers(schema, runtime.graph.models);
   if (captureCallbackErrors) guardGraphqlSchemaCallbacks(schema);
@@ -317,14 +336,17 @@ const attachRuntimeCallbacks = (
     const resolve: GraphQLFieldResolver<unknown, unknown> = (parent, args, context, info) => {
       const source = outputData(parent);
       const output = forRoot(info).outputFor(info.returnType);
-      if (output?.read === 'property') {
-        // Model references and scalar inputs may be callable data.
-        return source !== null && typeof source === 'object'
-          ? output.project(Reflect.get(source, info.fieldName))
-          : undefined;
-      }
-      const value: unknown = defaultFieldResolver(source, args, context, info);
-      return output ? output.project(value) : value;
+      const field = readOutputProperty(source, info.fieldName);
+      if (
+        runtime.objectFields === 'data' ||
+        output.read === 'property' ||
+        typeof field !== 'function'
+      )
+        return output.project(field);
+      const result: unknown = Reflect.apply(field, source, [args, context, info]);
+      return observeNativePromise(result)
+        ? Promise.resolve(result).then(output.project)
+        : output.project(result);
     };
     return captureCallbackErrors ? guardGraphqlFieldResolver(resolve) : resolve;
   };
@@ -344,13 +366,14 @@ const createOperationContext = (
       while (root.prev) root = root.prev;
       const existing = roots.get(root.key);
       if (existing) return existing;
+      const models = createGraphqlModelExecution({
+        graph: runtime.graph,
+        invoke: (binding, positional, fieldArgs) =>
+          invoke(binding, positional, fieldArgs, captured),
+      });
       const scope = {
-        outputFor: createOutputProjector(runtime.graph),
-        models: createGraphqlModelExecution({
-          graph: runtime.graph,
-          invoke: (binding, positional, fieldArgs) =>
-            invoke(binding, positional, fieldArgs, captured),
-        }),
+        models,
+        outputFor: createOutputProjector(runtime.graph, models.resolveReference),
       };
       roots.set(root.key, scope);
       return scope;

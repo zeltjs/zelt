@@ -1,6 +1,7 @@
 import type { GraphQLObjectType } from 'graphql';
 import { isIntrospectionType, isObjectType } from 'graphql';
-import { readOperationSchema } from '../../../runtime/root-operations/main';
+import { isPrototypeKey } from '../../../runtime/names/main';
+import { readSchemaFirstSchema } from '../schema/main';
 
 const reservedNames = new Set(
   'arguments await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'.split(
@@ -27,10 +28,7 @@ const reservedTypeNames = new Set([
 const checkNamespaces = (root: GraphQLObjectType) => {
   for (const field of Object.keys(root.getFields())) {
     // TypeScript initializes a namespace from any existing value, including inherited methods.
-    if (
-      reservedNames.has(field) ||
-      Object.getOwnPropertyDescriptor(Object.prototype, field) !== undefined
-    )
+    if (reservedNames.has(field) || isPrototypeKey(field))
       throw new Error(
         `Schema-first cannot generate a TypeScript namespace for ${root.name}.${field}`,
       );
@@ -39,7 +37,7 @@ const checkNamespaces = (root: GraphQLObjectType) => {
 
 /** @throws {Error} */
 export const readHelperSchema = (sdl: string) => {
-  const schema = readOperationSchema(sdl);
+  const schema = readSchemaFirstSchema(sdl);
   for (const type of Object.values(schema.getTypeMap())) {
     if (!isObjectType(type) || isIntrospectionType(type)) continue;
     if (type === schema.getQueryType() || type === schema.getMutationType()) checkNamespaces(type);

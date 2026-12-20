@@ -86,3 +86,51 @@ it('rejects missing or inconsistent enum declarations before execution', async (
     ).toThrow(/enum definition/);
   }
 });
+
+type SortedStatus = 'zulu' | 'alpha';
+@Resolver()
+class SortedEntries {
+  @Query() status(): SortedStatus {
+    return 'zulu';
+  }
+}
+it('orders generated enum values independently of TypeScript literal order', async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers([SortedEntries], { tsconfig });
+  expect(runtime.schemaSdl).toContain('enum SortedStatus {\n  ALPHA\n  ZULU\n}');
+});
+
+@Resolver()
+class PartialLists {
+  @Query() labels(): (string | null)[] {
+    return failingSecond('ok');
+  }
+  @Query() states(): (State | null)[] {
+    return failingSecond<State>('ordinary');
+  }
+}
+function failingSecond<T>(first: T): (T | null)[] {
+  const values = [first, null];
+  Object.defineProperty(values, 1, {
+    get() {
+      throw new Error('unavailable');
+    },
+  });
+  return values;
+}
+it('isolates indexed getter failures for built-in scalar and enum arrays', async () => {
+  const resolvers = [PartialLists];
+  const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers,
+    resolveResolver: () => new PartialLists(),
+  });
+  const result = await execute({ query: '{labels states}' });
+  expect(result.data).toEqual({ labels: ['ok', null], states: ['ORDINARY', null] });
+  expect(result.errors?.map((e) => e.path)).toEqual(
+    expect.arrayContaining([
+      ['labels', 1],
+      ['states', 1],
+    ]),
+  );
+});

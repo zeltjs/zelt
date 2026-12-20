@@ -10,16 +10,17 @@ import type {
 import {
   GraphQLError,
   getNullableType,
+  isAbstractType,
   isIntrospectionType,
   isListType,
   isObjectType,
   isScalarType,
   isSpecifiedScalarType,
-  isUnionType,
   visit,
 } from 'graphql';
 import type { GraphqlArgsValidationError } from '../authoring/arguments/main';
 import { findGraphqlArgsRejection, isThenable } from '../authoring/arguments/main';
+import { observeNativePromise } from './invocation/main';
 
 class PublicGraphqlError extends GraphQLError {
   constructor(
@@ -78,7 +79,9 @@ const guardOutputCallback = <Args extends unknown[], T>(callback: (...args: Args
   guardGraphqlCallback((...args: Args) => {
     const result = callback(...args);
     // Scalar data can itself have a then property.
-    return result instanceof Promise ? result.catch(rethrowCallbackFailure) : result;
+    return observeNativePromise(result)
+      ? Promise.resolve(result).catch(rethrowCallbackFailure)
+      : result;
   });
 
 const mapResolvedValue = (value: unknown, map: (value: unknown) => unknown): unknown =>
@@ -181,7 +184,7 @@ export const guardGraphqlFieldResolver = (
   );
 
 const guardOutputType = (type: GraphQLNamedType): void => {
-  if (isUnionType(type) && type.resolveType)
+  if (isAbstractType(type) && type.resolveType)
     type.resolveType = guardOutputCallback(type.resolveType);
   if (isScalarType(type) && !isSpecifiedScalarType(type))
     type.coerceOutputValue = guardOutputCallback(type.coerceOutputValue);

@@ -1,7 +1,5 @@
-import { resolve } from 'node:path';
-import type { ClassMetadata } from '@zeltjs/decorator-metadata/inspect';
-import { getOrCreateProgram, getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import type { GraphqlResolverClass } from '../../../authoring/graphql.decorator';
+import { inspectClasses } from '../../inspection/main';
 import type { GenerateSdlOptions } from '../options.types';
 import type { ResolverInput } from '../resolver.types';
 
@@ -9,102 +7,12 @@ export { getMethodTypeNames } from './method.lib';
 
 import { readOperations } from './operations.lib';
 
-type TS = typeof import('typescript');
-type TSClassDeclaration = import('typescript').ClassDeclaration;
-
-type TSTypeChecker = import('typescript').TypeChecker;
-
-// Locate the class by the position decorator-metadata recorded for its `class` keyword: a file
-// may declare several classes with the same name (factories, per-test classes).
-const findClassDeclaration = (
-  sourceFile: import('typescript').SourceFile,
-  position: { readonly line: number; readonly column: number },
-  ts: TS,
-): TSClassDeclaration | undefined => {
-  const offset = ts.getPositionOfLineAndCharacter(
-    sourceFile,
-    position.line - 1,
-    position.column - 1,
-  );
-  const visit = (node: import('typescript').Node): TSClassDeclaration | undefined => {
-    if (offset < node.getStart(sourceFile) || offset >= node.getEnd()) return undefined;
-    const keyword = ts.isClassDeclaration(node)
-      ? node.getChildren(sourceFile).find((child) => child.kind === ts.SyntaxKind.ClassKeyword)
-      : undefined;
-    if (ts.isClassDeclaration(node) && keyword?.getStart(sourceFile) === offset) return node;
-    return ts.forEachChild(node, visit);
-  };
-  return visit(sourceFile);
-};
-
-type ResolverClassNode = {
-  readonly classNode: TSClassDeclaration;
-  readonly checker: TSTypeChecker;
-  readonly ts: TS;
-};
-
-type ResolverProgram = {
-  readonly program: import('typescript').Program;
-  readonly checker: TSTypeChecker;
-  readonly ts: TS;
-};
-
-// One generation reads every resolver through one Program: model types are compared by identity,
-// and a graph cleared by a concurrent generation must not split them across Programs.
-/** @throws {Error | UnsupportedTypeScriptVersionError} */
-const loadResolverProgram = async (options: GenerateSdlOptions): Promise<ResolverProgram> => {
-  const programResult = await getOrCreateProgram(resolve(options.tsconfig ?? 'tsconfig.json'));
-  if (programResult.isErr()) {
-    throw new Error(`Failed to load TypeScript program: ${programResult.error.message}`);
-  }
-  return programResult.value;
-};
-
-const findResolverClassNode = (
-  metadata: ClassMetadata,
-  { checker, program, ts }: ResolverProgram,
-): ResolverClassNode | undefined => {
-  if (!metadata.pos) return undefined;
-  const sourceFile = program.getSourceFile(metadata.pos.sourceFile);
-  if (!sourceFile) return undefined;
-
-  const classNode = findClassDeclaration(sourceFile, metadata.pos, ts);
-  return classNode ? { classNode, checker, ts } : undefined;
-};
-
-const buildInspectOptions = (
-  options: GenerateSdlOptions,
-): Parameters<typeof getTypeMetadata>[1] => ({
-  ...(options.tsconfig ? { tsconfig: options.tsconfig } : {}),
-  expandStrategy: 'all-named',
-});
-
-/** @throws {Error | UnsupportedTypeScriptVersionError} */
-const inspectResolver = async (
-  resolver: GraphqlResolverClass,
-  program: ResolverProgram,
-  options: GenerateSdlOptions,
-) => {
-  const result = await getTypeMetadata(resolver, buildInspectOptions(options));
-  if (result.isErr()) {
-    throw new Error(`Failed to inspect GraphQL resolver ${resolver.name}: ${result.error.message}`);
-  }
-  const found = findResolverClassNode(result.value, program);
-  if (!found) throw new Error(`Cannot inspect GraphQL resolver ${resolver.name}`);
-  return {
-    resolver: resolver.name,
-    checker: found.checker,
-    ts: found.ts,
-    ...readOperations(resolver.name, result.value, found.classNode, found),
-  };
-};
-
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
 export const inspectResolvers = async (
   resolvers: readonly GraphqlResolverClass[],
   options: GenerateSdlOptions,
 ): Promise<readonly ResolverInput[]> => {
-  const program = await loadResolverProgram(options);
-  return Promise.all(resolvers.map((resolver) => inspectResolver(resolver, program, options)));
+  const classes = await inspectClasses(resolvers, options);
+  return classes.map(readOperations);
 };
 export { bindTypeChecks } from './type-check.lib';

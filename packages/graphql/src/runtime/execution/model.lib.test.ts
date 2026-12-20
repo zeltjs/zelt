@@ -601,7 +601,9 @@ describe('model execution contracts', () => {
       const { execute } = fixture(
         {
           label: ([row]) => {
-            expect(row).toStrictEqual(supplied);
+            if (row === null || typeof row !== 'object') throw new Error('missing row');
+            expect(Object.entries(row)).toStrictEqual(Object.entries(supplied));
+            expect(typeof Reflect.get(row, 'hasOwnProperty')).toBe('function');
             return { label: 'ok' };
           },
           users: () => [{ id: 'a' }],
@@ -880,7 +882,7 @@ describe('model execution contracts', () => {
     expect(result.errors?.every((error) => error.message === 'Computed I/O failed')).toBe(true);
   });
 
-  it('does not treat sparse reference list entries as absent references', async () => {
+  it('applies GraphQL nullability to sparse reference list entries', async () => {
     const { execute } = fixture({
       users: () => {
         const references: unknown[] = [];
@@ -890,10 +892,7 @@ describe('model execution contracts', () => {
     });
     const result = await execute('{ users { id } }');
     expect(result.data?.['users']).toEqual([null, null]);
-    expect(result.errors?.map((error) => error.path)).toEqual([
-      ['users', 0],
-      ['users', 1],
-    ]);
+    expect(result.errors).toBeUndefined();
   });
 
   it('reports incomplete relation Maps and missing non-null targets', async () => {
@@ -1020,4 +1019,98 @@ it('resolves a query and relation using their declared invocations when names di
   expect(await execute('{ user { id friend { id } } }')).toEqual({
     data: { user: { id: 'viewer', friend: { id: 'other' } } },
   });
+});
+
+it('observes a rejected provider promise even if the prebuilt records a sync result', async () => {
+  const definitions = userModels([
+    provide,
+    { ...labelProvider, invocation: { ...labelProvider.invocation, resultMode: 'sync' } },
+  ]);
+  const { execute } = fixture(
+    {
+      users: () => [{ id: 'a' }],
+      label: async () => {
+        throw new Error('failed load');
+      },
+    },
+    definitions,
+  );
+  const result = await execute('{users{label}}');
+  expect(result.errors?.[0]?.message).toBe('failed load');
+});
+
+it.each([
+  [{}, 'undefined'],
+  [{ __proto__: null }, 'undefined'],
+  [new (class Row {})(), 'undefined'],
+  [{ constructor: 'supplied' }, 'function'],
+  [{ __proto__: { constructor: 'Desk' } }, 'string'],
+] as const)(
+  'preserves supplied properties and does not invent missing inherited names: %j',
+  async (source, expected) => {
+    const models = userModels(
+      [
+        provider('load', 'single', ['id'], ['constructor']),
+        provider('label', 'single', ['constructor']),
+      ],
+      [
+        idProperty,
+        {
+          name: 'constructor',
+          visibility: 'public',
+          optional: true,
+          value: { type: { kind: 'scalar', name: 'string' }, nullable: false, undefinable: false },
+        },
+        textProperty('label'),
+      ],
+    );
+    const { execute } = fixture(
+      {
+        users: () => [{ id: '1' }],
+        load: () => source,
+        label: ([row]) => {
+          const input = Object(row);
+          const key =
+            Reflect.get(input, 'constructor') === 'supplied' ? 'hasOwnProperty' : 'constructor';
+          return { label: typeof Reflect.get(input, key) };
+        },
+      },
+      models,
+      {},
+    );
+    expect(await execute('{users{label}}')).toEqual({ data: { users: [{ label: expected }] } });
+  },
+);
+it('executes a deep acyclic chain without synchronous recursion', async () => {
+  const fields = Array.from({ length: 4000 }, (_, i) => `f${i}`);
+  const models = userModels(
+    fields.map((field, i) => provider(field, 'single', [fields[i - 1] ?? 'id'])),
+    [idProperty, ...fields.map(textProperty)],
+  );
+  const execution = createGraphqlModelExecution({
+    graph: graphOf(models, {}),
+    invoke: async ({ method }, [row]) => ({
+      value: {
+        [method]: String(Reflect.get(Object(row), fields[Number(method.slice(1)) - 1] ?? 'id')),
+      },
+    }),
+  });
+  expect(await execution.resolveField('User', 'f3999', { id: '1' }, {})).toEqual({ value: '1' });
+});
+
+it.each(['friend', 'name'])('rejects prebuilt model field arguments on %s', (key) => {
+  const schemaSdl = fixtureSchema(models, modelFields).replace(`${key}:`, `${key}(limit:Int):`);
+  expect(() =>
+    createGraphqlExecutor({
+      resolvers: [Users],
+      resolveResolver: () => new Users(),
+      runtime: {
+        schemaSdl,
+        bindings: { Query: { users: binding('users'), user: binding('user') } },
+        models,
+        modelFields,
+        referenceTypes: { 'Query.users': '[User]!', 'Query.user': 'User' },
+      },
+    }),
+  ).toThrow(`User.${key} cannot have arguments`);
 });

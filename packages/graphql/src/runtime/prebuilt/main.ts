@@ -75,6 +75,14 @@ const parseGeneratedGraphqlRuntimeBase = (
   return referenceTypes ? { schemaSdl, bindings, referenceTypes } : undefined;
 };
 
+const parseOutputBindings = (record: object): GeneratedGraphqlRuntime | undefined => {
+  const base = parseGeneratedGraphqlRuntimeBase(record);
+  if (!base) return undefined;
+  const objectFields = readProperty(record, 'objectFields');
+  if (objectFields === undefined) return base;
+  return objectFields === 'data' ? { ...base, objectFields } : undefined;
+};
+
 const addOptionalRuntimeEnums = (
   runtime: GeneratedGraphqlRuntime,
   record: object,
@@ -120,7 +128,7 @@ const addOptionalRuntimeModels = (
 const parseGeneratedGraphqlRuntime = (value: unknown): GeneratedGraphqlRuntime | undefined => {
   const record = toObject(value);
   if (!record) return undefined;
-  const base = parseGeneratedGraphqlRuntimeBase(record);
+  const base = parseOutputBindings(record);
   if (!base) return undefined;
   const withEnums = addOptionalRuntimeEnums(base, record);
   if (!withEnums) return undefined;

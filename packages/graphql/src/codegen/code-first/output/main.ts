@@ -1,7 +1,7 @@
 import { readModelRef } from '../../../authoring/model-ref/main';
 import { readScalarName } from '../../../authoring/scalar/main';
 import type { Result, TypeReader } from '../../../read/main';
-import { map, ok, rejected } from '../../../read/main';
+import { isPromiseLike, map, ok, rejected } from '../../../read/main';
 import { isTypename, readTypename } from '../../../runtime/union/main';
 import { descendList, MAX_LIST_DEPTH } from '../../../runtime/value/main';
 import {
@@ -9,7 +9,6 @@ import {
   builtInName,
   declaredName,
   isOutputMember,
-  isPromiseLike,
   readModelName,
   withoutNullish,
 } from '../model/typescript/main';
@@ -126,8 +125,13 @@ const definitionOf = (type: Type, original: Type) => {
 };
 type Definition = ReturnType<typeof definitionOf>;
 
-/** A `ModelRef` or scalar brand decides the type before its structure does. */
-const readBranded = (type: Type, reader: TypeReader): Result<GraphqlBaseOutput> | undefined => {
+// A scalar codec owns the complete value, even when its input is itself a model reference.
+export const readBranded = (
+  type: Type,
+  reader: TypeReader,
+): Result<GraphqlBaseOutput> | undefined => {
+  const scalar = readScalarName(type, reader);
+  if (scalar.kind !== 'absent') return map(scalar, (name) => ({ kind: 'graphqlScalar', name }));
   const reference = readModelRef(type, reader);
   if (reference.kind === 'rejected') return reference;
   if (reference.kind === 'ok')
@@ -136,10 +140,7 @@ const readBranded = (type: Type, reader: TypeReader): Result<GraphqlBaseOutput> 
       target: reference.value,
       name,
     }));
-  const scalar = readScalarName(type, reader);
-  return scalar.kind === 'absent'
-    ? undefined
-    : map(scalar, (name) => ({ kind: 'graphqlScalar', name }));
+  return undefined;
 };
 
 const classify = (
@@ -175,11 +176,6 @@ const readList = (
   }));
 };
 
-const byName = (left: { readonly name: string }, right: { readonly name: string }): number =>
-  left.name < right.name ? -1 : Number(left.name > right.name);
-
-// Members are sorted by name: the checker orders union members by internal type id, which is
-// not stable across programs.
 const readUnion = (
   type: import('typescript').UnionType,
   definition: Definition,
@@ -225,7 +221,7 @@ const objectUnion = (
       );
     members.push({ ...value, name: value.name });
   }
-  const union: GraphqlUnionOutput = { kind: 'union', ...definition, members: members.sort(byName) };
+  const union: GraphqlUnionOutput = { kind: 'union', ...definition, members };
   if (definition.name) reader.graph.unions.set(definition.source, union);
   return ok(union);
 };

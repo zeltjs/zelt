@@ -81,7 +81,7 @@ type Viewer {
     expect(generated).toContain(
       "AssertTrue<HasCompatibleTailParams<import('../codegen.test').SchemaFirstCheckStorefrontResolver['product']>>",
     );
-    expect(generated).toContain('Awaited<ReturnType<');
+    expect(generated).toContain('Gql.Query.product.AsyncResult');
     expect(generated).not.toContain(
       "AllowsNoArgsField<import('../codegen.test').SchemaFirstCheckStorefrontResolver",
     );
@@ -179,4 +179,16 @@ it('rejects model-only decorators even after a supported decorator', async () =>
       gqlTypesImport: './graphql',
     }),
   ).rejects.toThrow('Only one GraphQL operation decorator');
+});
+
+it('rejects missing bindings when checks are generated independently', async () => {
+  await expect(
+    renderSchemaFirstResolverChecks({
+      schemaSdl: 'type Query { viewer: Viewer! status: String! } type Viewer { id: ID! }',
+      resolvers: [SchemaFirstCheckViewerResolver],
+      tsconfig,
+      out: resolve(__dirname, 'checks.ts'),
+      gqlTypesImport: './helper',
+    }),
+  ).rejects.toThrow('resolver binding missing for Query.status');
 });

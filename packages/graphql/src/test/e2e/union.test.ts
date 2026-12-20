@@ -469,3 +469,76 @@ it('reads then as a selected data field across plain, union and model outputs', 
   const result = await execute({ query: '{event{then}}' });
   expect(result.errors?.[0]?.path).toEqual(['event', 'then']);
 });
+
+type Note = { __typename: 'Note'; label: string };
+type Card = { __typename: 'Card'; id: string };
+type Item = Note | Card;
+const note = () =>
+  Object.assign(
+    () => {
+      throw new Error('unexpected call');
+    },
+    { __typename: 'Note' as const, label: 'ok' },
+  );
+@Resolver()
+class Notes {
+  @Query() item(): Item {
+    return note();
+  }
+  @Query() nested(): { note: Note } {
+    return { note: note() };
+  }
+}
+it('reads callable data without invoking it in nested objects and tagged unions', async () => {
+  const runtime = await generate(Notes);
+  const entry = parseGraphqlPrebuiltEntry(
+    JSON.parse(JSON.stringify({ runtime, resolversHash: 'test' })),
+  );
+  if (!entry) throw new Error('invalid prebuilt');
+  const execute = createGraphqlExecutor({
+    runtime: entry.runtime,
+    resolvers: [Notes],
+    resolveResolver: () => new Notes(),
+  });
+  expect(await execute({ query: '{item{... on Note{label}} nested{note{label}}}' })).toEqual({
+    data: { item: { label: 'ok' }, nested: { note: { label: 'ok' } } },
+  });
+});
+
+@Resolver()
+class OverlappingChecks {
+  @Query() result(): Hit {
+    return new Product('p');
+  }
+  @Check<Person>() matchesPerson(_value: unknown): boolean {
+    return true;
+  }
+  @Check<Product>() matchesProduct(_value: unknown): boolean {
+    return true;
+  }
+}
+it('uses the first matching member in SDL order for an untagged union', async () => {
+  const runtime = await generate(OverlappingChecks);
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [OverlappingChecks],
+    resolveResolver: () => new OverlappingChecks(),
+  });
+  expect(await execute({ query: '{result{__typename}}' })).toEqual({
+    data: { result: { __typename: 'Person' } },
+  });
+});
+
+type apple = { __typename: 'Apple'; name: string };
+type Zebra = { __typename: 'Zebra'; id: string };
+type ChoiceByName = apple | Zebra;
+@Resolver()
+class OrderedChoices {
+  @Query() choice(): ChoiceByName {
+    return { __typename: 'Apple', name: 'fruit' };
+  }
+}
+it('orders union members by their public GraphQL names', async () => {
+  const runtime = await generate(OrderedChoices);
+  expect(runtime.schemaSdl).toContain('union ChoiceByName = Apple | Zebra');
+});

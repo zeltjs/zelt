@@ -15,11 +15,13 @@ export type Product = {
 };
 
 export type ProductPublic = Product & {
+  readonly __typename: 'ProductPublic';
   readonly displayName: string;
   readonly availabilityLabel: string;
 };
 
 export type CategoryPublic = {
+  readonly __typename: 'CategoryPublic';
   readonly slug: ProductCategory;
   readonly title: string;
 };
