@@ -6,12 +6,14 @@ import { describe, expect, it } from 'vitest';
 import type { GqlOutput } from '../index';
 import {
   computeGraphqlPrebuiltHash,
+  executeGraphqlRequest,
   gqlScalar,
   graphql,
   Mutation,
   Query,
   Resolver,
 } from '../index';
+import { parseGraphqlPrebuiltEntry } from '../runtime/prebuilt/main';
 import { tsconfig } from '../test/fixtures/tsconfig';
 import { generateGraphqlSdl, graphqlPlugin } from './plugin.lib';
 import { readGraphqlCodegenManifest } from './schema-first/manifest/main';
@@ -650,4 +652,36 @@ type UserPublic {
       readFile(join(cwd, 'graphql-generated.resolver-checks.ts'), 'utf8'),
     ).resolves.toContain('UserResolver');
   });
+});
+
+type ThenRow = { id: string; then: string };
+@Resolver()
+class ThenRowResolver {
+  @Query()
+  row(): ThenRow {
+    // biome-ignore lint/suspicious/noThenProperty: The GraphQL field is a string, not a promise callback.
+    return { id: '1', then: 'later' };
+  }
+}
+
+it('executes regenerated code-first bindings with a data field named then', async () => {
+  const resolvers = [ThenRowResolver];
+  const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-then-'));
+  const endpoint = graphql({ path: '/graphql', resolvers });
+  await generateGraphqlSdl(
+    { getControllers: () => endpoint.blueprint().getControllers() },
+    { cwd, tsconfig },
+  );
+  const generated = await importFresh(resolve(cwd, '.zelt/graphql/graphql.runtime.ts'));
+  const entry = parseGraphqlPrebuiltEntry(generated['graphqlPrebuilt']);
+  if (!entry) throw new Error('Invalid generated prebuilt entry');
+  const { runtime } = entry;
+  expect(
+    await executeGraphqlRequest({
+      runtime,
+      resolvers,
+      resolveResolver: () => new ThenRowResolver(),
+      request: { query: '{row{id then}}' },
+    }),
+  ).toEqual({ data: { row: new ThenRowResolver().row() } });
 });

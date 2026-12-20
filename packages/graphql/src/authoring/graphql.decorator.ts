@@ -4,6 +4,20 @@ import { createClassDecorator, createMethodDecorator } from '@zeltjs/decorator-m
 
 export type GraphqlResolverClass = new (...args: never[]) => object;
 
+/** @throws {Error} */
+export const indexResolverClasses = (
+  resolvers: readonly GraphqlResolverClass[],
+): ReadonlyMap<string, GraphqlResolverClass> => {
+  const index = new Map<string, GraphqlResolverClass>();
+  for (const resolver of resolvers) {
+    const previous = index.get(resolver.name);
+    if (previous && previous !== resolver)
+      throw new Error(`Duplicate GraphQL resolver class name: ${resolver.name}`);
+    index.set(resolver.name, resolver);
+  }
+  return index;
+};
+
 // Presence of `schema` distinguishes a schema-first line from a code-first
 // one at the endpoint level: each graphql() endpoint independently opts into
 // schema-first by passing the generated codegen helper's `schema` export.
@@ -15,12 +29,38 @@ export type GraphqlResolverMetadata = {
   kind: 'resolver';
 };
 
-export type GraphqlOperationKind =
-  | 'query'
-  | 'mutation'
-  | 'resolveField'
-  | 'relation'
-  | 'resolveMultiField';
+const OPERATION_KINDS = [
+  'resolveField',
+  'query',
+  'mutation',
+  'relation',
+  'resolveMultiField',
+] as const;
+export type OperationKind = (typeof OPERATION_KINDS)[number];
+
+const operationKind = (value: unknown): OperationKind | undefined =>
+  OPERATION_KINDS.find((kind) => kind === value);
+
+export const listOperationDecorators = (method: string, props: readonly object[]) =>
+  props.flatMap((prop) => {
+    const kind = operationKind(Reflect.get(prop, 'kind'));
+    if (!kind) return [];
+    const fieldName: unknown = Reflect.get(prop, 'fieldName');
+    return [{ kind, fieldName: typeof fieldName === 'string' ? fieldName : method }];
+  });
+
+/** @throws {Error} */
+export const readOperationDecorator = (
+  method: string,
+  props: readonly object[],
+): { readonly kind: OperationKind; readonly fieldName: string } | undefined => {
+  const operations = listOperationDecorators(method, props);
+  if (operations.length > 1)
+    throw new Error('Only one GraphQL operation decorator is allowed per method');
+  return operations[0];
+};
+
+export type GraphqlOperationKind = OperationKind;
 
 export type GraphqlOperationMetadata = {
   readonly kind: GraphqlOperationKind;
@@ -33,18 +73,11 @@ export const getResolverMetadata = (
   resolver: GraphqlResolverClass,
 ): GraphqlResolverMetadata | undefined => resolverMetadata.get(resolver);
 
-// Decorated classes always construct objects; the afterApply hook only
-// widens the instance type to unknown, so this narrowing is safe.
-function narrowToResolverClass(cls: new (...args: never[]) => unknown): GraphqlResolverClass;
-function narrowToResolverClass(cls: new (...args: never[]) => unknown): unknown {
-  return cls;
-}
-
 /** @throws {E} */
 export const Resolver = (): ClassDecoratorFn =>
   createClassDecorator({ kind: 'resolver' } as const, {
     afterApply: (cls) => {
-      resolverMetadata.set(narrowToResolverClass(cls), { kind: 'resolver' });
+      resolverMetadata.set(cls, { kind: 'resolver' });
       Injectable()(cls);
     },
   });
@@ -59,7 +92,7 @@ const createGraphqlOperationDecorator =
 
 export const Query = createGraphqlOperationDecorator('query');
 export const Mutation = createGraphqlOperationDecorator('mutation');
-export const ResolveField = createGraphqlOperationDecorator('resolveField');
 
 export const Relation = createGraphqlOperationDecorator('relation');
+export const ResolveField = createGraphqlOperationDecorator('resolveField');
 export const ResolveMultiField = createGraphqlOperationDecorator('resolveMultiField');

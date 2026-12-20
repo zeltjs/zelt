@@ -458,6 +458,7 @@ export const generateGraphqlRuntimeForResolvers = async (
   ]);
   return {
     schemaSdl,
+    objectFields: 'data',
     bindings: state.bindings,
     ...(Object.keys(analysis.models).length
       ? { models: analysis.models, modelFields: analysis.fields }

@@ -1,11 +1,13 @@
 import type { AnyGqlScalar } from '../../authoring/scalar/scalar.types';
-import type { GraphqlModelBinding, GraphqlModelFields, GraphqlModels } from '../model.types';
-export type GeneratedGraphqlBinding = GraphqlModelBinding;
+import type { Invocation } from '../invocation/main';
+import type { GraphqlModelFields, GraphqlModels } from '../model.types';
+export type GeneratedGraphqlBinding = Invocation;
 
 // GeneratedGraphqlRuntime is the runtime manifest consumed by the executor.
 // Code-first generation is one producer. Schema-first generation can produce
 // the same shape from SDL + resolver bindings.
 export type GeneratedGraphqlRuntime = {
+  objectFields?: 'data';
   readonly schemaSdl: string;
   readonly bindings: Record<string, Record<string, GeneratedGraphqlBinding>>;
   readonly models?: GraphqlModels;

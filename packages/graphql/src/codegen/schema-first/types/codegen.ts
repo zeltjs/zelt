@@ -1,15 +1,17 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import type {
-  FieldDefinitionNode,
-  InputValueDefinitionNode,
-  ObjectTypeDefinitionNode,
-  TypeNode,
+import type { GraphQLArgument, GraphQLField, GraphQLObjectType, GraphQLType } from 'graphql';
+import {
+  isIntrospectionType,
+  isListType,
+  isNonNullType,
+  isObjectType,
+  isScalarType,
 } from 'graphql';
-import { Kind, parse } from 'graphql';
-
+import { declaresThenField } from '../../../runtime/invocation/main';
 import { computeSchemaSdlHash, upsertGraphqlCodegenManifestEntry } from '../manifest/main';
+import { readHelperSchema } from './main';
 
 const BUILTIN_SCALARS = new Map<string, string>([
   ['ID', 'string'],
@@ -29,13 +31,8 @@ export type SchemaFirstCodegenResult = {
   readonly changed: boolean;
 };
 
-type SchemaIndex = {
-  readonly objectTypes: Map<string, ObjectTypeDefinitionNode>;
-  readonly customScalars: Set<string>;
-  readonly unsupportedTypes: Map<string, string>;
-};
-
 type TypeRenderOptions = {
+  readonly methods?: 'boolean' | '_$Methods';
   readonly nullable: boolean;
 };
 
@@ -48,117 +45,84 @@ const writeIfChanged = async (path: string, content: string): Promise<boolean> =
   return true;
 };
 
-const registerSchemaDefinition = (
-  index: SchemaIndex,
-  definition: ReturnType<typeof parse>['definitions'][number],
-): void => {
-  if (definition.kind === Kind.OBJECT_TYPE_DEFINITION) {
-    index.objectTypes.set(definition.name.value, definition);
-    return;
+/** @throws {Error} */
+const renderNamedType = (type: GraphQLType, methods: TypeRenderOptions['methods']): string => {
+  if (isObjectType(type)) return `$Gql.${type.name}<${methods ?? 'false'}>`;
+  if (isScalarType(type)) {
+    const scalar = BUILTIN_SCALARS.get(type.name);
+    if (scalar) return scalar;
+    throw new Error(`Schema-first codegen does not support custom scalar "${type.name}" yet.`);
   }
-  if (definition.kind === Kind.SCALAR_TYPE_DEFINITION) {
-    index.customScalars.add(definition.name.value);
-    return;
-  }
-  if (
-    definition.kind === Kind.UNION_TYPE_DEFINITION ||
-    definition.kind === Kind.INTERFACE_TYPE_DEFINITION ||
-    definition.kind === Kind.ENUM_TYPE_DEFINITION ||
-    definition.kind === Kind.INPUT_OBJECT_TYPE_DEFINITION
-  ) {
-    index.unsupportedTypes.set(definition.name.value, definition.kind);
-  }
-};
-
-const buildSchemaIndex = (schemaSdl: string): SchemaIndex => {
-  const index = {
-    objectTypes: new Map<string, ObjectTypeDefinitionNode>(),
-    customScalars: new Set<string>(),
-    unsupportedTypes: new Map<string, string>(),
-  };
-  for (const definition of parse(schemaSdl).definitions) {
-    registerSchemaDefinition(index, definition);
-  }
-  return index;
+  throw new Error(`Schema-first codegen does not support GraphQL type "${String(type)}" yet.`);
 };
 
 /** @throws {Error} */
-const renderNamedType = (name: string, index: SchemaIndex): string => {
-  const scalar = BUILTIN_SCALARS.get(name);
-  if (scalar) return scalar;
-  if (index.objectTypes.has(name)) return `Gql.${name}`;
-  if (index.customScalars.has(name)) {
-    throw new Error(`Schema-first codegen does not support custom scalar "${name}" yet.`);
-  }
-  if (index.unsupportedTypes.has(name)) {
-    throw new Error(`Schema-first codegen does not support GraphQL type "${name}" yet.`);
-  }
-  throw new Error(`Schema-first codegen does not support GraphQL type "${name}" yet.`);
-};
-
-const parenthesizeArrayElement = (type: string): string =>
-  type.includes(' | ') ? `(${type})` : type;
-
-/** @throws {Error} */
-const renderType = (type: TypeNode, index: SchemaIndex, options: TypeRenderOptions): string => {
-  if (type.kind === Kind.NON_NULL_TYPE) {
-    return renderType(type.type, index, { nullable: false });
+const renderType = (type: GraphQLType, options: TypeRenderOptions): string => {
+  if (isNonNullType(type)) {
+    return renderType(type.ofType, { ...options, nullable: false });
   }
 
   const nullable = options.nullable;
-  const rendered =
-    type.kind === Kind.LIST_TYPE
-      ? `readonly ${parenthesizeArrayElement(renderType(type.type, index, { nullable: true }))}[]`
-      : renderNamedType(type.name.value, index);
+  const rendered = isListType(type)
+    ? `readonly (${renderType(type.ofType, { ...options, nullable: true })})[]`
+    : renderNamedType(type, options.methods);
 
   return nullable ? `${rendered} | null` : rendered;
 };
 
 /** @throws {Error} */
-const renderInputField = (field: InputValueDefinitionNode, index: SchemaIndex): string => {
-  const isOptional = field.type.kind !== Kind.NON_NULL_TYPE;
+const renderInputField = (field: GraphQLArgument): string => {
+  const isOptional = !isNonNullType(field.type);
   const optional = isOptional ? '?' : '';
-  return `    readonly ${field.name.value}${optional}: ${renderType(field.type, index, {
+  return `    readonly ${field.name}${optional}: ${renderType(field.type, {
     nullable: true,
   })};`;
 };
 
 /** @throws {Error} */
-const renderArgsType = (field: FieldDefinitionNode, index: SchemaIndex): string => {
-  const args = field.arguments ?? [];
-  if (args.length === 0) return 'Record<string, never>';
-  return ['{', ...args.map((arg) => renderInputField(arg, index)), '  }'].join('\n');
+const renderArgsType = (field: GraphQLField<unknown, unknown>): string => {
+  const args = field.args;
+  if (args.length === 0) return '{ readonly [key: string]: never }';
+  return ['{', ...args.map((arg) => renderInputField(arg)), '  }'].join('\n');
+};
+
+const resolvedType = (type: GraphQLField<unknown, unknown>['type'], result: string): string =>
+  declaresThenField(type) ? `$Resolved<${result}>` : result;
+
+/** @throws {Error} */
+const renderObjectField = (field: GraphQLField<unknown, unknown>): string => {
+  const result = renderType(field.type, { nullable: true, methods: '_$Methods' });
+  const resolved = resolvedType(field.type, result);
+  const asyncResult = ` | globalThis.Promise<${resolved}>`;
+  const method = field.args.length
+    ? ` | ((args: ${renderArgsType(field)}) => ${result}${asyncResult})`
+    : ` | (_$Methods extends true ? (args: ${renderArgsType(field)}) => ${result}${asyncResult} : never)`;
+  return `    readonly ${field.name}: ${result}${method};`;
 };
 
 /** @throws {Error} */
-const renderObjectField = (field: FieldDefinitionNode, index: SchemaIndex): string => {
-  return `    readonly ${field.name.value}: ${renderType(field.type, index, {
-    nullable: true,
-  })};`;
-};
-
-/** @throws {Error} */
-const renderObjectType = (type: ObjectTypeDefinitionNode, index: SchemaIndex): string => {
-  const fields = type.fields ?? [];
+const renderObjectType = (type: GraphQLObjectType): string => {
+  const fields = Object.values(type.getFields());
   return [
-    `  export type ${type.name.value} = {`,
-    ...fields.map((field) => renderObjectField(field, index)),
+    `  export type ${type.name}<_$Methods extends boolean = false> = {`,
+    ...fields.map((field) => renderObjectField(field)),
     '  };',
   ].join('\n');
 };
 
 /** @throws {Error} */
-const renderOperationField = (field: FieldDefinitionNode, index: SchemaIndex): string =>
+const renderOperationField = (field: GraphQLField<unknown, unknown>): string =>
   [
-    `    export namespace ${field.name.value} {`,
-    `      export type Args = ${renderArgsType(field, index)};`,
-    `      export type Result = ${renderType(field.type, index, { nullable: true })};`,
+    `    export namespace ${field.name} {`,
+    `      export type Args = ${renderArgsType(field)};`,
+    `      export type Result = ${renderType(field.type, { nullable: true, methods: 'boolean' })};`,
+    `      export type AsyncResult = $Async<${resolvedType(field.type, 'Result')}>;`,
     '      export function args(): Args;',
-    '      export function args<Schema extends StandardSchemaV1<unknown, Args>>(',
+    '      export function args<Schema extends $StandardSchemaV1<unknown, Args>>(',
     '        schema: Schema,',
-    '      ): StandardSchemaV1.InferOutput<Schema>;',
-    '      export function args(schema?: StandardSchemaV1): Args {',
-    '        return schema ? (validateGraphqlArgs(schema) as Args) : readGraphqlArgs<Args>();',
+    '      ): $StandardSchemaV1.InferOutput<Schema>;',
+    '      export function args(schema?: $StandardSchemaV1): Args {',
+    '        return schema ? ($validateGraphqlArgs(schema) as Args) : $readGraphqlArgs<Args>();',
     '      }',
     '    }',
   ].join('\n');
@@ -166,38 +130,45 @@ const renderOperationField = (field: FieldDefinitionNode, index: SchemaIndex): s
 /** @throws {Error} */
 const renderOperationNamespace = (
   name: 'Query' | 'Mutation',
-  type: ObjectTypeDefinitionNode | undefined,
-  index: SchemaIndex,
+  type: GraphQLObjectType | undefined | null,
 ): string | undefined => {
   if (!type) return undefined;
   return [
     `  export namespace ${name} {`,
-    ...(type.fields ?? []).map((field) => renderOperationField(field, index)),
+    ...Object.values(type.getFields()).map((field) => renderOperationField(field)),
     '  }',
   ].join('\n');
 };
 
 /** @throws {Error} */
 export const renderSchemaFirstCodegen = (schemaSdl: string): string => {
-  const index = buildSchemaIndex(schemaSdl);
-  const objectTypes = [...index.objectTypes.values()].filter(
-    (type) => type.name.value !== 'Query' && type.name.value !== 'Mutation',
-  );
-  const query = index.objectTypes.get('Query');
-  const mutation = index.objectTypes.get('Mutation');
+  const schema = readHelperSchema(schemaSdl);
+  const query = schema.getQueryType();
+  const mutation = schema.getMutationType();
+  const objectTypes = Object.values(schema.getTypeMap())
+    .filter(isObjectType)
+    .filter((type) => !isIntrospectionType(type) && type !== query && type !== mutation);
   const parts = [
-    "import type { StandardSchemaV1 } from '@zeltjs/graphql';",
-    "import { readGraphqlArgs, validateGraphqlArgs } from '@zeltjs/graphql';",
+    "import type { StandardSchemaV1 as $StandardSchemaV1 } from '@zeltjs/graphql';",
+    "import { readGraphqlArgs as $readGraphqlArgs, validateGraphqlArgs as $validateGraphqlArgs } from '@zeltjs/graphql';",
     '',
-    // GqlSchemaRef-compatible: graphql() endpoints pass this export as their
-    // `schema` option to opt into the schema-first line.
     `export const schema = { sdl: ${JSON.stringify(schemaSdl)} } as const;`,
     '',
-    'export namespace Gql {',
-    renderOperationNamespace('Query', query, index),
-    renderOperationNamespace('Mutation', mutation, index),
-    ...objectTypes.map((type) => renderObjectType(type, index)),
+    // GraphQL names cannot contain $, so user fields cannot shadow internal references.
+    'type $Async<T> = PromiseLike<T>;',
+    [query, mutation, ...objectTypes]
+      .filter(isObjectType)
+      .some((type) =>
+        Object.values(type.getFields()).some((field) => declaresThenField(field.type)),
+      )
+      ? 'type $Resolved<T> = T extends { readonly then: infer F } ? T & { readonly then: Exclude<F, (...args: never[]) => unknown> } : T;'
+      : undefined,
+    'namespace $Gql {',
+    renderOperationNamespace('Query', query),
+    renderOperationNamespace('Mutation', mutation),
+    ...objectTypes.map((type) => renderObjectType(type)),
     '}',
+    'export { $Gql as Gql };',
     '',
   ].flatMap((part) => (part === undefined ? [] : [part]));
 
@@ -214,9 +185,6 @@ export const generateSchemaFirstCodegen = async (
   const generated = renderSchemaFirstCodegen(schemaSdl);
   await mkdir(dirname(outPath), { recursive: true });
   const changed = await writeIfChanged(outPath, generated);
-  // Recorded on every run (not just when the helper changed) so the
-  // manifest always reflects the current schema/helper pairing that
-  // resolverChecks generation looks up later.
   await upsertGraphqlCodegenManifestEntry(options.cwd, {
     sdlHash: await computeSchemaSdlHash(schemaSdl),
     schemaPath,

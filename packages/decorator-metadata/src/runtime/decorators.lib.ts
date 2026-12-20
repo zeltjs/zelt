@@ -35,7 +35,10 @@ export type ClassDecoratorFn = {
 };
 
 export type MethodDecoratorFn = {
-  (value: (...args: never[]) => unknown, context: ClassMethodDecoratorContext): void;
+  <This>(
+    value: (this: This, ...args: never[]) => unknown,
+    context: ClassMethodDecoratorContext<This>,
+  ): void;
   (target: object, propertyKey: string | symbol, descriptor?: PropertyDescriptor): void;
 };
 
@@ -116,9 +119,9 @@ export const dispatchClassOrMethodDecorator = (
     value: T,
     context: ClassDecoratorContext,
   ): void;
-  function dispatch(
-    value: (...args: never[]) => unknown,
-    context: ClassMethodDecoratorContext,
+  function dispatch<This>(
+    value: (this: This, ...args: never[]) => unknown,
+    context: ClassMethodDecoratorContext<This>,
   ): void;
   function dispatch<T extends new (...args: never[]) => unknown>(target: T): T | undefined;
   function dispatch(
@@ -186,9 +189,9 @@ const applyLegacyMethod = (
 };
 
 const adaptMethodContext = (handler: MethodHandler): MethodDecoratorFn => {
-  function decorate(
-    value: (...args: never[]) => unknown,
-    context: ClassMethodDecoratorContext,
+  function decorate<This>(
+    value: (this: This, ...args: never[]) => unknown,
+    context: ClassMethodDecoratorContext<This>,
   ): void;
   function decorate(
     target: object,
@@ -336,9 +339,9 @@ export const composeClassDecorators = (...decorators: ClassDecoratorFn[]): Class
 };
 
 export const composeMethodDecorators = (...decorators: MethodDecoratorFn[]): MethodDecoratorFn => {
-  function decorate(
-    value: (...args: never[]) => unknown,
-    context: ClassMethodDecoratorContext,
+  function decorate<This>(
+    value: (this: This, ...args: never[]) => unknown,
+    context: ClassMethodDecoratorContext<This>,
   ): void;
   function decorate(
     target: object,
