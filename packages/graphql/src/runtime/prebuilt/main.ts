@@ -119,12 +119,14 @@ const parseRuntimeUnions = (
 
 const parseGeneratedGraphqlRuntimeBase = (
   record: object,
-): Pick<GeneratedGraphqlRuntime, 'bindings' | 'schemaSdl'> | undefined => {
+): Pick<GeneratedGraphqlRuntime, 'bindings' | 'schemaSdl' | 'objectFields'> | undefined => {
   const schemaSdl = readProperty(record, 'schemaSdl');
   if (typeof schemaSdl !== 'string') return undefined;
   const bindings = parseGeneratedGraphqlBindings(readProperty(record, 'bindings'));
   if (!bindings) return undefined;
-  return { schemaSdl, bindings };
+  const objectFields = readProperty(record, 'objectFields');
+  if (objectFields === undefined) return { schemaSdl, bindings };
+  return objectFields === 'data' ? { schemaSdl, bindings, objectFields } : undefined;
 };
 
 const addOptionalRuntimeEnumFields = (

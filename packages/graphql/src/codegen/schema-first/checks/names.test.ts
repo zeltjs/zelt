@@ -171,6 +171,8 @@ it.each([
   ['{then:String!}', 'PromiseLike<{then:string}>', true],
   ['{then:String!}', '{then():string}', true],
   ['{toString:String!}', '{}', false],
+  ['{then:String! toString:String!}', '{then():never}', false],
+  ['{then:String! toString:String!}', '{then():never;toString():string}', true],
   ['{toString:String!}', '{toString():string}', true],
   ['{nested:Child!} type Child {toString:String!}', '{nested:{}}', false],
   [

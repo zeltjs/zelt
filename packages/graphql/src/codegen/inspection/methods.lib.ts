@@ -21,11 +21,17 @@ const operationSignature = (
   kind: OperationKind,
   reader: TypeReader,
 ) => {
-  if (reader.checker.isImplementationOfOverload(declaration)) {
+  const signatures = reader.checker.getTypeOfSymbol(method).getCallSignatures();
+  const first = signatures[0];
+  if (
+    reader.checker.isImplementationOfOverload(declaration) &&
+    first &&
+    signatures.some((signature) => signature.getReturnType() !== first.getReturnType())
+  ) {
     const decorator = kind[0]?.toUpperCase() + kind.slice(1);
-    throw new Error(`overloaded @${decorator} methods are not supported: ${method.name}`);
+    throw new Error(`ambiguous return types for overloaded @${decorator} method: ${method.name}`);
   }
-  return reader.checker.getTypeOfSymbol(method).getCallSignatures()[0];
+  return first;
 };
 
 /** @throws {Error} */

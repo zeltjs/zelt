@@ -48,12 +48,13 @@ const matchBindings = (
   fields: ReturnType<GraphQLObjectType['getFields']>,
   bindings: Readonly<Record<string, Invocation>>,
   context: string,
+  objectFields: GraphqlRuntimeManifest['objectFields'],
 ): void => {
   const remaining = new Map(Object.entries(fields));
   for (const [key, binding] of Object.entries(bindings)) {
     const field = remaining.get(key);
     if (!field) throw new Error(`${context} unexpected resolver binding for ${root}.${key}`);
-    if (!binding.resultMode && declaresThenField(field.type))
+    if (objectFields !== 'data' && !binding.resultMode && declaresThenField(field.type))
       throw new Error(`Ambiguous GraphQL result for ${root}.${key}; rebuild the endpoint`);
     remaining.delete(key);
   }
@@ -64,13 +65,13 @@ const matchBindings = (
 /** @throws {Error} */
 export const validateRootBindings = (
   schema: GraphQLSchema,
-  { bindings }: Pick<GraphqlRuntimeManifest, 'bindings'>,
+  { bindings, objectFields }: Pick<GraphqlRuntimeManifest, 'bindings' | 'objectFields'>,
   context = 'GraphQL',
 ): void => {
   for (const [root, type] of [
     ['Query', schema.getQueryType()],
     ['Mutation', schema.getMutationType()],
   ] as const) {
-    matchBindings(root, type?.getFields() ?? {}, bindings[root] ?? {}, context);
+    matchBindings(root, type?.getFields() ?? {}, bindings[root] ?? {}, context, objectFields);
   }
 };

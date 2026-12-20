@@ -24,10 +24,16 @@ const protectObject = (value: unknown): unknown =>
 
 export const projectOutput = (type: GraphQLOutputType, value: unknown): unknown => {
   const output = getNullableType(type);
-  if (isListType(output) && Array.isArray(value))
+  if (isListType(output) && Array.isArray(value)) {
+    if (value[Symbol.iterator] !== Array.prototype[Symbol.iterator])
+      return Array.from(value, (item: unknown) =>
+        completeListItem(() => projectOutput(output.ofType, item)),
+      );
+    // A throwing indexed getter should fail only its own list item.
     return Array.from({ length: value.length }, (_, index) =>
       completeListItem(() => projectOutput(output.ofType, value[index])),
     );
+  }
   return isObjectType(output) ? protectObject(value) : value;
 };
 

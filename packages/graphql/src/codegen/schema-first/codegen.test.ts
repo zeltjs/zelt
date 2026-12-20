@@ -687,3 +687,65 @@ it('requires regeneration for legacy bindings with an ambiguous then field', asy
     }),
   ).rejects.toThrow(/Query.product.*rebuild/);
 });
+
+@Resolver()
+class OverloadedPing {
+  ping(): string;
+  @Query()
+  ping(): string {
+    return 'ok';
+  }
+}
+
+it('executes an overloaded operation with one consistent return type', async () => {
+  const resolvers = [OverloadedPing];
+  const runtime = await generateSchemaFirstGraphqlRuntimeForResolvers(resolvers, {
+    schemaSdl: 'type Query { ping: String! }',
+    tsconfig,
+  });
+  expect(
+    await executeGraphqlRequest({
+      runtime,
+      resolvers,
+      resolveResolver: () => new OverloadedPing(),
+      request: { query: '{ping}' },
+    }),
+  ).toEqual({ data: { ping: 'ok' } });
+});
+
+it('preserves the iteration order of output arrays', async () => {
+  const resolvers = [SchemaFirstStorefrontResolver];
+  const runtime = await generateSchemaFirstGraphqlRuntimeForResolvers(resolvers, {
+    schemaSdl: 'type Query { product: [Product!]! } type Product { id: ID! }',
+    tsconfig,
+  });
+  const rows = [{ id: 'a' }, { id: 'b' }];
+  rows[Symbol.iterator] = () => rows.slice().reverse().values();
+  expect(
+    await executeGraphqlRequest({
+      runtime,
+      resolvers,
+      resolveResolver: () => ({ product: () => rows }),
+      request: { query: '{product{id}}' },
+    }),
+  ).toEqual({ data: { product: [{ id: 'b' }, { id: 'a' }] } });
+});
+
+@Resolver()
+class AmbiguousPing {
+  ping(): string;
+  ping(input: { id: string }): Promise<string>;
+  @Query()
+  ping(input?: { id: string }): string | Promise<string> {
+    return input ? Promise.resolve(input.id) : 'ok';
+  }
+}
+
+it('rejects overloads with conflicting result modes', async () => {
+  await expect(
+    generateSchemaFirstGraphqlRuntimeForResolvers([AmbiguousPing], {
+      schemaSdl: 'type Query { ping: String! }',
+      tsconfig,
+    }),
+  ).rejects.toThrow(/ambiguous return types.*ping/);
+});
