@@ -16,7 +16,7 @@ const issue = gqlScalar('Issue', {
   serialize: (value: { message: string }) => (value instanceof Error ? 'reported' : 'ordinary'),
 });
 type Issue = GqlOutput<typeof issue>;
-type Ticket = { id: string; issue: Issue; label: string };
+type Ticket = { id: string; issue: Issue; label: string; message: string };
 
 @Resolver()
 class Tickets {
@@ -32,7 +32,12 @@ class Tickets {
 
   @Query()
   ticket(): ModelRef<Ticket> {
-    return { id: '1' };
+    return Object.assign(new Error('reference data'), { id: '1' });
+  }
+
+  @ResolveMultiField()
+  message(_row: Pick<Ticket, 'id'>): Pick<Ticket, 'message'> {
+    return new Error('declared message');
   }
 
   @ResolveMultiField()
@@ -46,7 +51,7 @@ class Tickets {
   }
 }
 
-it('keeps a returned Error intact for the scalar codec and dependent providers over HTTP', async () => {
+it('reads Error data according to the declared reference, row and scalar outputs', async () => {
   const resolvers = [Tickets];
   const scalars = [issue];
   const generated = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig, scalars });
@@ -58,13 +63,13 @@ it('keeps a returned Error intact for the scalar codec and dependent providers o
     prebuilt: { version: 1, features: { graphql: { graphql: { runtime, resolversHash } } } },
   });
   try {
-    const query = '{ issue history { issues } ticket { issue label } }';
+    const query = '{ issue history { issues } ticket { id issue label message } }';
     const response = await running.http.request(`/graphql?query=${encodeURIComponent(query)}`);
     expect(await response.json()).toEqual({
       data: {
         issue: 'reported',
         history: { issues: ['reported', 'ordinary'] },
-        ticket: { issue: 'reported', label: 'consumed' },
+        ticket: { id: '1', issue: 'reported', label: 'consumed', message: 'declared message' },
       },
     });
   } finally {

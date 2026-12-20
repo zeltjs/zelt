@@ -147,7 +147,7 @@ the providers for `User`. Both properties may contain the same `{ id }` value.
 Dependent providers receive the original property values. For example,
 `ModelRef<User> & { code: string }` retains `code` for a provider that needs it.
 When resolving output fields, Zelt reads the ID of each reference object once
-per operation, including inside objects and lists. A failed ID lookup belongs
+per root field, including inside objects and lists. A failed ID lookup belongs
 to that output position. Code that reads the original object's getters itself
 still observes their ordinary JavaScript behavior.
 
@@ -215,7 +215,10 @@ by parent ID. A provider returns a Pick for each parent. A relation returns
 relations can return `null`, and nullable elements can be `null` too.
 Every requested key must be present. Both modes allow an async
 method. Dependencies resolve on demand and results are shared per method and
-ID within one operation. Missing suppliers, duplicates and dependency cycles
+ID under one root field. Query and mutation aliases have separate caches.
+Selections merged under the same root response key share a cache. A later
+mutation root therefore resolves the updated model even for the same ID.
+Missing suppliers, duplicates and dependency cycles
 fail generation.
 
 For migration, change `@Query()` and `@Relation()` return types from
@@ -347,12 +350,16 @@ GraphQL HTTP endpoints sort every field error into one of two kinds:
 | Kind | What produces it |
 |---|---|
 | Public | Errors created by `graphqlError()`, `args(schema)` validation failures, and field or directive argument values that GraphQL rejects during execution |
-| Internal | Everything else: thrown exceptions, rejected promises, returned `Error` values outside custom scalar inputs (including list items), and results that do not match the schema, such as `null` for a `String!` field |
+| Internal | Everything else: thrown exceptions, rejected promises, `Error` values passed to GraphQL.js as field results or list items, and results that do not match the schema, such as `null` for a `String!` field |
+
+A provider row supplies properties. A model reference supplies an ID.
+Zelt reads those properties even when the object is an `Error`. If your
+model exposes `message`, returning an `Error` as the row can publish its
+message as data. Throw or reject to signal a failure.
 
 A custom scalar codec receives its declared input unchanged, including an
 `Error` instance used as data. The same value is available to dependent
-providers. Only return data from the codec that clients may see. Throw or
-reject to signal a failure.
+providers. Only return data from the codec that clients may see.
 
 Public errors reach the client as they are. Request parsing and validation
 errors are reported before execution and are not field errors.
@@ -404,7 +411,7 @@ reimplementing their responsibilities:
   [17.1.0 release](https://github.com/graphql/graphql-js/releases/tag/v17.1.0).
 - `graphql-http` 1.23.1: GraphQL-over-HTTP processing. See its
   [releases](https://github.com/graphql/graphql-http/releases).
-- `dataloader` 2.2.3: operation-local batching and caching. The release is
+- `dataloader` 2.2.3: batching and caching per root field. The release is
   older, but maintenance continued in
   [September 2026](https://github.com/graphql/dataloader/commit/65be452f5ffad3eede2d862dc26c96003fa87ef3).
 
@@ -697,6 +704,10 @@ to embed type fingerprints.
 - Schema-first support for custom scalar codecs and named unions is still
   limited and will be expanded separately.
 - Root `Query` and `Mutation` fields must have resolver bindings.
+- The TypeScript helper requires valid namespace and type names. It rejects
+  inherited names such as `constructor` on root fields because namespace
+  initialization would modify an inherited value. This restriction applies
+  only when generating the helper and its checks.
 - Object fields may rely on GraphQL default field resolution.
 - Generated `Gql.Query.<field>.args()` helpers are the main schema-first args
   API.

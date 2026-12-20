@@ -20,12 +20,12 @@ type Product {
 `);
 
     expect(generated).toContain('export const schema = { sdl:');
-    expect(generated).toContain('export namespace Gql');
+    expect(generated).toContain('export { $Gql as Gql }');
     expect(generated).toContain('export namespace Query');
     expect(generated).toContain('export namespace product');
     expect(generated).toContain('export type Args = {');
     expect(generated).toContain('readonly id: string;');
-    expect(generated).toContain('export type Result = Gql.Product | null;');
+    expect(generated).toContain('export type Result = $Gql.Product | null;');
     expect(generated).toContain('export function args(): Args;');
     expect(generated).toContain('readGraphqlArgs<Args>()');
   });
@@ -49,7 +49,7 @@ type Product {
     expect(generated).toContain('export namespace renameProduct');
     expect(generated).toContain('readonly id: string;');
     expect(generated).toContain('readonly name: string;');
-    expect(generated).toContain('export type Result = Gql.Product;');
+    expect(generated).toContain('export type Result = $Gql.Product;');
   });
 
   it('maps nullable, non-null and list GraphQL types to TypeScript types', () => {
@@ -65,7 +65,7 @@ type Product {
 `);
 
     expect(generated).toContain('readonly ids: readonly string[];');
-    expect(generated).toContain('export type Result = readonly Gql.Product[];');
+    expect(generated).toContain('export type Result = readonly $Gql.Product[];');
     expect(generated).toContain('readonly tags: readonly (string | null)[] | null;');
   });
 
@@ -154,6 +154,20 @@ it('renders root and object extensions from the resolved schema', () => {
   expect(generated).toContain('readonly name: string;');
 });
 
-it.each(['default', 'class'])('refuses unusable helper namespace %s', (name) => {
-  expect(() => renderSchemaFirstCodegen(`type Query { ${name}: String }`)).toThrow(`Query.${name}`);
-});
+it.each(['default', 'class', 'constructor', 'toString'])(
+  'refuses unusable helper namespace %s',
+  (name) => {
+    expect(() => renderSchemaFirstCodegen(`type Query { ${name}: String }`)).toThrow(
+      `Query.${name}`,
+    );
+  },
+);
+
+it.each(['class', 'string'])(
+  'reports an unusable public type name %s before emitting TS',
+  (name) => {
+    expect(() =>
+      renderSchemaFirstCodegen(`type Query { item: ${name} } type ${name} { id: ID! }`),
+    ).toThrow(`type for ${name}`);
+  },
+);

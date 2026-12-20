@@ -3,7 +3,7 @@ import { match } from 'ts-pattern';
 import { isPublicName } from '../../../runtime/names/main';
 import { isTypename } from '../../../runtime/union/main';
 import type { GraphqlModelScalar, GraphqlOutputValue } from '../../../runtime/value/main';
-import { outputBase, renderOutputValue } from '../../../runtime/value/main';
+import { isNullableOutput, outputBase, renderOutputValue } from '../../../runtime/value/main';
 import type { Definitions } from './definitions.lib';
 import {
   claimDefinition,
@@ -289,7 +289,7 @@ export const typeInfoToGraphqlType = (type: TypeInfo, nameHint?: string): Graphq
   const ref = convertOutput(fromTypeInfo(type), ctx, nameHint);
   return {
     type: renderOutputValue(ref.value),
-    nullable: ref.value.nullable || ref.value.undefinable,
+    nullable: isNullableOutput(ref.value),
     definitions: renderGraphqlDefinitions(ctx),
   };
 };

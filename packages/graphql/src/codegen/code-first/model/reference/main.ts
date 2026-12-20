@@ -2,6 +2,7 @@ import { readModelRef } from '../../../../authoring/model-ref/main';
 import type { Read, TypeReader } from '../../../../read/main';
 import { ok, rejected } from '../../../../read/main';
 import type { GraphqlModelResultShape } from '../../../../runtime/model.types';
+import { isNullableOutput } from '../../../../runtime/value/main';
 import { arrayElement, withoutNullish } from '../typescript/main';
 
 type Type = import('typescript').Type;
@@ -9,7 +10,6 @@ type Type = import('typescript').Type;
 export type Shaped = {
   readonly target: Type;
   readonly shape: GraphqlModelResultShape;
-  /** GraphQL has no `undefined`; the runtime only accepts what the shape allows. */
   readonly undefinable: boolean;
 };
 
@@ -19,13 +19,17 @@ export const readShape = (type: Type, reader: TypeReader): Shaped => {
   if (!element)
     return {
       target: outer.type,
-      shape: { kind: 'one', nullable: outer.nullable },
+      shape: { kind: 'one', nullable: isNullableOutput(outer) },
       undefinable: outer.undefinable,
     };
   const inner = withoutNullish(element, reader);
   return {
     target: inner.type,
-    shape: { kind: 'many', nullable: outer.nullable, itemNullable: inner.nullable },
+    shape: {
+      kind: 'many',
+      nullable: isNullableOutput(outer),
+      itemNullable: isNullableOutput(inner),
+    },
     undefinable: outer.undefinable || inner.undefinable,
   };
 };

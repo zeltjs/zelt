@@ -623,7 +623,7 @@ describe('model execution contracts', () => {
     const { execute } = fixture({ users: () => [ref] });
     expect(await execute('{ users { id } }')).toEqual({ data: { users: [{ id: 'a' }] } });
   });
-  it('batches providers, preserves root duplicates and reuses nested identities only within an operation', async () => {
+  it('batches providers, preserves root duplicates and reuses nested identities only within a root field', async () => {
     const { execute, calls } = fixture();
     const result = await execute('{ users { id friend { id } peers { id } } }');
     expect(result.errors).toBeUndefined();
@@ -637,6 +637,13 @@ describe('model execution contracts', () => {
     ]);
     expect(calls.filter((call) => call.method === 'peers')).toHaveLength(1);
     await execute('{ users { name } }');
+    expect(calls.filter((call) => call.method === 'provide')).toHaveLength(2);
+  });
+
+  it('batches identical IDs separately for each query root response key', async () => {
+    const { execute, calls } = fixture();
+    const result = await execute('{ a:users{name} a:users{label} b:users{name} }');
+    expect(result.errors).toBeUndefined();
     expect(calls.filter((call) => call.method === 'provide')).toHaveLength(2);
   });
 

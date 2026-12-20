@@ -45,7 +45,7 @@ const writeIfChanged = async (path: string, content: string): Promise<boolean> =
 
 /** @throws {Error} */
 const renderNamedType = (type: GraphQLType): string => {
-  if (isObjectType(type)) return `Gql.${type.name}`;
+  if (isObjectType(type)) return `$Gql.${type.name}`;
   if (isScalarType(type)) {
     const scalar = BUILTIN_SCALARS.get(type.name);
     if (scalar) return scalar;
@@ -83,7 +83,7 @@ const renderInputField = (field: GraphQLArgument): string => {
 /** @throws {Error} */
 const renderArgsType = (field: GraphQLField<unknown, unknown>): string => {
   const args = field.args;
-  if (args.length === 0) return 'Record<string, never>';
+  if (args.length === 0) return '{ readonly [key: string]: never }';
   return ['{', ...args.map((arg) => renderInputField(arg)), '  }'].join('\n');
 };
 
@@ -111,11 +111,11 @@ const renderOperationField = (field: GraphQLField<unknown, unknown>): string =>
     `      export type Args = ${renderArgsType(field)};`,
     `      export type Result = ${renderType(field.type, { nullable: true })};`,
     '      export function args(): Args;',
-    '      export function args<Schema extends StandardSchemaV1<unknown, Args>>(',
+    '      export function args<Schema extends $StandardSchemaV1<unknown, Args>>(',
     '        schema: Schema,',
-    '      ): StandardSchemaV1.InferOutput<Schema>;',
-    '      export function args(schema?: StandardSchemaV1): Args {',
-    '        return schema ? (validateGraphqlArgs(schema) as Args) : readGraphqlArgs<Args>();',
+    '      ): $StandardSchemaV1.InferOutput<Schema>;',
+    '      export function args(schema?: $StandardSchemaV1): Args {',
+    '        return schema ? ($validateGraphqlArgs(schema) as Args) : $readGraphqlArgs<Args>();',
     '      }',
     '    }',
   ].join('\n');
@@ -142,18 +142,18 @@ export const renderSchemaFirstCodegen = (schemaSdl: string): string => {
     .filter(isObjectType)
     .filter((type) => !isIntrospectionType(type) && type !== query && type !== mutation);
   const parts = [
-    "import type { StandardSchemaV1 } from '@zeltjs/graphql';",
-    "import { readGraphqlArgs, validateGraphqlArgs } from '@zeltjs/graphql';",
+    "import type { StandardSchemaV1 as $StandardSchemaV1 } from '@zeltjs/graphql';",
+    "import { readGraphqlArgs as $readGraphqlArgs, validateGraphqlArgs as $validateGraphqlArgs } from '@zeltjs/graphql';",
     '',
-    // GqlSchemaRef-compatible: graphql() endpoints pass this export as their
-    // `schema` option to opt into the schema-first line.
     `export const schema = { sdl: ${JSON.stringify(schemaSdl)} } as const;`,
     '',
-    'export namespace Gql {',
+    // GraphQL names cannot contain $, so user fields cannot shadow internal references.
+    'namespace $Gql {',
     renderOperationNamespace('Query', query),
     renderOperationNamespace('Mutation', mutation),
     ...objectTypes.map((type) => renderObjectType(type)),
     '}',
+    'export { $Gql as Gql };',
     '',
   ].flatMap((part) => (part === undefined ? [] : [part]));
 
@@ -170,9 +170,6 @@ export const generateSchemaFirstCodegen = async (
   const generated = renderSchemaFirstCodegen(schemaSdl);
   await mkdir(dirname(outPath), { recursive: true });
   const changed = await writeIfChanged(outPath, generated);
-  // Recorded on every run (not just when the helper changed) so the
-  // manifest always reflects the current schema/helper pairing that
-  // resolverChecks generation looks up later.
   await upsertGraphqlCodegenManifestEntry(options.cwd, {
     sdlHash: await computeSchemaSdlHash(schemaSdl),
     schemaPath,

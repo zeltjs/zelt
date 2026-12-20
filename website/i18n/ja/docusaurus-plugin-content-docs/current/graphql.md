@@ -712,7 +712,7 @@ values(
 }
 ```
 
-単体形式でも同一 operation 内で同じ ID が現れた場合はキャッシュが再利用されますが、未取得の ID は個別に呼び出されるため、複数 ID の値をまとめて取得できる場合は配列を受け取るバッチ形式を推奨します。
+単体形式でも同じルートフィールドの配下で同じ ID が現れた場合はキャッシュが再利用されますが、未取得の ID は個別に呼び出されるため、複数 ID の値をまとめて取得できる場合は配列を受け取るバッチ形式を推奨します。
 
 ---
 
@@ -729,7 +729,7 @@ Provider の入出力と Relation の入力には `Pick<Model, keys>` を直接�
 - **入力の重複排除**: バッチ形式のメソッドには、重複のない ID 配列が渡されます。
 - **ID と存在**: Query や Relation が返した ID は、そのモデルが存在することを意味します。`@ResolveMultiField` は ID に対して `null` を返せません。ID に対応するデータがない場合は throw します。`null` を返すかどうかは、ID を選ぶ Query や Relation が戻り値の型で決めます。
 - **Map の整合性**: バッチ形式の戻り値 `ReadonlyMap` は、入力されたすべての ID をキーとして含める必要があります。各値は戻り値の型に従います。非 null のリスト型リレーションに関連先がない場合は空配列を返します。
-- **キャッシュのスコープ**: 取得データは **1 回の GraphQL operation 内でのみ共有** されます。別リクエストや別認可コンテキストへ漏洩することはありません。
+- **キャッシュのスコープ**: Query・Mutation ともにルートフィールドごとにモデルのキャッシュを分けます。異なるエイリアス間では共有せず、同じレスポンス名に統合された選択では共有します。
 - **エラーハンドリング**: 取得失敗や例外は自動でフォールバックされず、GraphQL エラーとして schema の nullability に従って上位へ伝播します。
 
 ---
@@ -759,24 +759,24 @@ zelt graphql codegen --schema src/graphql/schema.graphql --out src/generated/gra
 
 ```ts
 // @filename: src/generated/graphql.ts
-import type { StandardSchemaV1 } from '@zeltjs/graphql';
-import { readGraphqlArgs, validateGraphqlArgs } from '@zeltjs/graphql';
+import type { StandardSchemaV1 as $StandardSchemaV1 } from '@zeltjs/graphql';
+import { readGraphqlArgs as $readGraphqlArgs, validateGraphqlArgs as $validateGraphqlArgs } from '@zeltjs/graphql';
 
 export const schema = { sdl: "type Query { product(id: ID!): Product }\ntype Product { id: ID!, name: String! }" } as const;
 
-export namespace Gql {
+namespace $Gql {
   export namespace Query {
     export namespace product {
       export type Args = {
     readonly id: string;
   };
-      export type Result = Gql.Product | null;
+      export type Result = $Gql.Product | null;
       export function args(): Args;
-      export function args<Schema extends StandardSchemaV1<unknown, Args>>(
+      export function args<Schema extends $StandardSchemaV1<unknown, Args>>(
         schema: Schema,
-      ): StandardSchemaV1.InferOutput<Schema>;
-      export function args(schema?: StandardSchemaV1): Args {
-        return schema ? (validateGraphqlArgs(schema) as Args) : readGraphqlArgs<Args>();
+      ): $StandardSchemaV1.InferOutput<Schema>;
+      export function args(schema?: $StandardSchemaV1): Args {
+        return schema ? ($validateGraphqlArgs(schema) as Args) : $readGraphqlArgs<Args>();
       }
     }
   }
@@ -785,6 +785,7 @@ export namespace Gql {
     readonly name: string;
   };
 }
+export { $Gql as Gql };
 
 // @filename: src/graphql/product.resolver.ts
 // ---cut---
@@ -804,24 +805,24 @@ export class ProductResolver {
 
 ```ts
 // @filename: src/generated/graphql.ts
-import type { StandardSchemaV1 } from '@zeltjs/graphql';
-import { readGraphqlArgs, validateGraphqlArgs } from '@zeltjs/graphql';
+import type { StandardSchemaV1 as $StandardSchemaV1 } from '@zeltjs/graphql';
+import { readGraphqlArgs as $readGraphqlArgs, validateGraphqlArgs as $validateGraphqlArgs } from '@zeltjs/graphql';
 
 export const schema = { sdl: "type Query { product(id: ID!): Product }\ntype Product { id: ID!, name: String! }" } as const;
 
-export namespace Gql {
+namespace $Gql {
   export namespace Query {
     export namespace product {
       export type Args = {
     readonly id: string;
   };
-      export type Result = Gql.Product | null;
+      export type Result = $Gql.Product | null;
       export function args(): Args;
-      export function args<Schema extends StandardSchemaV1<unknown, Args>>(
+      export function args<Schema extends $StandardSchemaV1<unknown, Args>>(
         schema: Schema,
-      ): StandardSchemaV1.InferOutput<Schema>;
-      export function args(schema?: StandardSchemaV1): Args {
-        return schema ? (validateGraphqlArgs(schema) as Args) : readGraphqlArgs<Args>();
+      ): $StandardSchemaV1.InferOutput<Schema>;
+      export function args(schema?: $StandardSchemaV1): Args {
+        return schema ? ($validateGraphqlArgs(schema) as Args) : $readGraphqlArgs<Args>();
       }
     }
   }
@@ -830,6 +831,7 @@ export namespace Gql {
     readonly name: string;
   };
 }
+export { $Gql as Gql };
 
 // @filename: src/graphql/product.resolver.ts
 import { Query, Resolver } from '@zeltjs/graphql';

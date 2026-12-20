@@ -141,3 +141,35 @@ type ViewerPublic {
     await expect(querySeq(first)).resolves.toBe(1);
   });
 });
+
+it('lets GraphQL resolve object methods on the original parent', async () => {
+  class Viewer {
+    #id = 'v';
+    profile() {
+      return { id: this.#id };
+    }
+  }
+  @Resolver()
+  class Profiles {
+    @Query()
+    viewer() {
+      return new Viewer();
+    }
+  }
+  const resolvers = [Profiles];
+  const runtime = {
+    schemaSdl: 'type Query {viewer:Viewer!} type Viewer {profile:Profile!} type Profile {id:ID!}',
+    bindings: { Query: { viewer: { resolver: 'Profiles', method: 'viewer' } } },
+  };
+  const prebuilt = await toGraphqlPrebuilt('/graphql', resolvers, runtime);
+  const app = await createApp([
+    http({ children: [graphql({ path: '/graphql', resolvers })] }),
+  ]).createRuntime({ prebuilt });
+  try {
+    const query = '{viewer{profile{id}}}';
+    const response = await app.http.request(`/graphql?query=${encodeURIComponent(query)}`);
+    expect(await response.json()).toEqual({ data: { viewer: { profile: { id: 'v' } } } });
+  } finally {
+    await app.shutdown();
+  }
+});

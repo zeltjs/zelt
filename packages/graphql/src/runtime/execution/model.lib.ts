@@ -47,7 +47,7 @@ const oncePerId = <Key, T>(
   return pending;
 };
 
-type Operation = {
+type RootExecution = {
   readonly options: Options;
   readonly results: Cache<ModelResolver, ReadField>;
   readonly fields: Map<ModelResolver, BatchFieldLoader>;
@@ -130,18 +130,18 @@ const schedule = (callback: () => void): void => {
 };
 
 /** @throws {Error} */
-const sourceOf = (operation: Operation, model: string, name: string): FieldSource => {
-  const source = readOwnEntry(operation.options.graph.models, model)?.sources.get(name);
+const sourceOf = (root: RootExecution, model: string, name: string): FieldSource => {
+  const source = readOwnEntry(root.options.graph.models, model)?.sources.get(name);
   if (!source) throw new Error(`GraphQL model property has no resolver: ${model}.${name}`);
   return source;
 };
 
 const batchField = (
-  operation: Operation,
+  root: RootExecution,
   plan: ModelResolver,
   args: Readonly<Record<string, unknown>>,
 ): BatchFieldLoader => {
-  const existing = operation.fields.get(plan);
+  const existing = root.fields.get(plan);
   if (existing) return existing;
   const parents = new Map<string, Source>();
   const loader = new DataLoader<string, MethodResult>(
@@ -151,47 +151,47 @@ const batchField = (
         if (!selected) throw new Error('GraphQL batch field parent missing');
         return selected;
       });
-      const result = await operation.options.invoke(plan.invocation, [inputs], args);
+      const result = await root.options.invoke(plan.invocation, [inputs], args);
       const values = completeMap(result.value, ids);
       return ids.map((id) => ({ value: values.get(id) }));
     },
     { batchScheduleFn: schedule },
   );
   const entry = { parents, loader };
-  operation.fields.set(plan, entry);
+  root.fields.set(plan, entry);
   return entry;
 };
 
 /** @throws {Error} from model.lib.ts:invokeField */
 const invokeField = async (
-  operation: Operation,
+  root: RootExecution,
   typeName: string,
   descriptor: ModelResolver,
   id: string,
   args: Readonly<Record<string, unknown>>,
 ): Promise<MethodResult> => {
   const binding = descriptor.invocation;
-  const input = await dependencies(operation, typeName, id, descriptor.dependencies);
-  if (descriptor.mode === 'single') return operation.options.invoke(binding, [input], args);
-  const entry = batchField(operation, descriptor, args);
+  const input = await dependencies(root, typeName, id, descriptor.dependencies);
+  if (descriptor.mode === 'single') return root.options.invoke(binding, [input], args);
+  const entry = batchField(root, descriptor, args);
   entry.parents.set(id, input);
   return entry.loader.load(id);
 };
 
 /** @throws {Error} */
 const readProperty = async (
-  operation: Operation,
+  root: RootExecution,
   model: string,
   id: string,
   name: string,
   args: Readonly<Record<string, unknown>>,
 ): Promise<Slot> => {
-  const owner = sourceOf(operation, model, name);
+  const owner = sourceOf(root, model, name);
   if (owner.kind === 'identity') return { present: true, value: id };
   const plan = owner.kind === 'provider' ? owner.provider : owner.relation;
-  const read = await oncePerId(operation.results, plan, id, async () => {
+  const read = await oncePerId(root.results, plan, id, async () => {
     const { value } = await invokeField(
-      operation,
+      root,
       model,
       plan,
       id,
@@ -205,22 +205,20 @@ const readProperty = async (
 
 /** @throws {Error} from model.lib.ts:dependencies */
 const dependencies = async (
-  operation: Operation,
+  root: RootExecution,
   model: string,
   id: string,
   names: readonly string[],
 ): Promise<Source> => {
-  const slots = await Promise.all(
-    names.map((name) => readProperty(operation, model, id, name, {})),
-  );
+  const slots = await Promise.all(names.map((name) => readProperty(root, model, id, name, {})));
   return Object.fromEntries(
     names.flatMap((name, index) => (slots[index]?.present ? [[name, slots[index].value]] : [])),
   );
 };
 
-/** Creates loaders whose lifetime is exactly one GraphQL operation. */
+/** Each root field owns its loaders and model results. */
 export const createGraphqlModelExecution = (options: Options) => {
-  const operation: Operation = {
+  const root: RootExecution = {
     options,
     results: new Map(),
     fields: new Map(),
@@ -233,7 +231,7 @@ export const createGraphqlModelExecution = (options: Options) => {
       args: Readonly<Record<string, unknown>>,
     ): Promise<MethodResult> => {
       const id = identity(parent);
-      const { value } = await readProperty(operation, typeName, id, fieldName, args);
+      const { value } = await readProperty(root, typeName, id, fieldName, args);
       return { value };
     },
   };

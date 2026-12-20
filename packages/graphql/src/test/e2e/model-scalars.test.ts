@@ -400,3 +400,38 @@ it('lets the codec interpret a callable scalar in direct and nested fields', asy
     data: { direct: 'function', nested: { field: 'function' } },
   });
 });
+
+const positive = gqlScalar('Positive', {
+  serialize(value: number) {
+    if (value <= 0) throw new Error('not positive');
+    return value;
+  },
+});
+type Positive = GqlOutput<typeof positive>;
+
+@Resolver()
+class Lists {
+  @Query()
+  matrix(): Positive[][] {
+    const later = [1];
+    Object.defineProperty(later, 0, {
+      get() {
+        throw new Error('unread element');
+      },
+    });
+    return [[0], later];
+  }
+}
+
+it('leaves no unhandled rejection when a non-null item aborts a nested list', async () => {
+  const resolvers = [Lists];
+  const runtime = await generateGraphqlRuntimeForResolvers(resolvers, {
+    tsconfig,
+    scalars: [positive],
+  });
+  const execute = createGraphqlExecutor({ runtime, resolvers, resolveResolver: () => new Lists() });
+  const result = await execute({ query: '{matrix}' });
+  expect(result.data).toBeNull();
+  expect(result.errors?.map((error) => error.path)).toEqual([['matrix', 0, 0]]);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+});

@@ -423,3 +423,49 @@ it('rejects incomplete and unrelated union checks before any query runs', async 
   delete checks['Person'];
   expect(create).toThrow('Missing GraphQL union check for Person');
 });
+
+class EventData {
+  readonly name = 'ready';
+  // biome-ignore lint/suspicious/noThenProperty: A GraphQL data field can be named then.
+  get then(): string {
+    throw new Error('only when selected');
+  }
+}
+type EventResult = EventData | Product;
+type Feed = { id: string; event: EventData };
+@Resolver()
+class Events {
+  @Query() event(): EventData {
+    return new EventData();
+  }
+  @Query() events(): EventResult[] {
+    return [new EventData()];
+  }
+  @Query() feed(): ModelRef<Feed> {
+    return { id: '1' };
+  }
+  @ResolveMultiField() load(_row: Pick<Feed, 'id'>): Pick<Feed, 'event'> {
+    return { event: new EventData() };
+  }
+  @Check<EventData>() isEvent(value: unknown) {
+    return value instanceof EventData;
+  }
+  @Check<Product>() isProduct(value: unknown) {
+    return value instanceof Product;
+  }
+}
+
+it('reads then as a selected data field across plain, union and model outputs', async () => {
+  const runtime = await generate(Events);
+  const execute = createGraphqlExecutor({
+    runtime,
+    resolvers: [Events],
+    resolveResolver: () => new Events(),
+  });
+  const event = { name: 'ready' };
+  expect(
+    await execute({ query: '{event{name} events{... on EventData{name}} feed{event{name}}}' }),
+  ).toEqual({ data: { event, events: [event], feed: { event } } });
+  const result = await execute({ query: '{event{then}}' });
+  expect(result.errors?.[0]?.path).toEqual(['event', 'then']);
+});

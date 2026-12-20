@@ -42,8 +42,12 @@ const renderType = (type: GraphqlOutputValue['type']): string => {
   return type.name;
 };
 
-export const renderOutputValue = ({ type, nullable, undefinable }: GraphqlOutputValue): string =>
-  renderType(type) + (nullable || undefinable ? '' : '!');
+export const isNullableOutput = (
+  value: Pick<Value<unknown>, 'nullable' | 'undefinable'>,
+): boolean => value.nullable || value.undefinable;
+
+export const renderOutputValue = (value: GraphqlOutputValue): string =>
+  renderType(value.type) + (isNullableOutput(value) ? '' : '!');
 
 export const withinListDepth = (value: GraphqlOutputValue): boolean => {
   let depth = 0;

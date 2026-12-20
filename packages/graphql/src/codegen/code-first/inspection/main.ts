@@ -14,11 +14,6 @@ type TSClassDeclaration = import('typescript').ClassDeclaration;
 
 type TSTypeChecker = import('typescript').TypeChecker;
 
-function toInspectableClass(cls: GraphqlResolverClass): new (...args: unknown[]) => object;
-function toInspectableClass(cls: GraphqlResolverClass): unknown {
-  return cls;
-}
-
 // Locate the class by the position decorator-metadata recorded for its `class` keyword: a file
 // may declare several classes with the same name (factories, per-test classes).
 const findClassDeclaration = (
@@ -90,7 +85,7 @@ const inspectResolver = async (
   program: ResolverProgram,
   options: GenerateSdlOptions,
 ) => {
-  const result = await getTypeMetadata(toInspectableClass(resolver), buildInspectOptions(options));
+  const result = await getTypeMetadata(resolver, buildInspectOptions(options));
   if (result.isErr()) {
     throw new Error(`Failed to inspect GraphQL resolver ${resolver.name}: ${result.error.message}`);
   }

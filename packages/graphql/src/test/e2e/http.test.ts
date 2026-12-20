@@ -1,6 +1,6 @@
 import type { ErrorHandlerClass, Next, ZeltPrebuilt } from '@zeltjs/core';
 import { createApp, ErrorHandler, http, Middleware, middlewareValue, request } from '@zeltjs/core';
-import { GraphQLError } from 'graphql';
+import { GraphQLError, parse } from 'graphql';
 import * as v from 'valibot';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -21,6 +21,7 @@ type UserPublic = {
 };
 
 const databaseFailure = new Error('private database failure');
+const unionFailure = new GraphQLError('private union message', { nodes: parse('{user}') });
 const graphFailure = new GraphQLError('private resolver message', {
   path: ['fabricated'],
   extensions: { code: 'SERVICE_CONNECT_ERROR', privateValue: 'private extension' },
@@ -32,6 +33,24 @@ const userResolver = (created: UserPublic[]) => {
     @Query()
     user(): UserPublic {
       return { id: '1', name: 'Ada' };
+    }
+
+    invalidString() {
+      return {
+        id: {
+          valueOf() {
+            throw unionFailure;
+          },
+        },
+      };
+    }
+
+    hit() {
+      return {
+        get __typename(): string {
+          throw unionFailure;
+        },
+      };
     }
 
     async databaseUser(): Promise<UserPublic> {
@@ -337,7 +356,10 @@ describe('GraphQL HTTP protocol', () => {
             runtime: {
               schemaSdl: `
                 scalar JSON
+                union Hit = UserPublic
                 type Query {
+                  invalidString: UserPublic
+                  hit: Hit
                   user: UserPublic
                   byInt(value: Int!): UserPublic
                   defaulted(value: Int! = 1): UserPublic
@@ -368,8 +390,11 @@ describe('GraphQL HTTP protocol', () => {
                 type Mutation { createUser: UserPublic }
                 type UserPublic { id: ID! name: String! }
               `,
+              typeChecks: { UserPublic: 'typename' },
               bindings: {
                 Query: {
+                  invalidString: { resolver: 'UserResolver', method: 'invalidString' },
+                  hit: { resolver: 'UserResolver', method: 'hit' },
                   user: { resolver: 'UserResolver', method: 'user' },
                   byInt: { resolver: 'UserResolver', method: 'user' },
                   defaulted: { resolver: 'UserResolver', method: 'user' },
@@ -506,6 +531,8 @@ describe('GraphQL HTTP protocol', () => {
   });
 
   it.each([
+    { field: 'invalidString', failure: unionFailure },
+    { field: 'hit', failure: unionFailure },
     { field: 'databaseUser', failure: databaseFailure },
     { field: 'graphError', failure: graphFailure },
     { field: 'users', failure: graphFailure },
@@ -529,7 +556,7 @@ describe('GraphQL HTTP protocol', () => {
 
       await withEndpoint(
         async (request) => {
-          const query = `{ user { id } publicError { id } ${field} { id } }`;
+          const query = `{ user { id } publicError { id } ${field} { ... on UserPublic { id } } }`;
           const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
           expect(response.status).toBe(503);
           expect(await response.json()).toEqual({ code: 'UNAVAILABLE' });
@@ -550,12 +577,14 @@ describe('GraphQL HTTP protocol', () => {
     { field: 'requiredItems', result: null, path: ['result', 1] },
     { field: 'generatedUsers', result: null, path: ['result'] },
     { field: 'unavailableUsers', result: null, path: ['result'] },
+    { field: 'invalidString', result: null, path: ['result', 'id'] },
+    { field: 'hit', result: null, path: ['result'] },
     { field: 'returnedError', result: null, path: ['result'] },
   ])(
     'masks failures in $field while preserving GraphQL null propagation',
     async ({ field, result, path }) => {
       await withEndpoint(async (request) => {
-        const query = `{ user { id } result: ${field} { id } }`;
+        const query = `{ user { id } result: ${field} { ... on UserPublic { id } } }`;
         const response = await request(`/graphql?query=${encodeURIComponent(query)}`);
         expect(response.status).toBe(200);
         expect(await response.json()).toMatchObject({

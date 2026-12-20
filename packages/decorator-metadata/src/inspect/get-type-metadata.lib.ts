@@ -173,7 +173,7 @@ type ResolvedStoredMeta = {
 };
 
 const resolveStoredMeta = <T extends object>(
-  cls: new (...args: unknown[]) => T,
+  cls: new (...args: never[]) => T,
 ): { ok: true; value: ResolvedStoredMeta } | { ok: false; error: InspectError } => {
   const storedMeta = getInternalClassMetadata(cls);
   if (!storedMeta) {
@@ -187,7 +187,7 @@ const resolveStoredMeta = <T extends object>(
 
 /** @throws {UnsupportedTypeScriptVersionError} */
 export const getTypeMetadata = <T extends object>(
-  cls: new (...args: unknown[]) => T,
+  cls: new (...args: never[]) => T,
   options?: InspectOptions,
 ): ResultAsync<ClassMetadata, InspectError | ProgramCacheError> => {
   const resolved = resolveStoredMeta(cls);

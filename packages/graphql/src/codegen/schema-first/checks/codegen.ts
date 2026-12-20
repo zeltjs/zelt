@@ -33,11 +33,6 @@ type ResolverCheck = {
   readonly hasArgs: boolean;
 };
 
-function toInspectableClass(cls: GraphqlResolverClass): new (...args: unknown[]) => object;
-function toInspectableClass(cls: GraphqlResolverClass): unknown {
-  return cls;
-}
-
 /** @throws {Error} */
 const requireIdentifier = (name: string, usage: string): void => {
   if (/^[$A-Z_a-z][$\w]*$/.test(name)) return;
@@ -46,11 +41,6 @@ const requireIdentifier = (name: string, usage: string): void => {
 
 const quoteTsString = (value: string): string =>
   `'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
-
-const toAliasPart = (name: string): string => {
-  const sanitized = name.replaceAll(/[^0-9A-Z_a-z]+/g, '_');
-  return sanitized.replace(/^[0-9]/, '_$&');
-};
 
 // Exported so callers that generate the `out` path themselves (e.g. the
 // resolverChecks auto-wiring in graphql-plugin.lib.ts) can derive the same
@@ -82,7 +72,6 @@ const addRootCheck = (
 ): void => {
   const rootTypeName = operation.kind === 'query' ? 'Query' : 'Mutation';
   const { fieldName } = operation;
-  requireIdentifier(fieldName, `${rootTypeName}.${fieldName}`);
   const root = operation.kind === 'query' ? schema.getQueryType() : schema.getMutationType();
   const field = root?.getFields()[fieldName];
   if (!field)
@@ -105,7 +94,7 @@ const collectResolverChecks = async (
   const checks: ResolverCheck[] = [];
 
   for (const resolver of new Set(options.resolvers)) {
-    const metadataResult = await getTypeMetadata(toInspectableClass(resolver), {
+    const metadataResult = await getTypeMetadata(resolver, {
       expandStrategy: 'always',
       ...(options.tsconfig !== undefined && { tsconfig: options.tsconfig }),
     });
@@ -130,32 +119,7 @@ const collectResolverChecks = async (
   return checks;
 };
 
-const renderImports = (
-  checks: readonly ResolverCheck[],
-  options: GenerateSchemaFirstResolverChecksOptions,
-): readonly string[] => {
-  const importsByFile = new Map<string, Set<string>>();
-  for (const check of checks) {
-    const names = importsByFile.get(check.sourceFile) ?? new Set<string>();
-    names.add(check.resolverName);
-    importsByFile.set(check.sourceFile, names);
-  }
-
-  return [
-    `import type { Gql } from ${quoteTsString(options.gqlTypesImport)};`,
-    ...[...importsByFile.entries()]
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([sourceFile, names]) => {
-        const importedNames = [...names].sort().join(', ');
-        return `import type { ${importedNames} } from ${quoteTsString(
-          toResolverChecksImportSpecifier(options.out, sourceFile),
-        )};`;
-      }),
-  ];
-};
-
 const renderPreamble = (): readonly string[] => [
-  'type AwaitedValue<T> = T extends PromiseLike<infer U> ? AwaitedValue<U> : T;',
   'type Params<Fn> = Fn extends (...args: infer Params) => unknown ? Params : never;',
   'type FirstArg<Fn> = Fn extends (...args: infer Params) => unknown',
   '  ? Params extends readonly []',
@@ -187,21 +151,22 @@ const renderPreamble = (): readonly string[] => [
   '    : false;',
 ];
 
-const renderCheck = (check: ResolverCheck): readonly string[] => {
-  const aliasBase = `_Check_${toAliasPart(check.resolverName)}_${toAliasPart(check.methodName)}`;
-  const methodType = `${check.resolverName}[${quoteTsString(check.methodName)}]`;
+const renderCheck = (check: ResolverCheck, index: number, out: string): readonly string[] => {
+  const aliasBase = `_Check_${index}`;
+  const source = quoteTsString(toResolverChecksImportSpecifier(out, check.sourceFile));
+  const methodType = `import(${source}).${check.resolverName}[${quoteTsString(check.methodName)}]`;
   const fieldTypes = `Gql.${check.rootTypeName}.${check.fieldName}`;
   if (!check.hasArgs) {
     return [
       `type ${aliasBase}_args = AssertTrue<AllowsNoArgsField<${methodType}, ${fieldTypes}.Args>>;`,
-      `type ${aliasBase}_return = AssertTrue<IsAssignable<AwaitedValue<ReturnType<${methodType}>>, ${fieldTypes}.Result>>;`,
+      `type ${aliasBase}_return = AssertTrue<IsAssignable<Awaited<ReturnType<${methodType}>>, ${fieldTypes}.Result>>;`,
     ];
   }
   return [
     `type ${aliasBase}_args = AssertTrue<IsMutuallyAssignable<Exclude<FirstArg<${methodType}>, undefined>, ${fieldTypes}.Args>>;`,
     `type ${aliasBase}_args_optional = AssertTrue<IsOptionalArg<FirstArg<${methodType}>>>;`,
     `type ${aliasBase}_args_tail = AssertTrue<HasCompatibleTailParams<${methodType}>>;`,
-    `type ${aliasBase}_return = AssertTrue<IsAssignable<AwaitedValue<ReturnType<${methodType}>>, ${fieldTypes}.Result>>;`,
+    `type ${aliasBase}_return = AssertTrue<IsAssignable<Awaited<ReturnType<${methodType}>>, ${fieldTypes}.Result>>;`,
   ];
 };
 
@@ -212,11 +177,11 @@ export const renderSchemaFirstResolverChecks = async (
   const checks = await collectResolverChecks(options);
   const parts = [
     `// ${GENERATED_FILE_HEADER_MARKER}`,
-    ...renderImports(checks, options),
+    `import type { Gql } from ${quoteTsString(options.gqlTypesImport)};`,
     '',
     ...renderPreamble(),
     '',
-    ...checks.flatMap((check) => [...renderCheck(check), '']),
+    ...checks.flatMap((check, index) => [...renderCheck(check, index, options.out), '']),
   ];
   return parts.join('\n');
 };

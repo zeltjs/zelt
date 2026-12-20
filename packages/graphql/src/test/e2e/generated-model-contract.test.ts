@@ -269,7 +269,7 @@ it('renders merged model fields and primitive brands with the existing supplier 
 });
 
 describe.each(['sync', 'async'] as const)('generated resolver endpoint (%s)', (contextMode) => {
-  it('injects both constructors and base fields, batches string ids and reuses relation data', async () => {
+  it('injects both constructors and base fields, batches string ids and reuses relation data within each root field', async () => {
     const running = await createApp(
       [http({ children: [graphql({ path: '/graphql', resolvers })] })],
       { contextMode },
@@ -319,8 +319,10 @@ describe.each(['sync', 'async'] as const)('generated resolver endpoint (%s)', (c
         ]);
         expect(calls.filter(({ method }) => method === 'posts')).toEqual([
           { method: 'posts', ids: ['p1'] },
+          { method: 'posts', ids: ['p1'] },
         ]);
         expect(calls.filter(({ method }) => method === 'scoresById')).toEqual([
+          { method: 'scoresById', ids: ['p1'] },
           { method: 'scoresById', ids: ['p1'] },
         ]);
       }

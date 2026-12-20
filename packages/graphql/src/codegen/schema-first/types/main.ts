@@ -1,3 +1,5 @@
+import type { GraphQLObjectType } from 'graphql';
+import { isIntrospectionType, isObjectType } from 'graphql';
 import { readOperationSchema } from '../../../runtime/root-operations/main';
 
 const reservedNames = new Set(
@@ -6,17 +8,43 @@ const reservedNames = new Set(
   ),
 );
 
+const reservedTypeNames = new Set([
+  ...reservedNames,
+  'any',
+  'as',
+  'bigint',
+  'boolean',
+  'never',
+  'number',
+  'object',
+  'string',
+  'symbol',
+  'undefined',
+  'unknown',
+]);
+
+/** @throws {Error} */
+const checkNamespaces = (root: GraphQLObjectType) => {
+  for (const field of Object.keys(root.getFields())) {
+    // TypeScript initializes a namespace from any existing value, including inherited methods.
+    if (
+      reservedNames.has(field) ||
+      Object.getOwnPropertyDescriptor(Object.prototype, field) !== undefined
+    )
+      throw new Error(
+        `Schema-first cannot generate a TypeScript namespace for ${root.name}.${field}`,
+      );
+  }
+};
+
 /** @throws {Error} */
 export const readHelperSchema = (sdl: string) => {
   const schema = readOperationSchema(sdl);
-  for (const root of [schema.getQueryType(), schema.getMutationType()]) {
-    if (!root) continue;
-    for (const field of Object.keys(root.getFields())) {
-      if (reservedNames.has(field))
-        throw new Error(
-          `Schema-first cannot generate a TypeScript namespace for ${root.name}.${field}`,
-        );
-    }
+  for (const type of Object.values(schema.getTypeMap())) {
+    if (!isObjectType(type) || isIntrospectionType(type)) continue;
+    if (type === schema.getQueryType() || type === schema.getMutationType()) checkNamespaces(type);
+    else if (reservedTypeNames.has(type.name))
+      throw new Error(`Schema-first cannot generate a TypeScript type for ${type.name}`);
   }
   return schema;
 };

@@ -14,11 +14,6 @@ type SchemaFirstRuntimeOptions = {
 
 type RuntimeBindings = GraphqlRuntimeManifest['bindings'];
 
-function toInspectableClass(cls: GraphqlResolverClass): new (...args: unknown[]) => object;
-function toInspectableClass(cls: GraphqlResolverClass): unknown {
-  return cls;
-}
-
 /** @throws {Error} */
 const registerOperation = (
   bindings: RuntimeBindings,
@@ -38,7 +33,7 @@ const registerResolver = async (
   resolver: GraphqlResolverClass,
   options: SchemaFirstRuntimeOptions,
 ): Promise<void> => {
-  const metadataResult = await getTypeMetadata(toInspectableClass(resolver), {
+  const metadataResult = await getTypeMetadata(resolver, {
     expandStrategy: 'always',
     ...(options.tsconfig !== undefined && { tsconfig: options.tsconfig }),
   });

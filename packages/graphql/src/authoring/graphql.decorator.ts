@@ -53,18 +53,11 @@ export const getResolverMetadata = (
   resolver: GraphqlResolverClass,
 ): GraphqlResolverMetadata | undefined => resolverMetadata.get(resolver);
 
-// Decorated classes always construct objects; the afterApply hook only
-// widens the instance type to unknown, so this narrowing is safe.
-function narrowToResolverClass(cls: new (...args: never[]) => unknown): GraphqlResolverClass;
-function narrowToResolverClass(cls: new (...args: never[]) => unknown): unknown {
-  return cls;
-}
-
 /** @throws {E} */
 export const Resolver = (): ClassDecoratorFn =>
   createClassDecorator({ kind: 'resolver' } as const, {
     afterApply: (cls) => {
-      resolverMetadata.set(narrowToResolverClass(cls), { kind: 'resolver' });
+      resolverMetadata.set(cls, { kind: 'resolver' });
       Injectable()(cls);
     },
   });
