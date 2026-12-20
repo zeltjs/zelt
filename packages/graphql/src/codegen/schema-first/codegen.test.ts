@@ -749,3 +749,51 @@ it('rejects overloads with conflicting result modes', async () => {
     }),
   ).rejects.toThrow(/ambiguous return types.*ping/);
 });
+
+@Resolver()
+class OverloadedObjectProduct {
+  product(id: string): { id: string };
+  product(): { id: string };
+  @Query()
+  product(id = 'p1'): { id: string } {
+    return { id };
+  }
+}
+
+it('accepts overloads returning structurally identical anonymous object types', async () => {
+  const resolvers = [OverloadedObjectProduct];
+  const runtime = await generateSchemaFirstGraphqlRuntimeForResolvers(resolvers, {
+    schemaSdl: 'type Query { product: Product! } type Product { id: ID! }',
+    tsconfig,
+  });
+  expect(
+    await executeGraphqlRequest({
+      runtime,
+      resolvers,
+      resolveResolver: () => new OverloadedObjectProduct(),
+      request: { query: '{product{id}}' },
+    }),
+  ).toEqual({ data: { product: { id: 'p1' } } });
+});
+
+it('reads regular fields from a proxy that implements only a get trap', async () => {
+  const resolvers = [SchemaFirstStorefrontResolver];
+  const runtime = await generateSchemaFirstGraphqlRuntimeForResolvers(resolvers, {
+    schemaSdl: 'type Query { product: Product! } type Product { id: ID! }',
+    tsconfig,
+  });
+  const proxy = new Proxy(
+    {},
+    {
+      get: (_target, prop) => (prop === 'id' ? 'p1' : undefined),
+    },
+  );
+  expect(
+    await executeGraphqlRequest({
+      runtime,
+      resolvers,
+      resolveResolver: () => ({ product: () => proxy }),
+      request: { query: '{product{id}}' },
+    }),
+  ).toEqual({ data: { product: { id: 'p1' } } });
+});

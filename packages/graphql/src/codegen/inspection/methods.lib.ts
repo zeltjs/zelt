@@ -15,6 +15,21 @@ const implementationOf = (
 };
 
 /** @throws {Error} */
+const sameReturnContract = (
+  left: import('typescript').Type,
+  right: import('typescript').Type,
+  reader: TypeReader,
+): boolean => {
+  const leftMode = resultMode(left, awaited(left, reader), reader);
+  const rightMode = resultMode(right, awaited(right, reader), reader);
+  return (
+    leftMode === rightMode &&
+    reader.checker.isTypeAssignableTo(left, right) &&
+    reader.checker.isTypeAssignableTo(right, left)
+  );
+};
+
+/** @throws {Error} */
 const operationSignature = (
   method: import('typescript').Symbol,
   declaration: Method,
@@ -26,7 +41,12 @@ const operationSignature = (
   if (
     reader.checker.isImplementationOfOverload(declaration) &&
     first &&
-    signatures.some((signature) => signature.getReturnType() !== first.getReturnType())
+    signatures
+      .slice(1)
+      .some(
+        (signature) =>
+          !sameReturnContract(signature.getReturnType(), first.getReturnType(), reader),
+      )
   ) {
     const decorator = kind[0]?.toUpperCase() + kind.slice(1);
     throw new Error(`ambiguous return types for overloaded @${decorator} method: ${method.name}`);
