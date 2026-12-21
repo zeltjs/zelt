@@ -1,7 +1,7 @@
 // THIS FILE IS GENERATED. DO NOT EDIT.
 
 export type AppType = import('hono').Hono<
-  {},
+  import('hono/types').BlankEnv,
   {
     "/api/status": {
         $get: {
@@ -41,7 +41,7 @@ export type AppType = import('hono').Hono<
                     title: string;
                 };
             };
-        } & ({
+        } & {
             output: {
                 readonly id: number;
                 readonly title: string;
@@ -50,18 +50,24 @@ export type AppType = import('hono').Hono<
             outputFormat: "json";
             status: 201;
         } | {
+            input: Record<never, never> & {
+                json: {
+                    title: string;
+                };
+            };
+        } & {
             output: {
                 code: "VALIDATION_FAILED";
                 readonly issues: readonly {
                     readonly kind: string;
                     readonly type: string;
                     readonly message: string;
-                    readonly path?: readonly import("hono/utils/types").JSONValue[] | undefined;
+                    readonly path?: undefined | readonly import('hono/utils/types').JSONValue[];
                 }[];
             };
             outputFormat: "json";
             status: 400;
-        });
+        };
     };
 } & {
     "/api/tasks/:id": {
@@ -75,19 +81,29 @@ export type AppType = import('hono').Hono<
                     done: boolean;
                 };
             };
-        } & ({
+        } & {
             output: {
                 code: "VALIDATION_FAILED";
                 readonly issues: readonly {
                     readonly kind: string;
                     readonly type: string;
                     readonly message: string;
-                    readonly path?: readonly import("hono/utils/types").JSONValue[] | undefined;
+                    readonly path?: undefined | readonly import('hono/utils/types').JSONValue[];
                 }[];
             };
             outputFormat: "json";
             status: 400;
         } | {
+            input: {
+                param: {
+                    id: string;
+                };
+            } & {
+                json: {
+                    done: boolean;
+                };
+            };
+        } & {
             output: {
                 readonly id: number;
                 readonly title: string;
@@ -96,12 +112,22 @@ export type AppType = import('hono').Hono<
             outputFormat: "json";
             status: 200;
         } | {
+            input: {
+                param: {
+                    id: string;
+                };
+            } & {
+                json: {
+                    done: boolean;
+                };
+            };
+        } & {
             output: {
                 message: string;
             };
             outputFormat: "json";
             status: 404;
-        });
+        };
     };
 } & {
     "/api/tasks/:id": {
@@ -111,17 +137,23 @@ export type AppType = import('hono').Hono<
                     id: string;
                 };
             } & Record<never, never>;
-        } & ({
+        } & {
             output: undefined;
             outputFormat: "body";
             status: 204;
         } | {
+            input: {
+                param: {
+                    id: string;
+                };
+            } & Record<never, never>;
+        } & {
             output: {
                 message: string;
             };
             outputFormat: "json";
             status: 404;
-        });
+        };
     };
 } & {
     "/api/window/title": {
@@ -131,25 +163,31 @@ export type AppType = import('hono').Hono<
                     title: string;
                 };
             };
-        } & ({
+        } & {
             output: {
                 code: "VALIDATION_FAILED";
                 readonly issues: readonly {
                     readonly kind: string;
                     readonly type: string;
                     readonly message: string;
-                    readonly path?: readonly import("hono/utils/types").JSONValue[] | undefined;
+                    readonly path?: undefined | readonly import('hono/utils/types').JSONValue[];
                 }[];
             };
             outputFormat: "json";
             status: 400;
         } | {
+            input: Record<never, never> & {
+                json: {
+                    title: string;
+                };
+            };
+        } & {
             output: {
                 title: string;
             };
             outputFormat: "json";
             status: 200;
-        });
+        };
     };
 },
   "/"

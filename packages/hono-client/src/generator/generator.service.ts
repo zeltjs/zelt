@@ -32,6 +32,9 @@ export class GeneratorService {
       ...base,
       tsconfig: options.tsconfig,
       projectRoot: options.projectRoot,
+      ...(options.allowExternalImports
+        ? { allowExternalImports: options.allowExternalImports }
+        : {}),
     });
 
     if (!result.ok) {
@@ -48,6 +51,7 @@ export class GeneratorService {
   private portableErrorDetail(error: PortableEmitError): string {
     if (error.kind === 'type_not_found') return error.typeName;
     if (error.kind === 'local_reference_leaked') return error.reference;
+    if (error.kind === 'external_reference_leaked') return error.reference;
     return error.message;
   }
 
