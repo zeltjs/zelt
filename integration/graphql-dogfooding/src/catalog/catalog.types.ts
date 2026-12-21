@@ -12,7 +12,11 @@ export type ProductPublic = {
   readonly priceCents: number;
   readonly stock: number;
   readonly status: ProductStatus;
+  readonly displayName: string;
+  readonly availabilityLabel: string;
 };
+
+export type Product = Omit<ProductPublic, 'displayName' | 'availabilityLabel'>;
 
 export type CategoryPublic = {
   readonly slug: ProductCategory;

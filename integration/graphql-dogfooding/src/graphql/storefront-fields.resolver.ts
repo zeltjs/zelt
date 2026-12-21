@@ -9,24 +9,6 @@ export class StorefrontFieldsResolver {
   constructor(private readonly catalogService = inject(CatalogService)) {}
 
   @ResolveField()
-  displayName(parent: ProductPublic): string {
-    const category = this.catalogService
-      .listCategories()
-      .find((item) => item.slug === parent.category);
-    return `${parent.name} - ${category?.title ?? parent.category}`;
-  }
-
-  @ResolveField()
-  availabilityLabel(parent: ProductPublic): string {
-    return this.catalogService.availabilityLabel(parent);
-  }
-
-  @ResolveField()
-  lineTotalCents(parent: CartPublicItems): number {
-    return parent.unitPriceCents * parent.quantity;
-  }
-
-  @ResolveField()
   product(parent: CartPublicItems): ProductPublic {
     return this.catalogService.requireProduct(parent.productId);
   }

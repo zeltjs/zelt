@@ -1,7 +1,11 @@
-export type CartPublicItems = {
+export type CartItem = {
   readonly productId: string;
   readonly quantity: number;
   readonly unitPriceCents: number;
+};
+
+export type CartPublicItems = CartItem & {
+  readonly lineTotalCents: number;
 };
 
 export type CartPublic = {
