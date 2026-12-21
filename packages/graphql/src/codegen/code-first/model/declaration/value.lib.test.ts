@@ -13,17 +13,23 @@ describe('model property value', () => {
       reason: 'ID must be a string',
     });
   });
-  it('rejects combining ID with a custom scalar brand', () => {
+  it('prefers an outer custom scalar over an inner ID brand', () => {
     const { type, reader } = read(
-      'ID<GqlOutput<typeof Email>>',
+      'GqlOutput<typeof MaskedId>',
       `import type { GqlOutput, GqlScalar } from '../../authoring/scalar/main';
-declare const Email: GqlScalar<'Email', string>;`,
+declare const MaskedId: GqlScalar<'MaskedId', ID>;`,
     );
     expect(
-      readModelValue(type, reader, createGraphqlTypeContext(new Set(['Email'])), 'Thing', 'value'),
+      readModelValue(
+        type,
+        reader,
+        createGraphqlTypeContext(new Set(['MaskedId'])),
+        'Thing',
+        'value',
+      ),
     ).toEqual({
-      kind: 'rejected',
-      reason: 'mixes scalars ID, Email',
+      kind: 'ok',
+      value: required({ kind: 'customScalar', name: 'MaskedId' }),
     });
   });
   it.each([
