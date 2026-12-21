@@ -1,10 +1,12 @@
 import * as v from 'valibot';
 import { describe, expect, it, vi } from 'vitest';
-import { args, gqlScalar, Query, ResolveField, Resolver } from '../../index';
+import { args, gqlScalar, Query, Resolver } from '../../index';
 import type { GeneratedGraphqlRuntime } from '../prebuilt/manifest.types';
 import { createGraphqlExecutor, executeGraphqlRequest } from './main';
 
 type ViewerPublic = {
+  readonly posts: readonly string[];
+  readonly status: StockStatus;
   readonly id: string;
 };
 
@@ -12,12 +14,7 @@ type ViewerPublic = {
 class RuntimeViewerResolver {
   @Query()
   viewer(): ViewerPublic {
-    return { id: 'viewer' };
-  }
-
-  @ResolveField()
-  posts(_parent: ViewerPublic): readonly string[] {
-    return ['first'];
+    return { id: 'viewer', posts: ['first'], status: 'in_stock' };
   }
 }
 
@@ -34,9 +31,6 @@ type ViewerPublic {
   bindings: {
     Query: {
       viewer: { resolver: 'RuntimeViewerResolver', method: 'viewer' },
-    },
-    ViewerPublic: {
-      posts: { resolver: 'RuntimeViewerResolver', method: 'posts' },
     },
   },
 } satisfies GeneratedGraphqlRuntime;
@@ -97,11 +91,6 @@ class EnumRuntimeResolver {
   stockStatus(): StockStatus {
     return 'low_stock';
   }
-
-  @ResolveField()
-  status(_parent: ViewerPublic): StockStatus {
-    return 'in_stock';
-  }
 }
 
 const enumRuntime = {
@@ -125,22 +114,12 @@ enum StockStatus {
       stockStatus: { resolver: 'EnumRuntimeResolver', method: 'stockStatus' },
       viewer: { resolver: 'RuntimeViewerResolver', method: 'viewer' },
     },
-    ViewerPublic: {
-      status: { resolver: 'EnumRuntimeResolver', method: 'status' },
-    },
   },
-  enumFields: {
-    Query: {
-      stockStatus: { in_stock: 'IN_STOCK', low_stock: 'LOW_STOCK' },
-    },
-    ViewerPublic: {
-      status: { in_stock: 'IN_STOCK', low_stock: 'LOW_STOCK' },
-    },
-  },
+  enums: { StockStatus: ['in_stock', 'low_stock'] },
 } satisfies GeneratedGraphqlRuntime;
 
 describe('executeGraphqlRequest enum conversion', () => {
-  it('converts enum values on root fields and bound field resolvers', async () => {
+  it('converts enum values on root fields and nested properties', async () => {
     const result = await executeGraphqlRequest({
       runtime: enumRuntime,
       resolvers: [EnumRuntimeResolver, RuntimeViewerResolver],
@@ -172,11 +151,7 @@ enum StockStatus {
           allStatuses: { resolver: 'ArrayEnumResolver', method: 'allStatuses' },
         },
       },
-      enumFields: {
-        Query: {
-          allStatuses: { in_stock: 'IN_STOCK', low_stock: 'LOW_STOCK' },
-        },
-      },
+      enums: { StockStatus: ['in_stock', 'low_stock'] },
     } satisfies GeneratedGraphqlRuntime;
 
     @Resolver()
@@ -218,18 +193,14 @@ enum StockStatus {
           viewer: { resolver: 'PlainEnumResolver', method: 'viewer' },
         },
       },
-      enumFields: {
-        ViewerPublic: {
-          status: { in_stock: 'IN_STOCK', low_stock: 'LOW_STOCK' },
-        },
-      },
+      enums: { StockStatus: ['in_stock', 'low_stock'] },
     } satisfies GeneratedGraphqlRuntime;
 
     @Resolver()
     class PlainEnumResolver {
       @Query()
       viewer(): ViewerPublic & { status: StockStatus } {
-        return { id: 'viewer', status: 'low_stock' };
+        return { id: 'viewer', posts: [], status: 'low_stock' };
       }
     }
 
@@ -244,13 +215,21 @@ enum StockStatus {
   });
 });
 
-const RuntimeMoneyScalar = gqlScalar<{ readonly cents: number }>('Money', {
-  serialize: (value) => value.cents,
+const RuntimeMoneyScalar = gqlScalar('Money', {
+  serialize: (value: { readonly cents: number }) => value.cents,
 });
 
 type RuntimeSearchResult =
-  | { readonly productId: string; readonly name: string }
-  | { readonly categoryId: string; readonly label: string };
+  | {
+      __typename: 'ProductSearchResult';
+      readonly productId: string;
+      readonly name: string;
+    }
+  | {
+      __typename: 'CategorySearchResult';
+      readonly categoryId: string;
+      readonly label: string;
+    };
 
 describe('executeGraphqlRequest scalar and union output', () => {
   it('serializes custom scalar values through the registered scalar codec', async () => {
@@ -293,8 +272,9 @@ type PricePublic {
     expect(result).toEqual({ data: { price: { amount: 1299 } } });
   });
 
-  it('resolves named object unions from object field sets without requiring __typename', async () => {
+  it('resolves union members from explicit __typename values', async () => {
     const unionRuntime = {
+      typeChecks: { ProductSearchResult: 'typename', CategorySearchResult: 'typename' },
       schemaSdl: `type Query {
   search: [SearchResult!]!
 }
@@ -316,12 +296,6 @@ type CategorySearchResult {
           search: { resolver: 'UnionRuntimeResolver', method: 'search' },
         },
       },
-      unions: {
-        SearchResult: {
-          ProductSearchResult: ['productId', 'name'],
-          CategorySearchResult: ['categoryId', 'label'],
-        },
-      },
     } satisfies GeneratedGraphqlRuntime;
 
     @Resolver()
@@ -329,8 +303,8 @@ type CategorySearchResult {
       @Query()
       search(): readonly RuntimeSearchResult[] {
         return [
-          { productId: 'p1', name: 'Keyboard' },
-          { categoryId: 'c1', label: 'Accessories' },
+          { __typename: 'ProductSearchResult', productId: 'p1', name: 'Keyboard' },
+          { __typename: 'CategorySearchResult', categoryId: 'c1', label: 'Accessories' },
         ];
       }
     }
@@ -543,6 +517,120 @@ type UserPublic {
       const extensions = failed.errors?.[0]?.extensions;
       expect(extensions?.['code']).toBe('GRAPHQL_ARGS_VALIDATION_FAILED');
       expect(Array.isArray(extensions?.['issues'])).toBe(true);
+    });
+  });
+});
+
+it.each([
+  ['type Query { missing: String }', {}, 'binding missing for Query.missing'],
+  [
+    'type Query { ok: String }',
+    { Query: { extra: { resolver: 'Test', method: 'extra' } } },
+    'Query.extra',
+  ],
+  ['schema { query: Root } type Root { item: String }', {}, 'root types'],
+  ['type Mutation { save: String }', {}, 'Query root type'],
+] as const)(
+  'rejects inconsistent root operations before execution for %s',
+  (schemaSdl, bindings, reason) => {
+    expect(() =>
+      createGraphqlExecutor({
+        runtime: { schemaSdl, bindings },
+        resolvers: [],
+        resolveResolver: () => ({}),
+      }),
+    ).toThrow(reason);
+  },
+);
+
+describe('executeGraphqlRequest union containing a model type', () => {
+  it('unboxes OutputData before resolving model fields on a union member', async () => {
+    @Resolver()
+    class UnionModelResolver {
+      @Query()
+      item() {
+        return { __typename: 'Account', id: 'acc-1' };
+      }
+
+      loadAccount(parent: { readonly id: string }) {
+        return { id: parent.id, label: `Account ${parent.id}` };
+      }
+    }
+
+    const unionModelRuntime = {
+      schemaSdl: `type Query {
+  item: SearchResult!
+}
+
+union SearchResult = Account | Note
+
+type Account {
+  id: ID!
+  label: String!
+}
+
+type Note {
+  text: String!
+}
+`,
+      bindings: {
+        Query: {
+          item: { resolver: 'UnionModelResolver', method: 'item' },
+        },
+      },
+      modelFields: {},
+      typeChecks: {
+        Account: 'typename',
+        Note: 'typename',
+      },
+      models: {
+        Account: {
+          kind: 'grouped',
+          properties: [
+            {
+              name: 'id',
+              visibility: 'public',
+              optional: false,
+              value: {
+                type: { kind: 'scalar', name: 'ID' },
+                nullable: false,
+                undefinable: false,
+              },
+            },
+            {
+              name: 'label',
+              visibility: 'public',
+              optional: false,
+              value: {
+                type: { kind: 'scalar', name: 'string' },
+                nullable: false,
+                undefinable: false,
+              },
+            },
+          ],
+          providers: [
+            {
+              mode: 'single',
+              invocation: { resolver: 'UnionModelResolver', method: 'loadAccount' },
+              dependencies: ['id'],
+              outputs: ['label'],
+            },
+          ],
+        },
+      },
+    } satisfies GeneratedGraphqlRuntime;
+
+    const result = await executeGraphqlRequest({
+      runtime: unionModelRuntime,
+      resolvers: [UnionModelResolver],
+      resolveResolver: (resolver) => new resolver() as object,
+      request: { query: '{ item { ... on Account { id label } } }' },
+    });
+
+    expect(result).toEqual({
+      data: {
+        item: { id: 'acc-1', label: 'Account acc-1' },
+      },
     });
   });
 });

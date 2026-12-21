@@ -1,43 +1,34 @@
 import type { GraphQLSchema } from 'graphql';
-import { GraphQLObjectType } from 'graphql';
-import type { GraphqlModelBinding, GraphqlModelFields, GraphqlModels } from '../model.types';
-import {
-  renderGraphqlModelProperty,
-  renderGraphqlModelResult,
-  renderGraphqlModelValue,
-} from '../model.types';
-import { parseGraphqlModelManifest } from './model-manifest.lib';
+import { GraphQLObjectType, getNamedType } from 'graphql';
+import { renderGraphqlModelProperty, renderGraphqlModelResult } from '../model.types';
+import type { ValidatedModel, ValidatedModelGraph } from '../model-contract/main';
+import { isModelType } from '../references/main';
+import { matchesOutputType } from '../value/main';
 
-type ModelRuntime = {
-  readonly models?: GraphqlModels;
-  readonly modelFields?: GraphqlModelFields;
-  readonly bindings: Readonly<Record<string, Readonly<Record<string, GraphqlModelBinding>>>>;
-};
-
-/** @throws {Error} from model-schema.lib.ts:validateModelFieldNames */
-const validateModelFieldNames = (
+/** @throws {Error} from model-schema.lib.ts:validateModelFields */
+const validateModelFields = (
   name: string,
-  model: GraphqlModels[string],
-  modelFields: GraphqlModelFields,
+  model: ValidatedModel,
   fields: ReturnType<GraphQLObjectType['getFields']>,
 ): void => {
   const allowed = new Set([
     ...model.properties
-      .filter((property) => !property.name.startsWith('$'))
+      .filter((property) => property.visibility === 'public')
       .map((property) => property.name),
-    ...Object.keys(modelFields[name] ?? {}),
+    ...[...model.sources].flatMap(([key, source]) => (source.kind === 'relation' ? [key] : [])),
   ]);
-  for (const field of Object.keys(fields)) {
+  for (const [field, definition] of Object.entries(fields)) {
+    if (definition.args.length)
+      throw new Error(`GraphQL model field ${name}.${field} cannot have arguments`);
     if (!allowed.has(field)) throw new Error(`Unexpected GraphQL model field: ${name}.${field}`);
   }
 };
 
 /**
- * @throws {Error} from model-schema.lib.ts:validateSources
+ * @throws {Error} from model-schema.lib.ts:validateGraphqlModelSchema
  */
-const validateSources = (
-  models: GraphqlModels,
-  modelFields: GraphqlModelFields,
+export const validateGraphqlModelSchema = (
+  { models }: ValidatedModelGraph,
   schema: GraphQLSchema,
 ): void => {
   for (const [name, model] of Object.entries(models)) {
@@ -45,66 +36,37 @@ const validateSources = (
     if (!(type instanceof GraphQLObjectType))
       throw new Error(`GraphQL model type missing: ${name}`);
     const fields = type.getFields();
-    validateModelFieldNames(name, model, modelFields, fields);
-    for (const property of model.properties) {
-      if (property.name.startsWith('$')) continue;
+    validateModelFields(name, model, fields);
+    validateRelations(name, model, fields);
+    for (const property of model.properties.filter((p) => p.visibility === 'public')) {
       const field = fields[property.name];
       if (!field) throw new Error(`GraphQL model source field missing: ${name}.${property.name}`);
-      if (String(field.type) !== renderGraphqlModelProperty(property)) {
+      if (
+        String(field.type) !== renderGraphqlModelProperty(property) ||
+        !matchesOutputType(
+          property.value,
+          field.type,
+          isModelType(models, getNamedType(field.type)),
+        )
+      ) {
         throw new Error(`GraphQL model source type mismatch: ${name}.${property.name}`);
       }
     }
   }
 };
 
-/**
- * @throws {Error} from model-schema.lib.ts:validateFieldBindings
- */
-const validateFieldBindings = (
+/** @throws {Error} */
+const validateRelations = (
   name: string,
-  definitions: GraphqlModelFields[string],
-  schemaFields: ReturnType<GraphQLObjectType['getFields']>,
-  bindings: Readonly<Record<string, GraphqlModelBinding>>,
-): void => {
-  for (const [field, definition] of Object.entries(definitions)) {
-    const schemaField = schemaFields[field];
-    if (!schemaField || !bindings[field])
-      throw new Error(`GraphQL model field binding missing: ${name}.${field}`);
-    const expected =
-      definition.kind === 'computed'
-        ? renderGraphqlModelValue(definition.value)
-        : renderGraphqlModelResult(definition.target, definition.shape);
-    if (String(schemaField.type) !== expected) {
+  model: ValidatedModel,
+  fields: ReturnType<GraphQLObjectType['getFields']>,
+) => {
+  for (const [field, source] of model.sources) {
+    if (source.kind !== 'relation') continue;
+    const schemaField = fields[field];
+    if (!schemaField) throw new Error(`GraphQL model reference field missing: ${name}.${field}`);
+    const { target, shape } = source.relation;
+    if (String(schemaField.type) !== renderGraphqlModelResult(target, shape))
       throw new Error(`GraphQL model reference type mismatch: ${name}.${field}`);
-    }
   }
-};
-
-/**
- * @throws {Error} from model-schema.lib.ts:validateBindings
- */
-const validateBindings = (
-  runtime: ModelRuntime,
-  fields: GraphqlModelFields,
-  schema: GraphQLSchema,
-): void => {
-  for (const [name, definitions] of Object.entries(fields)) {
-    const type = schema.getType(name);
-    if (!(type instanceof GraphQLObjectType))
-      throw new Error(`GraphQL model type missing: ${name}`);
-    const schemaFields = type.getFields();
-    const bindings = runtime.bindings[name] ?? {};
-    validateFieldBindings(name, definitions, schemaFields, bindings);
-  }
-};
-
-/**
- * @throws {Error} from model-schema.lib.ts:validateGraphqlModelSchema
- */
-export const validateGraphqlModelSchema = (runtime: ModelRuntime, schema: GraphQLSchema): void => {
-  if (runtime.models === undefined && runtime.modelFields === undefined) return;
-  const parsed = parseGraphqlModelManifest(runtime.models, runtime.modelFields);
-  if (!parsed) throw new Error('Invalid GraphQL model manifest; rebuild the endpoint');
-  validateSources(parsed.models, parsed.modelFields, schema);
-  validateBindings(runtime, parsed.modelFields, schema);
 };

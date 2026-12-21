@@ -25,18 +25,19 @@ export {
   Mutation,
   Query,
   Relation,
-  ResolveField,
   ResolveMultiField,
   Resolver,
 } from './authoring/graphql.decorator';
-export type { ID } from './authoring/id.types';
-export { gqlScalar, isGqlScalar } from './authoring/scalar/main';
+export { IsTypeOf } from './authoring/is-type-of/main';
+export type { ModelRef } from './authoring/model-ref/main';
 export type {
   AnyGqlScalar,
   GqlOutput,
   GqlScalar,
   GqlScalarCodec,
-} from './authoring/scalar/scalar.types';
+  ID,
+} from './authoring/scalar/main';
+export { gqlScalar, isGqlScalar } from './authoring/scalar/main';
 export type {
   CreateGraphqlExecutorOptions,
   ExecuteGraphqlRequestOptions,

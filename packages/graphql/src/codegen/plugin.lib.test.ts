@@ -2,18 +2,16 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { GqlOutput } from '../index';
 import {
   computeGraphqlPrebuiltHash,
-  executeGraphqlRequest,
   gqlScalar,
   graphql,
   Mutation,
   Query,
   Resolver,
 } from '../index';
-import { parseGraphqlPrebuiltEntry } from '../runtime/prebuilt/main';
 import { tsconfig } from '../test/fixtures/tsconfig';
 import { generateGraphqlSdl, graphqlPlugin } from './plugin.lib';
 import { readGraphqlCodegenManifest } from './schema-first/manifest/main';
@@ -31,8 +29,8 @@ class ViewerResolver {
   }
 }
 
-export const PluginMoneyScalar = gqlScalar<{ readonly cents: number }>('Money', {
-  serialize: (value) => value.cents,
+export const PluginMoneyScalar = gqlScalar('Money', {
+  serialize: (value: { readonly cents: number }) => value.cents,
 });
 
 type PluginPricePublic = {
@@ -107,6 +105,7 @@ describe('generateGraphqlSdl', () => {
     const viewerChild = graphql({ path: '/graphql', resolvers: [ViewerResolver], name: 'viewer' });
     const scalarChild = graphql({
       path: '/graphql',
+      scalars: [PluginMoneyScalar],
       resolvers: [PluginScalarResolver],
       name: 'scalar',
     });
@@ -131,7 +130,11 @@ describe('generateGraphqlSdl', () => {
   it('throws a graphql-specific error when two endpoints share the default key', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-key-collision-'));
     const viewerChild = graphql({ path: '/graphql', resolvers: [ViewerResolver] });
-    const scalarChild = graphql({ path: '/other-graphql', resolvers: [PluginScalarResolver] });
+    const scalarChild = graphql({
+      path: '/other-graphql',
+      scalars: [PluginMoneyScalar],
+      resolvers: [PluginScalarResolver],
+    });
 
     await expect(
       generateGraphqlSdl(
@@ -153,6 +156,7 @@ describe('generateGraphqlSdl', () => {
     const adminChild = graphql({ path: '/admin', resolvers: [ViewerResolver], name: 'Admin' });
     const otherChild = graphql({
       path: '/other-admin',
+      scalars: [PluginMoneyScalar],
       resolvers: [PluginScalarResolver],
       name: 'admin',
     });
@@ -253,9 +257,13 @@ describe('generateGraphqlSdl', () => {
     });
   });
 
-  it('generates runtime module imports for scalar codecs', async () => {
+  it('emits scalar names without importing application code', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-runtime-scalar-'));
-    const child = graphql({ path: '/graphql', resolvers: [PluginScalarResolver] });
+    const child = graphql({
+      path: '/graphql',
+      scalars: [PluginMoneyScalar],
+      resolvers: [PluginScalarResolver],
+    });
 
     const result = await generateGraphqlSdl(
       { getControllers: () => child.blueprint().getControllers() },
@@ -266,12 +274,13 @@ describe('generateGraphqlSdl', () => {
     if (!contribution) throw new Error('missing contribution');
     const runtimeFile = resolve(cwd, `${contribution.importPath.replace('./', '.zelt/')}.ts`);
     const generated = await readFile(runtimeFile, 'utf8');
-    expect(generated).toContain('PluginMoneyScalar');
-    expect(generated).toContain('scalars');
+    expectTypeOf<Parameters<typeof generateGraphqlSdl>[1]>().not.toHaveProperty('scalars');
+    expect(generated).not.toContain('PluginMoneyScalar');
+    expect(generated).toContain('scalar Money');
 
     const imported = await importFresh(runtimeFile);
     expect(imported['graphqlPrebuilt']).toMatchObject({
-      runtime: { scalars: { Money: PluginMoneyScalar } },
+      runtime: { schemaSdl: expect.stringContaining('scalar Money') },
     });
   });
 });
@@ -399,6 +408,7 @@ type PluginPricePublic {
     });
     const childB = graphql({
       path: '/graphql-b',
+      scalars: [PluginMoneyScalar],
       resolvers: [PluginScalarResolver],
       name: 'lineB',
       schema: { sdl: schemaBSdl },
@@ -459,6 +469,7 @@ type ViewerPublic {
     });
     const codeFirstChild = graphql({
       path: '/graphql-code-first',
+      scalars: [PluginMoneyScalar],
       resolvers: [PluginScalarResolver],
       name: 'codeFirst',
     });
@@ -652,36 +663,4 @@ type UserPublic {
       readFile(join(cwd, 'graphql-generated.resolver-checks.ts'), 'utf8'),
     ).resolves.toContain('UserResolver');
   });
-});
-
-type ThenRow = { id: string; then: string };
-@Resolver()
-class ThenRowResolver {
-  @Query()
-  row(): ThenRow {
-    // biome-ignore lint/suspicious/noThenProperty: The GraphQL field is a string, not a promise callback.
-    return { id: '1', then: 'later' };
-  }
-}
-
-it('executes regenerated code-first bindings with a data field named then', async () => {
-  const resolvers = [ThenRowResolver];
-  const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-then-'));
-  const endpoint = graphql({ path: '/graphql', resolvers });
-  await generateGraphqlSdl(
-    { getControllers: () => endpoint.blueprint().getControllers() },
-    { cwd, tsconfig },
-  );
-  const generated = await importFresh(resolve(cwd, '.zelt/graphql/graphql.runtime.ts'));
-  const entry = parseGraphqlPrebuiltEntry(generated['graphqlPrebuilt']);
-  if (!entry) throw new Error('Invalid generated prebuilt entry');
-  const { runtime } = entry;
-  expect(
-    await executeGraphqlRequest({
-      runtime,
-      resolvers,
-      resolveResolver: () => new ThenRowResolver(),
-      request: { query: '{row{id then}}' },
-    }),
-  ).toEqual({ data: { row: new ThenRowResolver().row() } });
 });

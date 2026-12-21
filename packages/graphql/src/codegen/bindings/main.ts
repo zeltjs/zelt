@@ -7,7 +7,7 @@ type RuntimeBindings = GraphqlRuntimeManifest['bindings'];
 /** @throws {Error} */
 export const addRuntimeBinding = (
   bindings: RuntimeBindings,
-  typeName: string,
+  typeName: keyof RuntimeBindings,
   fieldName: string,
   binding: GeneratedGraphqlBinding,
 ): void => {
@@ -21,12 +21,4 @@ export const addRuntimeBinding = (
     throw new Error(`Duplicate GraphQL runtime binding: ${typeName}.${fieldName}`);
   }
   bindings[typeName] = { ...typeBindings, [fieldName]: binding };
-};
-
-/** Narrows metadata to the operation kinds the direct value pipeline executes. */
-export const readDirectOperationKind = (
-  kind: unknown,
-): 'query' | 'mutation' | 'resolveField' | undefined => {
-  if (kind === 'query' || kind === 'mutation' || kind === 'resolveField') return kind;
-  return undefined;
 };

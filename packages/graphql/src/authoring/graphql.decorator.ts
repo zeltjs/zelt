@@ -29,13 +29,7 @@ export type GraphqlResolverMetadata = {
   kind: 'resolver';
 };
 
-const OPERATION_KINDS = [
-  'resolveField',
-  'query',
-  'mutation',
-  'relation',
-  'resolveMultiField',
-] as const;
+const OPERATION_KINDS = ['isTypeOf', 'query', 'mutation', 'relation', 'resolveMultiField'] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
 
 const operationKind = (value: unknown): OperationKind | undefined =>
@@ -60,7 +54,7 @@ export const readOperationDecorator = (
   return operations[0];
 };
 
-export type GraphqlOperationKind = OperationKind;
+export type GraphqlOperationKind = Exclude<OperationKind, 'isTypeOf'>;
 
 export type GraphqlOperationMetadata = {
   readonly kind: GraphqlOperationKind;
@@ -94,5 +88,5 @@ export const Query = createGraphqlOperationDecorator('query');
 export const Mutation = createGraphqlOperationDecorator('mutation');
 
 export const Relation = createGraphqlOperationDecorator('relation');
-export const ResolveField = createGraphqlOperationDecorator('resolveField');
-export const ResolveMultiField = createGraphqlOperationDecorator('resolveMultiField');
+export const ResolveMultiField = (): MethodDecoratorFn =>
+  createGraphqlOperationDecorator('resolveMultiField')();

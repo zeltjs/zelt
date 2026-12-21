@@ -14,10 +14,11 @@ export class OrderService {
   checkout(customerId: string): CheckoutCartResult {
     const cart = this.cartService.currentCart(customerId);
     if (cart.items.length === 0) {
-      return { code: 'CART_EMPTY' };
+      return { __typename: 'EmptyCart', code: 'CART_EMPTY' };
     }
 
     const order: OrderPublic = {
+      __typename: 'OrderPublic',
       id: this.store.nextOrderId(),
       status: 'confirmed',
       itemCount: cart.totalQuantity,
