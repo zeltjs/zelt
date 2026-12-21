@@ -506,21 +506,17 @@
             "items": {
               "type": "object",
               "properties": {
-                "kind": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string"
-                },
                 "message": {
                   "type": "string"
                 },
                 "path": {
                   "type": "array",
-                  "items": {}
+                  "items": {
+                    "type": ["string", "number"]
+                  }
                 }
               },
-              "required": ["kind", "type", "message"]
+              "required": ["message", "path"]
             }
           }
         },
