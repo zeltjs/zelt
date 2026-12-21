@@ -1055,3 +1055,32 @@ describe('direct-value @Query', () => {
     ).rejects.toThrow(/type name conflict: Money/);
   });
 });
+
+type ExtendedItem = { readonly id: string };
+
+@Resolver()
+class ExtendedItemFieldResolver {
+  @ResolveField()
+  label(item: ExtendedItem): string {
+    return `item:${item.id}`;
+  }
+}
+
+@Resolver()
+class ExtendedItemQueryResolver {
+  @QueryDecorator()
+  item(): ExtendedItem {
+    return { id: '1' };
+  }
+}
+
+it('merges @ResolveField even when registered before the @Query returning the parent type', async () => {
+  const runtime = await generateGraphqlRuntimeForResolvers(
+    [ExtendedItemFieldResolver, ExtendedItemQueryResolver],
+    { tsconfig },
+  );
+  expect(runtime.schemaSdl).toContain(`type ExtendedItem {
+  id: String!
+  label: String!
+}`);
+});

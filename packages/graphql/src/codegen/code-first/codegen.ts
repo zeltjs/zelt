@@ -254,7 +254,7 @@ const registerModelQueries = async (
 };
 
 /** @throws {Error} */
-const registerUnclaimedInput = async (
+const registerUnclaimedRoots = async (
   input: ResolverInput,
   claimed: ReadonlySet<string>,
   state: AnalysisState,
@@ -263,6 +263,14 @@ const registerUnclaimedInput = async (
   for (const method of input.roots) {
     if (!claimed.has(method.name)) await registerRootMethod(method, state, input, options);
   }
+};
+
+/** @throws {Error} */
+const registerUnclaimedFields = (
+  input: ResolverInput,
+  claimed: ReadonlySet<string>,
+  state: AnalysisState,
+): void => {
   for (const method of input.modelMethods) {
     if (!claimed.has(method.name) && method.kind === 'resolveField') {
       registerFieldMethod(method, state, input);
@@ -279,12 +287,15 @@ const registerUnclaimedOperations = async (
 ): Promise<void> => {
   const empty: ReadonlySet<string> = new Set();
   for (const input of inputs) {
-    await registerUnclaimedInput(
+    await registerUnclaimedRoots(
       input,
       analysis.modelMethods.get(input.resolver) ?? empty,
       state,
       options,
     );
+  }
+  for (const input of inputs) {
+    registerUnclaimedFields(input, analysis.modelMethods.get(input.resolver) ?? empty, state);
   }
 };
 

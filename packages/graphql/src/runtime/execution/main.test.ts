@@ -542,3 +542,40 @@ it.each([
     ).toThrow(reason);
   },
 );
+
+it('unwraps OutputData parents when resolving modeled properties from a bound root', async () => {
+  @Resolver()
+  class BoundAuthorResolver {
+    @Query()
+    author() {
+      return { id: 'a1' };
+    }
+    loadAuthor(ref: { id: string }) {
+      return { id: ref.id, name: 'Ada' };
+    }
+  }
+  const result = await executeGraphqlRequest({
+    runtime: {
+      schemaSdl: 'type Query { author: Author! } type Author { id: ID! name: String! }',
+      bindings: {
+        Query: { author: { resolver: 'BoundAuthorResolver', method: 'author' } },
+      },
+      models: {
+        Author: {
+          kind: 'provided',
+          provider: { resolver: 'BoundAuthorResolver', method: 'loadAuthor' },
+          mode: 'single',
+          properties: [
+            { name: 'id', optional: false, value: { kind: 'scalar', name: 'ID' } },
+            { name: 'name', optional: false, value: { kind: 'scalar', name: 'string' } },
+          ],
+        },
+      },
+      modelFields: {},
+    },
+    resolvers: [BoundAuthorResolver],
+    resolveResolver: (resolver) => new resolver() as object,
+    request: { query: '{ author { id name } }' },
+  });
+  expect(result).toEqual({ data: { author: { id: 'a1', name: 'Ada' } } });
+});

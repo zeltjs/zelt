@@ -175,7 +175,7 @@ const createBoundFieldResolver = (
       return context.models.resolveQuery(typeName, fieldName, binding, args);
     }
     if (modelField) {
-      return context.models.resolveField(typeName, fieldName, parent, args);
+      return context.models.resolveField(typeName, fieldName, outputData(parent), args);
     }
     const output = context.outputFor(outputType);
     const { value } = await invoke(
@@ -249,7 +249,7 @@ const attachPropertyResolvers = (
       parent: unknown,
       args: Readonly<Record<string, unknown>>,
       context: OperationContext,
-    ) => context.models.resolveField(type.name, name, parent, args);
+    ) => context.models.resolveField(type.name, name, outputData(parent), args);
   }
 };
 
