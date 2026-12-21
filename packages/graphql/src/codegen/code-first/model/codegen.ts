@@ -1,9 +1,10 @@
 import type { GraphqlModelDefinition, GraphqlModelField } from '../../../runtime/model.types';
-import { readModelMethods } from './method.lib';
+import { hasGraphqlArgsCall } from '../arguments/main';
+import type { ResolverInput } from '../resolver.types';
 import type { ModelOperation } from './operation/main';
 import { notAModelOperation, readModelOperation } from './operation/main';
 import { resolveOwnership } from './ownership.lib';
-import type { ModelMethod, ModelResolverInput } from './resolver.types';
+import type { ModelMethod } from './resolver.types';
 import type { ModelTypeReader } from './typescript/main';
 import type { Read } from './typescript/read.types';
 
@@ -64,10 +65,21 @@ const record = <T, U>(entries: ReadonlyMap<string, T>, map: (value: T) => U): Re
  *
  * @throws {Error} from codegen.ts:fail
  */
-export const analyzeGraphqlModels = (inputs: readonly ModelResolverInput[]): ModelAnalysis => {
+export const analyzeGraphqlModels = (inputs: readonly ResolverInput[]): ModelAnalysis => {
   const classes = inputs.map((input) => {
     const reader: ModelTypeReader = { checker: input.checker, ts: input.ts };
-    const reads = readModelMethods(input, reader).map((method) => ({
+    const methods: readonly ModelMethod[] = [
+      ...input.roots.map((method) => ({
+        ...method,
+        hasArgs: hasGraphqlArgsCall(
+          method.declaration,
+          method.declaration.getSourceFile(),
+          input.ts,
+        ),
+      })),
+      ...input.modelMethods,
+    ];
+    const reads = methods.map((method) => ({
       method,
       operation: readModelOperation(method, reader),
     }));

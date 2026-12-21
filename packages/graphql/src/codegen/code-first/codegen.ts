@@ -12,7 +12,7 @@ import type { GraphqlOutputValue } from '../../runtime/value/main';
 import { renderOutputValue } from '../../runtime/value/main';
 import { addRuntimeBinding } from '../bindings/main';
 import { renderGraphqlArgs } from './arguments/codegen';
-import { hasGraphqlArgsCall, resolveGraphqlArgs } from './arguments/main';
+import { resolveGraphqlArgs } from './arguments/main';
 import { bindTypeChecks, getMethodTypeNames, inspectResolvers } from './inspection/main';
 import type { MethodTypeNames } from './inspection/method.types';
 import { hasOnlyOptionalParameters } from './inspection/parameters/main';
@@ -330,12 +330,7 @@ export const generateGraphqlRuntimeForResolvers = async (
   options: GenerateSdlOptions = {},
 ): Promise<GeneratedGraphqlRuntime> => {
   const inputs = await inspectResolvers(resolvers, options);
-  const modelInputs = inputs.map((input) => ({
-    ...input,
-    hasArgs: (method: import('typescript').MethodDeclaration) =>
-      hasGraphqlArgsCall(method, method.getSourceFile(), input.ts),
-  }));
-  const analysis = analyzeGraphqlModels(modelInputs);
+  const analysis = analyzeGraphqlModels(inputs);
   const scalars = indexGqlScalars(options.scalars ?? []);
   const typeCtx = createGraphqlTypeContext(new Set(scalars.keys()));
   const state: AnalysisState = {

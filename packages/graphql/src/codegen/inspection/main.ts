@@ -91,8 +91,6 @@ const inspectResolver = async (
   if (!found) throw new Error(`Cannot inspect GraphQL resolver ${resolver.name}`);
   return {
     resolver: resolver.name,
-    metadata: result.value,
-    classNode: found.classNode,
     checker: found.checker,
     ts: found.ts,
     sourceFile: found.classNode.getSourceFile().fileName,

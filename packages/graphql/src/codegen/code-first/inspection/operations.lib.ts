@@ -15,7 +15,7 @@ const validateFieldName = (kind: OperationKind, field: string, method: string): 
 
 /** @throws {Error} */
 export const readOperations = (reader: InspectedClass) => {
-  const { resolver, metadata, classNode, checker, ts, methods } = reader;
+  const { resolver, checker, ts, methods } = reader;
   const typeChecks: TypeCheckBinding[] = [];
   const roots: RootMethod[] = [];
   const modelMethods: ModelMethod[] = [];
@@ -39,5 +39,5 @@ export const readOperations = (reader: InspectedClass) => {
       hasArgs: hasGraphqlArgsCall(node, node.getSourceFile(), reader.ts),
     });
   }
-  return { resolver, metadata, classNode, checker, ts, roots, modelMethods, typeChecks };
+  return { resolver, checker, ts, roots, modelMethods, typeChecks };
 };

@@ -7,8 +7,6 @@ export type TypeCheckBinding = {
 export type ResolverInput = TypeReader & {
   readonly typeChecks: readonly TypeCheckBinding[];
   readonly resolver: string;
-  readonly metadata: import('@zeltjs/decorator-metadata/inspect').ClassMetadata;
-  readonly classNode: import('typescript').ClassDeclaration;
   readonly roots: readonly RootMethod[];
   readonly modelMethods: readonly ModelMethod[];
 };
