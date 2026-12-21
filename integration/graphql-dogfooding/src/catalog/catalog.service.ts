@@ -32,10 +32,4 @@ export class CatalogService {
     if (!product) throw new Error(`Product not found: ${productId}`);
     return product;
   }
-
-  availabilityLabel(product: ProductPublic): string {
-    if (product.status === 'sold_out') return 'Sold out';
-    if (product.status === 'low_stock') return `Only ${product.stock} left`;
-    return 'Ready to ship';
-  }
 }
