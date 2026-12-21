@@ -5,7 +5,10 @@ import type { ValidationIssue } from '../error/error.types';
 type IssueDetail = (issue: StandardSchemaV1.Issue) => Readonly<Record<string, unknown>>;
 
 const isJsonPrimitive = (value: unknown): boolean =>
-  value === null || ['string', 'number', 'boolean'].includes(typeof value);
+  value === null ||
+  typeof value === 'string' ||
+  typeof value === 'boolean' ||
+  Number.isFinite(value);
 
 const isJsonRequirement = (value: unknown): boolean =>
   isJsonPrimitive(value) || (Array.isArray(value) && value.every(isJsonPrimitive));

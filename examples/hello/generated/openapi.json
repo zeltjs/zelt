@@ -126,7 +126,7 @@
                   "items": {
                     "type": [
                       "string",
-                      "integer"
+                      "number"
                     ]
                   }
                 }

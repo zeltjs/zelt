@@ -111,7 +111,7 @@ const VALIDATION_ERROR_SCHEMA: JsonSchema = {
         type: 'object',
         properties: {
           message: { type: 'string' },
-          path: { type: 'array', items: { type: ['string', 'integer'] } },
+          path: { type: 'array', items: { type: ['string', 'number'] } },
         },
         required: ['message', 'path'],
       },

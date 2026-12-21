@@ -3,7 +3,15 @@ import type { ValidationIssue } from '../error/error.types';
 type JsonPrimitive = string | number | boolean | null;
 type JsonRequirement = JsonPrimitive | readonly JsonPrimitive[];
 
-// Valibot issues also carry the received input, which must not be echoed back to clients.
+// A broad number can be non-finite, in which case the whole requirement is omitted.
+type RequirementDetail<T extends JsonRequirement> = number extends (
+  T extends readonly unknown[]
+    ? T[number]
+    : T
+)
+  ? { readonly requirement?: T }
+  : { readonly requirement: T };
+
 type ValibotIssueDetail<TIssue> = TIssue extends {
   readonly kind: infer TKind;
   readonly type: infer TType;
@@ -12,7 +20,7 @@ type ValibotIssueDetail<TIssue> = TIssue extends {
   ? { readonly kind: TKind; readonly type: TType; readonly expected: TExpected } & (TIssue extends {
       readonly requirement: infer TRequirement extends JsonRequirement;
     }
-      ? { readonly requirement: TRequirement }
+      ? RequirementDetail<TRequirement>
       : unknown)
   : never;
 

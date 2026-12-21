@@ -60,6 +60,39 @@ describe('validation issues from a Valibot schema', () => {
     });
   });
 
+  it('omits non-finite requirements instead of sending null', async () => {
+    const schema = v.object({
+      limit: v.pipe(v.number(), v.minValue(Infinity)),
+      choice: v.picklist([1, Infinity]),
+    });
+    type Issue = ExtractRequestBodyIssue<ReturnType<typeof request<typeof schema>>>;
+    expectTypeOf<Extract<Issue, { type: 'min_value' }>['requirement']>().toEqualTypeOf<
+      number | undefined
+    >();
+
+    @Controller('/limits')
+    class LimitsController {
+      @Post('/')
+      async create(req = request(schema)) {
+        return await req.body();
+      }
+    }
+
+    const runtime = await createApp([http({ controllers: [LimitsController] })]).createRuntime();
+    const res = await runtime.http.fetch(
+      new Request('http://localhost/limits/', {
+        method: 'POST',
+        body: JSON.stringify({ limit: 0, choice: 0 }),
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body).toMatchObject({ issues: [{ type: 'min_value' }, { type: 'picklist' }] });
+    expect(body).not.toHaveProperty('issues.0.requirement');
+    expect(body).not.toHaveProperty('issues.1.requirement');
+  });
+
   it('types each issue by the rules the schema can report', () => {
     expectTypeOf<SignupIssue['path']>().toEqualTypeOf<readonly (string | number)[]>();
     expectTypeOf<Extract<SignupIssue, { type: 'min_length' }>['requirement']>().toEqualTypeOf<3>();

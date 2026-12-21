@@ -45,7 +45,7 @@ Zeltは、Honoの`HTTPException`をベースにしたシンプルなエラーハ
 }
 ```
 
-すべての issue に `message` と、不正なフィールドまでのキーの並び `path`(body 自体が不正なときは `[]`)が入ります。Valibot の schema では、さらに `kind`・`type`・`expected`・`requirement` が入ります。`requirement` は、長さや選択肢の一覧のように JSON で表せるときだけ入ります。検証に失敗した値そのものは返しません。
+すべての issue に `message` と、不正なフィールドまでのキーの並び `path`(body 自体が不正なときは `[]`)が入ります。Valibot の schema では、さらに `kind`・`type`・`expected`・`requirement` が入ります。`requirement` は、長さや選択肢の一覧のように JSON で表せるときだけ入ります。Zelt は `input` と `received` を返しません。ただし、バリデーターが生成する `message` に入力値が含まれることがあります。機密情報を扱うフィールドには、入力値を含めないカスタムメッセージを指定してください。
 
 `@zeltjs/hono-client` で生成した client では、issue の型が route の schema に合わせて決まります。`issue.type === 'min_length'` で判定すると、`issue.requirement` は設定した長さの型になります。
 
