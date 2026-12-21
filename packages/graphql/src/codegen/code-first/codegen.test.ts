@@ -1084,3 +1084,97 @@ it('merges @ResolveField even when registered before the @Query returning the pa
   label: String!
 }`);
 });
+
+namespace FirstScope {
+  export type SharedBox = { readonly id: string };
+}
+
+namespace SecondScope {
+  export type SharedBox = { readonly code: string };
+}
+
+@Resolver()
+class FirstScopeQueryResolver {
+  @QueryDecorator()
+  box(): FirstScope.SharedBox {
+    return { id: '1' };
+  }
+}
+
+@Resolver()
+class SecondScopeFieldResolver {
+  @ResolveField()
+  extra(box: SecondScope.SharedBox): string {
+    return box.code;
+  }
+}
+
+it('rejects @ResolveField targeting a distinct declaration with the same GraphQL name', async () => {
+  await expect(
+    generateGraphqlRuntimeForResolvers([FirstScopeQueryResolver, SecondScopeFieldResolver], {
+      tsconfig,
+    }),
+  ).rejects.toThrow(/Duplicate GraphQL object type: SharedBox/);
+});
+
+type ParentNode = { readonly id: string };
+type RootContainer = { readonly name: string };
+
+@Resolver()
+class RootContainerResolver {
+  @QueryDecorator()
+  container(): RootContainer {
+    return { name: 'root' };
+  }
+}
+
+@Resolver()
+class ParentNodeFieldResolver {
+  @ResolveField()
+  label(node: ParentNode): string {
+    return node.id;
+  }
+}
+
+@Resolver()
+class ContainerNodeFieldResolver {
+  @ResolveField()
+  node(_container: RootContainer): ParentNode {
+    return { id: 'n1' };
+  }
+}
+
+it.each([
+  [
+    'parent field first',
+    [RootContainerResolver, ParentNodeFieldResolver, ContainerNodeFieldResolver],
+  ],
+  [
+    'return field first',
+    [RootContainerResolver, ContainerNodeFieldResolver, ParentNodeFieldResolver],
+  ],
+] as const)(
+  'registers declared and @ResolveField fields on a shared type regardless of order (%s)',
+  async (_, resolvers) => {
+    const runtime = await generateGraphqlRuntimeForResolvers(resolvers, { tsconfig });
+    expect(runtime.schemaSdl).toContain(`type ParentNode {
+  id: String!
+  label: String!
+}`);
+  },
+);
+
+@Resolver()
+class OverloadedModelProviderResolver {
+  load(ref: Pick<Thing, 'id'>): Pick<Thing, 'id' | '$code'> | null;
+  @ResolveMultiField()
+  load(ref: Pick<Thing, 'id'>): Pick<Thing, 'id' | '$code'> {
+    return { id: ref.id, $code: 'x' };
+  }
+}
+
+it('rejects overloaded @ResolveMultiField operations', async () => {
+  await expect(
+    generateGraphqlRuntimeForResolvers([OverloadedModelProviderResolver], { tsconfig }),
+  ).rejects.toThrow(/overloaded @ResolveMultiField methods are not supported: load/);
+});

@@ -18,13 +18,14 @@ import type { MethodTypeNames } from './inspection/method.types';
 import { hasOnlyOptionalParameters } from './inspection/parameters/main';
 import type { ModelAnalysis } from './model/codegen';
 import { analyzeGraphqlModels } from './model/codegen';
-import { declaredName } from './model/typescript/main';
 import type { GenerateSdlOptions } from './options.types';
 import {
+  convertOutput,
   createGraphqlTypeContext,
   renderGraphqlDefinitions,
   resolveOutputField,
 } from './output/codegen';
+import { readOutput } from './output/main';
 import type { GraphqlOutput } from './output/output.types';
 import type { ModelMethod, ResolverInput, RootMethod } from './resolver.types';
 
@@ -107,34 +108,40 @@ const registerRootMethod = async (
   addRuntimeBinding(state.bindings, root, fieldName, method.invocation);
 };
 
+const isNamedObjectOutput = (output: GraphqlOutput): boolean =>
+  !output.nullable &&
+  !output.undefinable &&
+  output.type.kind === 'object' &&
+  output.type.name !== undefined;
+
 /** @throws {Error} */
-const resolveParentTypeName = (method: ModelMethod, input: ResolverInput): string => {
+const readParentOutput = (
+  method: ModelMethod,
+  input: ResolverInput,
+  state: AnalysisState,
+): GraphqlOutput => {
   const [firstParam] = method.signature.getParameters();
   const parentType = firstParam ? input.checker.getTypeOfSymbol(firstParam) : undefined;
-  const parentDeclared = parentType ? declaredName(parentType) : undefined;
-  if (!parentDeclared) {
+  const output = parentType ? readOutput(parentType, input, state.typeCtx.outputTypes) : undefined;
+  if (output?.kind !== 'ok' || !isNamedObjectOutput(output.value)) {
     throw new Error(`@ResolveField() ${method.resolver}.${method.name} requires named parent type`);
   }
-  return parentDeclared;
+  return output.value;
 };
 
 /** @throws {Error} */
-const ensureObjectFields = (
+const resolveParentObject = (
+  method: ModelMethod,
+  input: ResolverInput,
   state: AnalysisState,
-  parentName: string,
-): Map<string, GraphqlOutputValue> => {
-  const existing = state.typeCtx.definitions.get(parentName);
-  if (!existing) {
-    const fields = new Map<string, GraphqlOutputValue>();
-    state.typeCtx.definitions.set(parentName, { kind: 'object', source: {}, fields });
-    return fields;
+): { readonly name: string; readonly fields: Map<string, GraphqlOutputValue> } => {
+  const ref = convertOutput(readParentOutput(method, input, state), state.typeCtx, undefined);
+  const name = ref.value.type.kind === 'object' ? ref.value.type.name : undefined;
+  const definition = name ? state.typeCtx.definitions.get(name) : undefined;
+  if (!name || definition?.kind !== 'object') {
+    throw new Error(`@ResolveField() ${method.resolver}.${method.name} requires named parent type`);
   }
-  if (existing.kind !== 'object') {
-    throw new Error(
-      `GraphQL type name conflict: ${parentName} is used as both ${existing.kind} and object`,
-    );
-  }
-  return existing.fields;
+  return { name, fields: definition.fields };
 };
 
 /** @throws {Error} */
@@ -148,7 +155,7 @@ const registerFieldMethod = (
       `args() on @ResolveField() is not supported yet: ${method.resolver}.${method.name}`,
     );
   }
-  const parentName = resolveParentTypeName(method, input);
+  const { name: parentName, fields } = resolveParentObject(method, input, state);
   const names = getMethodTypeNames(method, input, state.typeCtx.outputTypes);
   const ref = resolveOutputField(
     state.typeCtx,
@@ -157,7 +164,10 @@ const registerFieldMethod = (
     names.returnType,
     parentName + fallbackTypeName(method.fieldName),
   );
-  ensureObjectFields(state, parentName).set(method.fieldName, ref.value);
+  if (fields.has(method.fieldName)) {
+    throw new Error(`Duplicate GraphQL field: ${parentName}.${method.fieldName}`);
+  }
+  fields.set(method.fieldName, ref.value);
   addRuntimeBinding(state.bindings, parentName, method.fieldName, method.invocation);
 };
 
