@@ -1,8 +1,6 @@
 // THIS FILE IS GENERATED. DO NOT EDIT.
 
-export type AppType = import('hono').Hono<
-  import('hono/types').BlankEnv,
-  {
+export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
     "/api/status": {
         $get: {
             input: Record<never, never>;
@@ -35,7 +33,7 @@ export type AppType = import('hono').Hono<
     };
 } & {
     "/api/tasks": {
-        $post: {
+        $post: ({
             input: Record<never, never> & {
                 json: {
                     title: string;
@@ -49,7 +47,7 @@ export type AppType = import('hono').Hono<
             };
             outputFormat: "json";
             status: 201;
-        } | {
+        }) | ({
             input: Record<never, never> & {
                 json: {
                     title: string;
@@ -67,11 +65,11 @@ export type AppType = import('hono').Hono<
             };
             outputFormat: "json";
             status: 400;
-        };
+        });
     };
 } & {
     "/api/tasks/:id": {
-        $patch: {
+        $patch: ({
             input: {
                 param: {
                     id: string;
@@ -93,7 +91,7 @@ export type AppType = import('hono').Hono<
             };
             outputFormat: "json";
             status: 400;
-        } | {
+        }) | ({
             input: {
                 param: {
                     id: string;
@@ -111,7 +109,7 @@ export type AppType = import('hono').Hono<
             };
             outputFormat: "json";
             status: 200;
-        } | {
+        }) | ({
             input: {
                 param: {
                     id: string;
@@ -127,11 +125,11 @@ export type AppType = import('hono').Hono<
             };
             outputFormat: "json";
             status: 404;
-        };
+        });
     };
 } & {
     "/api/tasks/:id": {
-        $delete: {
+        $delete: ({
             input: {
                 param: {
                     id: string;
@@ -141,7 +139,7 @@ export type AppType = import('hono').Hono<
             output: undefined;
             outputFormat: "body";
             status: 204;
-        } | {
+        }) | ({
             input: {
                 param: {
                     id: string;
@@ -153,11 +151,11 @@ export type AppType = import('hono').Hono<
             };
             outputFormat: "json";
             status: 404;
-        };
+        });
     };
 } & {
     "/api/window/title": {
-        $post: {
+        $post: ({
             input: Record<never, never> & {
                 json: {
                     title: string;
@@ -175,7 +173,7 @@ export type AppType = import('hono').Hono<
             };
             outputFormat: "json";
             status: 400;
-        } | {
+        }) | ({
             input: Record<never, never> & {
                 json: {
                     title: string;
@@ -187,8 +185,6 @@ export type AppType = import('hono').Hono<
             };
             outputFormat: "json";
             status: 200;
-        };
+        });
     };
-},
-  "/"
->;
+}, "/">;

@@ -1,13 +1,33 @@
-import { describe, expect, it } from 'vitest';
+import { resolve } from 'node:path';
+
+import { getOrCreateProgram } from '@zeltjs/decorator-metadata/inspect';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
-  assertPortableImportsOnly,
+  assertPortableImportsInNode,
   isAllowedPackageSpecifier,
   mergeAllowedExternalPackages,
-  normalizeExternalImportReferences,
-  resolveAllowedModuleSpecifier,
 } from './portable-import-policy.lib';
 
+const tsconfig = resolve(__dirname, '../../tsconfig.json');
+
 describe('portable-import-policy', () => {
+  let ts: typeof import('typescript');
+
+  beforeAll(async () => {
+    const result = await getOrCreateProgram(tsconfig);
+    if (result.isErr()) throw new Error(result.error.message);
+    ts = result.value.ts;
+  }, 30_000);
+
+  const checkSource = (
+    source: string,
+    projectRoot: string,
+    allowedPackages?: readonly string[],
+  ) => {
+    const sf = ts.createSourceFile('__check.ts', source, ts.ScriptTarget.Latest, true);
+    return assertPortableImportsInNode(sf, projectRoot, ts, allowedPackages);
+  };
+
   describe('mergeAllowedExternalPackages', () => {
     it('always includes hono and deduplicates user entries', () => {
       expect(mergeAllowedExternalPackages()).toEqual(['hono']);
@@ -17,6 +37,7 @@ describe('portable-import-policy', () => {
       ]);
     });
   });
+
   describe('isAllowedPackageSpecifier', () => {
     it('allows hono and its subpaths by default', () => {
       expect(isAllowedPackageSpecifier('hono')).toBe(true);
@@ -33,67 +54,7 @@ describe('portable-import-policy', () => {
     });
   });
 
-  describe('resolveAllowedModuleSpecifier', () => {
-    it('maps hono dist type paths to public package specifiers', () => {
-      expect(resolveAllowedModuleSpecifier('/repo/node_modules/hono/dist/types/hono.d.ts')).toBe(
-        'hono',
-      );
-      expect(resolveAllowedModuleSpecifier('/repo/node_modules/hono/dist/types/types.d.ts')).toBe(
-        'hono/types',
-      );
-      expect(
-        resolveAllowedModuleSpecifier('/repo/node_modules/hono/dist/types/utils/types.d.ts'),
-      ).toBe('hono/utils/types');
-      expect(
-        resolveAllowedModuleSpecifier('/repo/node_modules/hono/dist/types/utils/http-status.d.ts'),
-      ).toBe('hono/utils/http-status');
-    });
-
-    it('ignores non-allowlisted packages and resolves user-allowlisted packages', () => {
-      expect(
-        resolveAllowedModuleSpecifier('/repo/node_modules/@zeltjs/core/dist/index.d.ts'),
-      ).toBeUndefined();
-      expect(
-        resolveAllowedModuleSpecifier('/repo/node_modules/valibot/dist/index.d.ts'),
-      ).toBeUndefined();
-
-      expect(
-        resolveAllowedModuleSpecifier(
-          '/repo/node_modules/.pnpm/valibot@1.5.0/node_modules/valibot/dist/index.d.mts',
-          ['hono', 'valibot'],
-        ),
-      ).toBe('valibot');
-      expect(
-        resolveAllowedModuleSpecifier('/repo/node_modules/@org/shared/dist/index.d.ts', [
-          'hono',
-          '@org/shared',
-        ]),
-      ).toBe('@org/shared');
-    });
-  });
-
-  describe('normalizeExternalImportReferences', () => {
-    it('normalizes hono imports including Windows path separators and utils/types', () => {
-      expect(
-        normalizeExternalImportReferences(
-          String.raw`type App = import("C:\\repo\\node_modules\\hono\\dist\\types\\hono").Hono;`,
-        ),
-      ).toBe("type App = import('hono').Hono;");
-
-      expect(
-        normalizeExternalImportReferences(
-          'type Value = import("/repo/node_modules/hono/dist/types/utils/types").JSONValue;',
-        ),
-      ).toBe("type Value = import('hono/utils/types').JSONValue;");
-    });
-
-    it('leaves disallowed packages untouched so leak detection catches them', () => {
-      const source = 'type Body = import("@zeltjs/core").ValidationErrorBody;';
-      expect(normalizeExternalImportReferences(source)).toBe(source);
-    });
-  });
-
-  describe('assertPortableImportsOnly', () => {
+  describe('assertPortableImportsInNode', () => {
     const projectRoot = '/repo/pkg';
 
     it('accepts output importing only hono packages', () => {
@@ -105,14 +66,23 @@ describe('portable-import-policy', () => {
         '>;',
       ].join('\n');
 
-      expect(assertPortableImportsOnly(source, projectRoot)).toEqual({
-        ok: true,
-        value: undefined,
-      });
+      expect(checkSource(source, projectRoot)).toEqual({ ok: true, value: undefined });
+    });
+
+    it('ignores string literal types containing import() text', () => {
+      const source = [
+        "export type AppType = import('hono').Hono<",
+        '  {},',
+        '  { "/x": { $get: { output: { sample: "import(\'valibot\').Brand" } } } },',
+        "  '/'",
+        '>;',
+      ].join('\n');
+
+      expect(checkSource(source, projectRoot)).toEqual({ ok: true, value: undefined });
     });
 
     it('detects Windows local project references', () => {
-      const result = assertPortableImportsOnly(
+      const result = checkSource(
         'type App = import("C:/repo/pkg/src/user").User;',
         String.raw`C:\\repo\\pkg`,
       );
@@ -124,10 +94,7 @@ describe('portable-import-policy', () => {
     });
 
     it('detects Windows relative imports', () => {
-      const result = assertPortableImportsOnly(
-        String.raw`type App = import("..\\user").User;`,
-        projectRoot,
-      );
+      const result = checkSource(String.raw`type App = import("..\\user").User;`, projectRoot);
 
       expect(result).toEqual({
         ok: false,
@@ -137,27 +104,21 @@ describe('portable-import-policy', () => {
 
     it('rejects disallowed external packages like @zeltjs/core and valibot', () => {
       expect(
-        assertPortableImportsOnly(
-          'type Err = import("@zeltjs/core").ValidationErrorBody;',
-          projectRoot,
-        ),
+        checkSource('type Err = import("@zeltjs/core").ValidationErrorBody;', projectRoot),
       ).toEqual({
         ok: false,
         error: { kind: 'external_reference_leaked', reference: '@zeltjs/core' },
       });
 
       expect(
-        assertPortableImportsOnly(
-          'type Id = string & import("valibot").Brand<"UserId">;',
-          projectRoot,
-        ),
+        checkSource('type Id = string & import("valibot").Brand<"UserId">;', projectRoot),
       ).toEqual({
         ok: false,
         error: { kind: 'external_reference_leaked', reference: 'valibot' },
       });
 
       expect(
-        assertPortableImportsOnly(
+        checkSource(
           'type Id = import("/repo/pkg/node_modules/valibot/dist/index").Brand<"UserId">;',
           projectRoot,
         ),
@@ -179,7 +140,7 @@ describe('portable-import-policy', () => {
         '>;',
       ].join('\n');
 
-      expect(assertPortableImportsOnly(source, projectRoot, ['hono', 'valibot'])).toEqual({
+      expect(checkSource(source, projectRoot, ['hono', 'valibot'])).toEqual({
         ok: true,
         value: undefined,
       });

@@ -2,17 +2,18 @@ import { resolve } from 'node:path';
 
 import { Injectable } from '@zeltjs/core';
 import {
-  assertPortableImportsOnly,
+  assertPortableImportsInNode,
   mergeAllowedExternalPackages,
-  normalizeExternalImportReferences,
 } from './portable-import-policy.lib';
-import { serializePortableType } from './portable-type-serializer.lib';
+import { buildPortableTypeNode } from './portable-type-node.lib';
 
 type TypeScriptModule = typeof import('typescript');
 type TSCompilerOptions = Parameters<TypeScriptModule['createCompilerHost']>[0];
 type TSDiagnostic = import('typescript').Diagnostic;
 type TSProgram = import('typescript').Program;
 type TSSourceFile = import('typescript').SourceFile;
+type TSTypeAliasDeclaration = import('typescript').TypeAliasDeclaration;
+type TSTypeNode = import('typescript').TypeNode;
 
 export type ResolveError =
   | { kind: 'type_not_found'; readonly typeName: string }
@@ -36,7 +37,7 @@ export type ResolveAppTypeResult = {
 };
 
 type ResolvedHonoArguments = {
-  readonly appTypeAlias: import('typescript').TypeAliasDeclaration;
+  readonly appTypeAlias: TSTypeAliasDeclaration;
   readonly envType: import('typescript').Type;
   readonly schemaType: import('typescript').Type;
   readonly basePathType: import('typescript').Type;
@@ -44,12 +45,6 @@ type ResolvedHonoArguments = {
 
 type TypeWithArguments = import('typescript').Type & {
   readonly typeArguments?: readonly import('typescript').Type[];
-};
-
-type RenderedHonoTypes = {
-  readonly envText: string;
-  readonly schemaText: string;
-  readonly basePathText: string;
 };
 
 @Injectable()
@@ -113,39 +108,77 @@ export class AppTypeResolverService {
     const typeResult = this.resolveHonoArguments(context.checker, aliasResult.value);
     if (!typeResult.ok) return typeResult;
 
-    const renderedResult = this.renderHonoTypes(context, typeResult.value, ts, allowedPackages);
-    if (!renderedResult.ok) return renderedResult;
+    const appTypeNodeResult = this.buildPortableAppTypeDeclaration(
+      context,
+      typeResult.value,
+      ts,
+      allowedPackages,
+    );
+    if (!appTypeNodeResult.ok) return appTypeNodeResult;
 
-    const { envText, schemaText, basePathText } = renderedResult.value;
-    const output = this.buildPortableOutput(envText, schemaText, basePathText);
-    const safetyCheck = assertPortableImportsOnly(output, projectRoot, allowedPackages);
+    const safetyCheck = assertPortableImportsInNode(
+      appTypeNodeResult.value,
+      projectRoot,
+      ts,
+      allowedPackages,
+    );
     if (!safetyCheck.ok) return safetyCheck;
 
+    const output = this.printPortableOutput(appTypeNodeResult.value, ts);
     return { ok: true, value: { portableOutput: output } };
   }
 
-  private formatTypeText(source: string, ts: TypeScriptModule): ResolveResult<string> {
-    const sourceFile = ts.createSourceFile(
-      '__portable_type.ts',
-      `type __Portable = ${source};`,
-      ts.ScriptTarget.Latest,
-      true,
+  private buildPortableAppTypeDeclaration(
+    context: CreateVirtualProgramResult,
+    types: ResolvedHonoArguments,
+    ts: TypeScriptModule,
+    allowedPackages: readonly string[],
+  ): ResolveResult<TSTypeAliasDeclaration> {
+    const build = (type: import('typescript').Type): ResolveResult<TSTypeNode> => {
+      const result = buildPortableTypeNode(type, {
+        checker: context.checker,
+        program: context.program,
+        anchorNode: types.appTypeAlias,
+        ts,
+        allowedPackages,
+      });
+      return result.ok ? result : this.typeResolutionError(result.message);
+    };
+
+    const envNode = build(types.envType);
+    if (!envNode.ok) return envNode;
+    const schemaNode = build(types.schemaType);
+    if (!schemaNode.ok) return schemaNode;
+    const basePathNode = build(types.basePathType);
+    if (!basePathNode.ok) return basePathNode;
+
+    const honoImport = ts.factory.createImportTypeNode(
+      ts.factory.createLiteralTypeNode(ts.factory.createStringLiteral('hono', true)),
+      undefined,
+      ts.factory.createIdentifier('Hono'),
+      [envNode.value, schemaNode.value, basePathNode.value],
     );
-    const statement = sourceFile.statements[0];
-    if (!statement || !ts.isTypeAliasDeclaration(statement)) {
-      return this.typeResolutionError('Failed to parse rendered type text');
-    }
-    const printed = ts
-      .createPrinter({ newLine: ts.NewLineKind.LineFeed })
-      .printNode(ts.EmitHint.Unspecified, statement.type, sourceFile);
-    return { ok: true, value: printed };
+    const declaration = ts.factory.createTypeAliasDeclaration(
+      [ts.factory.createModifier(ts.SyntaxKind.ExportKeyword)],
+      ts.factory.createIdentifier('AppType'),
+      undefined,
+      honoImport,
+    );
+    return { ok: true, value: declaration };
   }
 
-  private normalizeLintSensitiveTypeText(source: string): string {
-    return source.replace(
-      /\breadonly\s+([A-Za-z_$][\w$]*):\s+(true|false|null|undefined|-?\d+(?:\.\d+)?|'[^']*'|"[^"]*");/g,
-      '$1: $2;',
+  private printPortableOutput(declaration: TSTypeAliasDeclaration, ts: TypeScriptModule): string {
+    const sf = ts.createSourceFile(
+      '__portable_output.ts',
+      '',
+      ts.ScriptTarget.Latest,
+      false,
+      ts.ScriptKind.TS,
     );
+    const printed = ts
+      .createPrinter({ newLine: ts.NewLineKind.LineFeed })
+      .printNode(ts.EmitHint.Unspecified, declaration, sf);
+    return ['// THIS FILE IS GENERATED. DO NOT EDIT.', '', printed, ''].join('\n');
   }
 
   private createVirtualCompilerHost(
@@ -239,8 +272,8 @@ export class AppTypeResolverService {
   private findAppTypeAlias(
     sourceFile: TSSourceFile,
     ts: TypeScriptModule,
-  ): ResolveResult<import('typescript').TypeAliasDeclaration> {
-    let appTypeAlias: import('typescript').TypeAliasDeclaration | undefined;
+  ): ResolveResult<TSTypeAliasDeclaration> {
+    let appTypeAlias: TSTypeAliasDeclaration | undefined;
     ts.forEachChild(sourceFile, (node) => {
       if (ts.isTypeAliasDeclaration(node) && node.name.text === 'AppType') {
         appTypeAlias = node;
@@ -252,7 +285,7 @@ export class AppTypeResolverService {
 
   private resolveHonoArguments(
     checker: import('typescript').TypeChecker,
-    appTypeAlias: import('typescript').TypeAliasDeclaration,
+    appTypeAlias: TSTypeAliasDeclaration,
   ): ResolveResult<ResolvedHonoArguments> {
     const appTypeSymbol = checker.getSymbolAtLocation(appTypeAlias.name);
     if (!appTypeSymbol) return this.typeResolutionError('AppType symbol was not resolved');
@@ -265,67 +298,6 @@ export class AppTypeResolverService {
     if (!envType || !schemaType || !basePathType) return this.honoResolutionError();
 
     return { ok: true, value: { appTypeAlias, envType, schemaType, basePathType } };
-  }
-
-  private renderResolvedType(
-    type: import('typescript').Type,
-    context: CreateVirtualProgramResult,
-    appTypeAlias: import('typescript').TypeAliasDeclaration,
-    ts: TypeScriptModule,
-    allowedPackages: readonly string[],
-  ): ResolveResult<string> {
-    const serialized = serializePortableType(type, {
-      checker: context.checker,
-      program: context.program,
-      anchorNode: appTypeAlias,
-      ts,
-      allowedPackages,
-    });
-    if (!serialized.ok) return this.typeResolutionError(serialized.message);
-
-    const normalized = normalizeExternalImportReferences(serialized.value, allowedPackages);
-    return this.formatTypeText(normalized, ts);
-  }
-
-  private buildPortableOutput(envText: string, schemaText: string, basePathText: string): string {
-    return [
-      '// THIS FILE IS GENERATED. DO NOT EDIT.',
-      '',
-      `export type AppType = import('hono').Hono<`,
-      `  ${envText},`,
-      `  ${this.normalizeLintSensitiveTypeText(schemaText)},`,
-      `  ${basePathText}`,
-      '>;',
-      '',
-    ].join('\n');
-  }
-
-  private renderHonoTypes(
-    context: CreateVirtualProgramResult,
-    types: ResolvedHonoArguments,
-    ts: TypeScriptModule,
-    allowedPackages: readonly string[],
-  ): ResolveResult<RenderedHonoTypes> {
-    const render = (type: import('typescript').Type) =>
-      this.renderResolvedType(type, context, types.appTypeAlias, ts, allowedPackages);
-
-    const envResult = render(types.envType);
-    if (!envResult.ok) return envResult;
-
-    const schemaResult = render(types.schemaType);
-    if (!schemaResult.ok) return schemaResult;
-
-    const basePathResult = render(types.basePathType);
-    if (!basePathResult.ok) return basePathResult;
-
-    return {
-      ok: true,
-      value: {
-        envText: envResult.value,
-        schemaText: schemaResult.value,
-        basePathText: basePathResult.value,
-      },
-    };
   }
 
   private honoResolutionError(): ResolveResult<never> {
