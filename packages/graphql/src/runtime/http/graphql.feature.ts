@@ -17,6 +17,7 @@ import {
 } from '@zeltjs/core';
 import type { GqlSchemaRef, GraphqlResolverClass } from '../../authoring/graphql.decorator';
 import { indexResolverClasses } from '../../authoring/graphql.decorator';
+import { indexGqlScalars } from '../../authoring/scalar/main';
 import type { CreateGraphqlExecutorOptions, GraphqlExecution } from '../execution/main';
 import { createGraphqlExecution } from '../execution/main';
 import { computeGraphqlPrebuiltHash } from '../prebuilt/fingerprint/main';
@@ -29,6 +30,7 @@ export type GraphqlControllerMetadata = {
   readonly key: string;
   readonly path: string;
   readonly resolvers: readonly GraphqlResolverClass[];
+  readonly scalars?: readonly import('../../authoring/scalar/main').AnyGqlScalar[];
   readonly schema?: GqlSchemaRef;
 };
 
@@ -61,6 +63,7 @@ const assertValidGraphqlName = (name: string): void => {
 export type GraphqlOptions = Pick<CreateGraphqlExecutorOptions, 'allowMultipleMutations'> & {
   readonly path: string;
   readonly resolvers: readonly GraphqlResolverClass[];
+  readonly scalars?: readonly import('../../authoring/scalar/main').AnyGqlScalar[];
   readonly name?: string;
   readonly internalErrors?: GraphqlInternalErrorMode;
   // Presence selects the line for this endpoint: schema-first when set,
@@ -103,6 +106,7 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
       key: this.key,
       path: options.path,
       resolvers: options.resolvers,
+      ...(options.scalars && { scalars: options.scalars }),
       ...(options.schema !== undefined && { schema: options.schema }),
     });
   }
@@ -170,7 +174,9 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
         `GraphQL prebuilt entry for key "${this.key}" is stale. Run \`zelt build\` again.`,
       );
     }
-    return entry.runtime;
+    return this.options.scalars
+      ? { ...entry.runtime, scalars: Object.fromEntries(indexGqlScalars(this.options.scalars)) }
+      : entry.runtime;
   }
 
   /**

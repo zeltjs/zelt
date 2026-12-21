@@ -4,13 +4,10 @@ import { readReference } from './main';
 
 describe('model reference', () => {
   it.each([
-    ["Pick<Thing, 'id'>", { kind: 'one', nullable: false }],
-    ["Pick<Thing, 'id'> | null", { kind: 'one', nullable: true }],
-    ['readonly ThingRef[]', { kind: 'many', nullable: false, itemNullable: false }],
-    [
-      "readonly (Pick<Thing, 'id'> | null)[]",
-      { kind: 'many', nullable: false, itemNullable: true },
-    ],
+    ['ModelRef<Thing>', { kind: 'one', nullable: false }],
+    ['ModelRef<Thing> | null', { kind: 'one', nullable: true }],
+    ['readonly ModelAlias[]', { kind: 'many', nullable: false, itemNullable: false }],
+    ['readonly (ModelRef<Thing> | null)[]', { kind: 'many', nullable: false, itemNullable: true }],
   ])('%s has shape %o', (form, shape) => {
     const { type, reader } = read(form);
     expect(readReference(type, reader)).toMatchObject({ kind: 'ok', value: { shape } });
@@ -18,20 +15,29 @@ describe('model reference', () => {
 
   it.each([
     [
-      "Pick<Thing, 'id'> | undefined",
+      'ModelRef<Thing> | undefined',
       'rejected: references cannot be undefined; return null instead',
     ],
     [
-      "readonly (Pick<Thing, 'id'> | undefined)[]",
+      'readonly (ModelRef<Thing> | undefined)[]',
       'rejected: references cannot be undefined; return null instead',
     ],
-    [
-      "Pick<Thing, 'id' | 'label'>",
-      'rejected: must return Pick<Model, \'id\'>, an array of it, or a nullable form; got Pick<Thing, "id" | "label">',
-    ],
+    ["Pick<Thing, 'id'>", 'absent'],
+    ["Pick<Thing, 'id' | 'label'>", 'absent'],
     ['string', 'absent'],
   ])('%s → %s', (form, expected) => {
     const { type, reader } = read(form);
     expect(outcome(readReference(type, reader))).toBe(expected);
   });
+});
+
+it.each([
+  "Omit<ModelRef<Thing>, 'id'>",
+  'ModelRef<Thing> & { id: never }',
+  'readonly Partial<ModelRef<Thing>>[]',
+  'ModelRef<Other> & string[]',
+  'ModelRef<Other> & (() => void)',
+])('rejects %s when the resolved type cannot guarantee a single reference', (form) => {
+  const { type, reader } = read(form);
+  expect(readReference(type, reader).kind).toBe('rejected');
 });

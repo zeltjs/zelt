@@ -1,43 +1,66 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_LIST_DEPTH } from '../value/main';
 import { parseGraphqlModelManifest } from './model-manifest.lib';
 
-const id = { name: 'id', optional: false, value: { kind: 'scalar', name: 'string' } };
+const descriptor = (type: unknown, nullable = false, undefinable = false) => ({
+  type,
+  nullable,
+  undefinable,
+});
+const id = {
+  name: 'id',
+  visibility: 'public',
+  optional: false,
+  value: descriptor({ kind: 'scalar', name: 'string' }),
+};
 const provider = { resolver: 'Users', method: 'provide' };
-const model = { kind: 'provided', provider, mode: 'batch', properties: [id] };
+const model = { kind: 'identity', properties: [id] };
+const group = { invocation: provider, mode: 'batch', dependencies: ['id'], outputs: ['label'] };
+const grouped = { kind: 'grouped', properties: [id, { ...id, name: 'label' }], providers: [group] };
 const models = { User: model };
-const query = { kind: 'query', target: 'User', shape: { kind: 'one', nullable: false } };
+const query = {
+  kind: 'query',
+  invocation: { resolver: 'Users', method: 'user' },
+  target: 'User',
+  shape: { kind: 'one', nullable: false },
+};
 const relation = {
   kind: 'relation',
+  invocation: { resolver: 'Users', method: 'friends' },
   target: 'User',
   mode: 'batch',
   dependencies: ['id'],
   shape: { kind: 'many', nullable: false, itemNullable: false },
 };
-const computed = {
-  kind: 'computed',
-  mode: 'batch',
-  dependencies: ['id'],
-  value: { kind: 'scalar', name: 'string' },
-};
-const fields = { Query: { user: query }, User: { friends: relation, caption: computed } };
+const fields = { User: { friends: relation } };
 
+const parseValue = (value: unknown) =>
+  parseGraphqlModelManifest(
+    {
+      User: { ...grouped, properties: [id, { ...id, name: 'label', value }] },
+    },
+    fields,
+  );
 describe('GraphQL model manifest boundary', () => {
   it('accepts complete metadata with source dependencies and recursive descriptors', () => {
     const complete = {
       User: {
-        kind: 'provided',
-        provider,
-        mode: 'batch',
+        kind: 'grouped',
+        providers: [{ ...group, outputs: ['$private', 'values'] }],
         properties: [
           id,
-          { name: '$private', optional: true, value: { kind: 'opaque' } },
+          {
+            name: '$private',
+            visibility: 'private',
+          },
           {
             name: 'values',
+            visibility: 'public',
             optional: false,
-            value: {
-              kind: 'nullable',
-              inner: { kind: 'array', item: { kind: 'scalar', name: 'number' } },
-            },
+            value: descriptor(
+              { kind: 'array', item: descriptor({ kind: 'scalar', name: 'number' }) },
+              true,
+            ),
           },
         ],
       },
@@ -47,6 +70,26 @@ describe('GraphQL model manifest boundary', () => {
       modelFields: fields,
     });
     expect(parseGraphqlModelManifest({}, {})).toEqual({ models: {}, modelFields: {} });
+  });
+
+  it('identifies private dependencies by name without a type descriptor', () => {
+    const dependency = {
+      name: '$limit',
+      visibility: 'private',
+    };
+    const parse = (name: string) =>
+      parseGraphqlModelManifest(
+        {
+          User: {
+            ...grouped,
+            providers: [{ ...group, outputs: [name] }],
+            properties: [id, { ...dependency, name }],
+          },
+        },
+        fields,
+      );
+    expect(parse('$limit')?.models['User']?.properties).toContainEqual(dependency);
+    expect(parse('limit')).toBeUndefined();
   });
 
   it('accepts identity models that only know their id', () => {
@@ -70,15 +113,13 @@ describe('GraphQL model manifest boundary', () => {
     const idModels = {
       User: {
         ...model,
-        properties: [{ ...id, value: { kind: 'scalar', name: 'ID' } }],
+        properties: [{ ...id, value: descriptor({ kind: 'scalar', name: 'ID' }) }],
       },
     };
     expect(parseGraphqlModelManifest(idModels, fields)?.models).toEqual(idModels);
   });
 
   it.each([
-    { ...model, mode: undefined },
-    { ...model, mode: 'invalid' },
     [undefined, fields],
     [models, undefined],
     [null, fields],
@@ -89,12 +130,34 @@ describe('GraphQL model manifest boundary', () => {
   });
 
   it.each([
-    { ...model, provider: { resolver: 'Users' } },
+    { kind: 'provided', provider, mode: 'batch', properties: [id] },
+    { ...grouped, providers: [{ ...group, invocation: { resolver: 'Users' } }] },
+    { ...grouped, providers: [{ ...group, mode: 'invalid' }] },
+    { ...grouped, providers: [{ ...group, invocation: { ...provider, resultMode: 'unknown' } }] },
+    { ...grouped, providers: [{ ...group, dependencies: ['id', 'label'] }] },
+    { ...grouped, providers: [{ ...group, outputs: ['label', 'label'] }] },
+    { ...grouped, providers: [{ ...group, dependencies: ['id', 'id'] }] },
+    { ...grouped, properties: [id, { ...id, name: 'label', visibility: 'unknown' }] },
+    {
+      ...grouped,
+      properties: [
+        id,
+        { ...id, name: 'label', visibility: 'private', value: descriptor({ kind: 'opaque' }) },
+      ],
+    },
+    { ...model, properties: [{ ...id, value: { ...id.value, nullable: true } }] },
+    { ...model, properties: [{ ...id, value: { ...id.value, undefinable: true } }] },
+    { ...grouped, providers: [{ ...group, mode: undefined }] },
+    { ...grouped, providers: [{ ...group, outputs: ['id'] }] },
+    { ...grouped, providers: [{ ...group, dependencies: ['friends'] }] },
+    { ...grouped, providers: [{ ...group, dependencies: [] }] },
+    { ...grouped, providers: [group, group] },
+    { ...grouped, providers: [] },
     { ...model, properties: [] },
     { ...model, properties: [id, id] },
     { ...model, properties: [{ ...id, optional: true }] },
-    { ...model, properties: [{ ...id, value: { kind: 'scalar', name: 'number' } }] },
-    { ...model, properties: [{ ...id, value: { kind: 'scalar', name: 'unknown' } }] },
+    { ...model, properties: [{ ...id, value: descriptor({ kind: 'scalar', name: 'number' }) }] },
+    { ...model, properties: [{ ...id, value: descriptor({ kind: 'scalar', name: 'unknown' }) }] },
     { ...model, properties: [{ ...id, value: { kind: 'array' } }] },
     { ...model, properties: [{ ...id, value: { kind: 'nullable' } }] },
     { ...model, properties: [{ ...id, value: { kind: 'invalid' } }] },
@@ -106,54 +169,36 @@ describe('GraphQL model manifest boundary', () => {
   );
 
   it.each([
-    { ...query, kind: 'invalid' },
-    { ...query, target: 'Missing' },
-    { ...query, target: 'toString' },
-    { ...query, shape: { kind: 'one' } },
-    { ...query, shape: { kind: 'many', nullable: true } },
-    { ...query, shape: { kind: 'invalid', nullable: false } },
-  ])('rejects invalid query descriptors', (invalid) => {
-    expect(parseGraphqlModelManifest(models, { Query: { user: invalid } })).toBeUndefined();
-  });
-
-  it.each([
+    { ...relation, kind: 'invalid' },
+    { ...relation, target: 'toString' },
+    { ...relation, shape: { kind: 'one' } },
+    { ...relation, shape: { kind: 'many', nullable: true } },
+    { ...relation, shape: { kind: 'invalid', nullable: false } },
+    { ...relation, invocation: undefined },
     { ...relation, mode: 'invalid' },
     { ...relation, target: 'Missing' },
     { ...relation, dependencies: ['id', 'id'] },
-    { ...relation, dependencies: ['computed'] },
+    { ...relation, dependencies: ['unknown'] },
     { ...relation, dependencies: [1] },
     { ...relation, dependencies: null },
     { ...relation, dependencies: [] },
-    { ...computed, dependencies: ['friends'] },
-    { ...computed, dependencies: [] },
-    { ...computed, mode: undefined },
-    { ...computed, mode: 'invalid' },
-    { ...computed, value: undefined },
-    { ...computed, value: { kind: 'opaque' } },
-    { kind: 'computed' },
-  ])('rejects invalid relation modes, dependencies and computed dependencies', (invalid) => {
+    { kind: 'computed', mode: 'single', dependencies: ['id'], value: id.value },
+  ])('rejects invalid relation metadata and legacy computed fields', (invalid) => {
     expect(parseGraphqlModelManifest(models, { User: { field: invalid } })).toBeUndefined();
   });
 
   it('rejects fields registered on an invalid owner', () => {
+    expect(parseGraphqlModelManifest(models, { Query: { user: query } })).toBeUndefined();
     expect(parseGraphqlModelManifest(models, { User: { user: query } })).toBeUndefined();
     expect(parseGraphqlModelManifest(models, { Missing: { friend: relation } })).toBeUndefined();
     expect(
       parseGraphqlModelManifest(models, {
-        Query: { field: { ...computed, mode: 'single', dependencies: [] } },
+        Query: { field: { ...relation, mode: 'single', dependencies: [] } },
       }),
     ).toBeUndefined();
   });
 
-  it('bounds recursive value descriptors and rejects sparse property/dependency arrays', () => {
-    let value: unknown = { kind: 'opaque' };
-    for (let depth = 0; depth < 66; depth += 1) value = { kind: 'array', item: value };
-    expect(
-      parseGraphqlModelManifest(
-        { User: { ...model, properties: [id, { name: '$deep', optional: false, value }] } },
-        fields,
-      ),
-    ).toBeUndefined();
+  it('rejects sparse property and dependency arrays', () => {
     const sparse: unknown[] = [];
     sparse.length = 1;
     expect(
@@ -164,24 +209,61 @@ describe('GraphQL model manifest boundary', () => {
     ).toBeUndefined();
   });
 
-  it('preserves single modes and per-parent computed output shapes', () => {
-    const singleModels = { User: { ...model, mode: 'single' } };
+  it('preserves single modes on providers and relations', () => {
+    const singleModels = { User: { ...grouped, providers: [{ ...group, mode: 'single' }] } };
     const singleFields = {
-      User: {
-        caption: {
-          ...computed,
-          mode: 'single',
-          dependencies: [],
-          value: {
-            kind: 'nullable',
-            inner: { kind: 'array', item: { kind: 'scalar', name: 'string' } },
-          },
-        },
-      },
+      User: { friends: { ...relation, mode: 'single', dependencies: ['label'] } },
     };
     expect(parseGraphqlModelManifest(singleModels, singleFields)).toEqual({
       models: singleModels,
       modelFields: singleFields,
     });
+  });
+
+  it('rejects cycles spanning multiple provider groups', () => {
+    const cyclic = {
+      kind: 'grouped',
+      properties: [id, { ...id, name: 'a' }, { ...id, name: 'b' }],
+      providers: [
+        { ...group, dependencies: ['id', 'a'], outputs: ['b'] },
+        {
+          ...group,
+          invocation: { ...provider, method: 'other' },
+          dependencies: ['id', 'b'],
+          outputs: ['a'],
+        },
+      ],
+    };
+    expect(parseGraphqlModelManifest({ User: cyclic }, fields)).toBeUndefined();
+  });
+
+  it.each(['sync', 'async', 'mixed'])(
+    'preserves the %s invocation contract separately from provider cardinality',
+    (resultMode) => {
+      const named = { ...provider, resultMode };
+      const rows = { User: { ...grouped, providers: [{ ...group, invocation: named }] } };
+      expect(parseGraphqlModelManifest(rows, fields)?.models).toEqual(rows);
+    },
+  );
+
+  it('counts only arrays when bounding optional and nullable lists', () => {
+    let value = descriptor({ kind: 'scalar', name: 'number' }, true, true);
+    for (let i = 0; i < MAX_LIST_DEPTH; i++)
+      value = descriptor({ kind: 'array', item: value }, true, true);
+    expect(parseValue(value)).toBeDefined();
+    expect(parseValue(descriptor({ kind: 'array', item: value }))).toBeUndefined();
+  });
+
+  it.each([
+    { kind: 'nullable', inner: id.value },
+    { type: id.value.type, nullable: true },
+    { type: id.value.type, undefinable: true },
+    { ...id.value, nullable: 0 },
+    { ...id.value, undefinable: 'yes' },
+    descriptor({ kind: 'nullable', inner: id.value }),
+    descriptor({ kind: 'array', item: descriptor({ kind: 'opaque' }) }),
+    descriptor({ kind: 'primitive', name: 'number' }),
+  ])('rejects malformed attributes and nested private values', (value) => {
+    expect(parseValue(value)).toBeUndefined();
   });
 });

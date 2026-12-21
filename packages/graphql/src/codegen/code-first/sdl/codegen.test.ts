@@ -1,5 +1,5 @@
 import { toJsonSchema } from '@valibot/to-json-schema';
-import { args, args as gqlArgs, Mutation, Query, ResolveField, Resolver } from '@zeltjs/graphql';
+import { args, args as gqlArgs, Mutation, Query, Resolver } from '@zeltjs/graphql';
 import type { GenericSchema } from 'valibot';
 import { describe, expect, it } from 'vitest';
 import { GetUserInput, RenameUserInput } from '../../../test/fixtures/gql-args-sample';
@@ -40,11 +40,6 @@ class UserResolver {
   createUser(): UserPublic {
     return { id: '2', name: 'Grace', status: 'active' };
   }
-
-  @ResolveField()
-  posts(_parent: UserPublic): string[] {
-    return [];
-  }
 }
 
 @Resolver()
@@ -77,7 +72,7 @@ class BareNullResolver {
 }
 
 describe('generateSdlForResolvers', () => {
-  it('emits SDL from resolver return types and merges field resolvers', async () => {
+  it('emits SDL from resolver return types', async () => {
     const sdl = await generateSdlForResolvers([UserResolver], {
       tsconfig,
     });
@@ -93,7 +88,6 @@ describe('generateSdlForResolvers', () => {
   id: String!
   name: String!
   status: UserPublicStatus!
-  posts: [String!]!
 }`);
     expect(sdl).toContain(`enum UserPublicStatus {
   ACTIVE
@@ -142,21 +136,5 @@ describe('generateSdlForResolvers', () => {
         tsconfig,
       }),
     ).rejects.toThrow('args() requires the schemaAdapter option: ArgsUserResolver.userById');
-  });
-
-  it('fails the build when @ResolveField method has no parent parameter', async () => {
-    @Resolver()
-    class OrphanFieldResolver {
-      @ResolveField()
-      orphan(): string {
-        return '';
-      }
-    }
-
-    await expect(
-      generateSdlForResolvers([OrphanFieldResolver], {
-        tsconfig,
-      }),
-    ).rejects.toThrow(/parent type/i);
   });
 });

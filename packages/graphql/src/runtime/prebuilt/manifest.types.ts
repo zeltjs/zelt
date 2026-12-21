@@ -1,6 +1,8 @@
-import type { AnyGqlScalar } from '../../authoring/scalar/scalar.types';
+import type { AnyGqlScalar } from '../../authoring/scalar/main';
+import type { EnumDeclarations } from '../enum/main';
 import type { Invocation } from '../invocation/main';
 import type { GraphqlModelFields, GraphqlModels } from '../model.types';
+import type { UnionChecks } from '../union/main';
 export type GeneratedGraphqlBinding = Invocation;
 
 // GeneratedGraphqlRuntime is the runtime manifest consumed by the executor.
@@ -8,17 +10,14 @@ export type GeneratedGraphqlBinding = Invocation;
 // the same shape from SDL + resolver bindings.
 export type GeneratedGraphqlRuntime = {
   objectFields?: 'data';
+  readonly referenceTypes?: import('../references/main').ReferenceTypes;
   readonly schemaSdl: string;
-  readonly bindings: Record<string, Record<string, GeneratedGraphqlBinding>>;
+  readonly bindings: Partial<Record<'Query' | 'Mutation', Record<string, GeneratedGraphqlBinding>>>;
   readonly models?: GraphqlModels;
   readonly modelFields?: GraphqlModelFields;
-  readonly enumFields?: Record<string, Record<string, Readonly<Record<string, string>>>>;
-  readonly scalarRefs?: Record<
-    string,
-    { readonly modulePath: string; readonly exportName: string }
-  >;
+  readonly enums?: EnumDeclarations;
   readonly scalars?: Record<string, AnyGqlScalar>;
-  readonly unions?: Record<string, Record<string, readonly string[]>>;
+  readonly typeChecks?: UnionChecks;
 };
 
 export type GraphqlRuntimeManifest = GeneratedGraphqlRuntime;

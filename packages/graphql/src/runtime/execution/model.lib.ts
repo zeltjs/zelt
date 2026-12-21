@@ -1,93 +1,60 @@
 import DataLoader from 'dataloader';
-import { match } from 'ts-pattern';
-import type {
-  GraphqlModelBinding,
-  GraphqlModelDefinition,
-  GraphqlModelField,
-  GraphqlModelFields,
-  GraphqlModelResultShape,
-  GraphqlModelScalar,
-  GraphqlModels,
-  GraphqlModelValue,
-} from '../model.types';
+import { createReferenceResolver } from '../../authoring/model-ref/main';
+import type { MethodResult } from '../invocation/main';
+import { observeNativePromise } from '../invocation/main';
+import type { GraphqlModelBinding, ModelResolver } from '../model.types';
+import type { FieldSource, ValidatedModelGraph } from '../model-contract/main';
+import { isPrototypeKey } from '../names/main';
+import { hasDataProperty, readOwnEntry } from './record.lib';
 
 type Source = Readonly<Record<string, unknown>>;
-type MethodResult = { readonly value: unknown };
+
 type Invoke = (
   binding: GraphqlModelBinding,
   positionalArgs: readonly unknown[],
   args: Readonly<Record<string, unknown>>,
-) => Promise<{ readonly value: unknown }>;
+) => Promise<MethodResult>;
 type Options = {
-  readonly models: GraphqlModels;
-  readonly modelFields: GraphqlModelFields;
-  readonly bindings: Readonly<Record<string, Readonly<Record<string, GraphqlModelBinding>>>>;
+  readonly graph: ValidatedModelGraph;
   readonly invoke: Invoke;
 };
+
 type BatchFieldLoader = {
   readonly parents: Map<string, Source>;
   readonly loader: DataLoader<string, MethodResult>;
 };
-/** A model reference as GraphQL carries it; every other property is read on demand. */
-type Handle = { readonly id: string };
-/** `present: false` keeps an omitted optional property apart from an explicit `undefined`. */
-type Slot = { readonly present: boolean; readonly value: unknown };
-type Operation = {
+type Slot = {
+  readonly present: boolean;
+  readonly value: unknown;
+};
+type ReadField = (name: string) => Promise<Slot>;
+type Cache<Key, T> = Map<Key, Map<string, Promise<T>>>;
+
+const oncePerId = <Key, T>(
+  cache: Cache<Key, T>,
+  plan: Key,
+  id: string,
+  load: () => Promise<T>,
+): Promise<T> => {
+  let rows = cache.get(plan);
+  if (!rows) {
+    rows = new Map();
+    cache.set(plan, rows);
+  }
+  const existing = rows.get(id);
+  if (existing) return existing;
+  // Publish the pending row before following dependencies, regardless of graph depth.
+  const pending = Promise.resolve().then(load);
+  rows.set(id, pending);
+  return pending;
+};
+
+type RootExecution = {
   readonly options: Options;
-  readonly providers: Map<string, DataLoader<string, Source>>;
-  readonly fields: Map<string, BatchFieldLoader>;
-  readonly properties: Map<string, Promise<Slot>>;
+  readonly resolveReference: ReturnType<typeof createReferenceResolver>;
+  readonly results: Cache<ModelResolver, ReadField>;
+  readonly fields: Map<ModelResolver, BatchFieldLoader>;
 };
-
-/**
- * @throws {Error} from model.lib.ts:record
- */
-const record = (value: unknown, properties: readonly string[] = []): Source => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error('GraphQL model data must be an object');
-  }
-  const keys = new Set([
-    ...Object.keys(value),
-    ...properties.filter((key) => Reflect.has(value, key)),
-  ]);
-  return Object.fromEntries([...keys].map((key) => [key, Reflect.get(value, key)]));
-};
-
-const isModelId = (value: unknown): boolean => typeof value === 'string';
-
-/**
- * @throws {Error} from model.lib.ts:identity
- */
-const identity = (value: unknown): string => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error('GraphQL model reference must be an object');
-  }
-  const id: unknown = Reflect.get(value, 'id');
-  if (typeof id === 'string') return id;
-  throw new Error('GraphQL model reference must have a string id');
-};
-
-const matchesScalar = (value: unknown, name: GraphqlModelScalar): boolean =>
-  match(name)
-    .with('ID', () => isModelId(value))
-    .with('string', () => typeof value === 'string')
-    .with('number', () => typeof value === 'number' && Number.isFinite(value))
-    .with('boolean', () => typeof value === 'boolean')
-    .exhaustive();
-
-const matchesValue = (value: unknown, descriptor: GraphqlModelValue): boolean =>
-  match(descriptor)
-    .with({ kind: 'opaque' }, () => true)
-    .with({ kind: 'scalar' }, ({ name }) => matchesScalar(value, name))
-    .with({ kind: 'nullable' }, ({ inner }) => value === null || matchesValue(value, inner))
-    .with({ kind: 'optional' }, ({ inner }) => value === undefined || matchesValue(value, inner))
-    .with(
-      { kind: 'array' },
-      ({ item }) =>
-        Array.isArray(value) &&
-        Array.from(value).every((entry: unknown) => matchesValue(entry, item)),
-    )
-    .exhaustive();
 
 /** @throws {Error} from model.lib.ts:nativeMap */
 const nativeMap = (value: unknown): ReadonlyMap<unknown, unknown> => {
@@ -116,22 +83,6 @@ const completeMap = (value: unknown, ids: readonly string[]): ReadonlyMap<unknow
   return entries;
 };
 
-// Calling the intrinsic observes native promises without touching reference extras such as `then`.
-const observeNativePromise = (value: unknown): boolean => {
-  if ((typeof value !== 'object' && typeof value !== 'function') || value === null) return false;
-  try {
-    return Boolean(
-      Promise.prototype.then.call(
-        value,
-        () => undefined,
-        () => undefined,
-      ),
-    );
-  } catch {
-    return false;
-  }
-};
-
 /** @throws {Error} from model.lib.ts:rejectPromiseMapValues */
 const rejectPromiseMapValues = (values: Iterable<unknown>): void => {
   let invalid = false;
@@ -141,161 +92,50 @@ const rejectPromiseMapValues = (values: Iterable<unknown>): void => {
   if (invalid) throw new Error('GraphQL batch Map values must not be Promises');
 };
 
-/**
- * An id is a promise that its model exists, so a provider without data breaks the contract.
- * @throws {Error} from model.lib.ts:requireData
- */
-const requireData = (model: string, value: unknown): unknown => {
+/** @throws {Error} */
+const requireData = (root: RootExecution, model: string, id: string, value: unknown): object => {
   if (value === null || value === undefined)
     throw new Error(`GraphQL provider returned no data for a requested ${model} id`);
+  if (typeof value !== 'object' || Array.isArray(value))
+    throw new Error('GraphQL model data must be an object');
+  if (Reflect.has(value, 'id') && root.resolveReference(value).id !== id)
+    throw new Error(`GraphQL provider returned a mismatched id for ${model}`);
   return value;
 };
 
-/**
- * @throws {Error} from model.lib.ts:validateSource
- */
-const validateSource = (
-  model: string,
-  definition: Extract<GraphqlModelDefinition, { kind: 'provided' }>,
-  id: string,
-  value: unknown,
-): Source => {
-  const row = record(
-    requireData(model, value),
-    definition.properties.map((property) => property.name),
-  );
-  // Returning the id is optional; when present it must still be the requested one.
-  if (Object.getOwnPropertyDescriptor(row, 'id') !== undefined && identity(row) !== id)
-    throw new Error(`GraphQL provider returned a mismatched id for ${model}`);
-  const source: Source = { ...row, id };
-  const keys = new Set(Object.keys(source));
-  for (const property of definition.properties) {
-    if (!keys.has(property.name)) {
-      if (property.optional) continue;
-      throw new Error(`GraphQL provider omitted ${model}.${property.name}`);
-    }
-    if (!matchesValue(source[property.name], property.value))
-      throw new Error(`GraphQL provider returned invalid ${model}.${property.name}`);
-  }
-  return source;
-};
-
-/** One invalid row fails only its own id; DataLoader rejects the keys whose value is an Error. */
-const validateRow = (
-  model: string,
-  definition: Extract<GraphqlModelDefinition, { kind: 'provided' }>,
-  id: string,
-  value: unknown,
-): Source | Error => {
-  try {
-    return validateSource(model, definition, id, value);
-  } catch (error) {
-    if (error instanceof Error) return error;
-    throw error;
-  }
+// Read only selected properties. Aliases and dependencies share the same getter result.
+const readRow = (row: object): ReadField => {
+  const slots = new Map<string, Promise<Slot>>();
+  return (name) => {
+    const previous = slots.get(name);
+    if (previous) return previous;
+    const slot = Promise.resolve().then(() => {
+      if (!hasDataProperty(row, name)) return { present: false, value: undefined };
+      const value: unknown = Reflect.get(row, name);
+      return { present: true, value };
+    });
+    slots.set(name, slot);
+    return slot;
+  };
 };
 
 const schedule = (callback: () => void): void => {
   setTimeout(callback, 0);
 };
 
-/**
- * @throws {Error} from model.lib.ts:provider
- */
-const provider = (
-  operation: Operation,
-  model: string,
-  definition: Extract<GraphqlModelDefinition, { kind: 'provided' }>,
-): DataLoader<string, Source> => {
-  const existing = operation.providers.get(model);
-  if (existing) return existing;
-  const loader = new DataLoader<string, Source>(
-    async (ids) => {
-      if (definition.mode === 'single') {
-        return Promise.all(
-          ids.map(async (id) => {
-            const result = await operation.options.invoke(definition.provider, [{ id }], {});
-            return validateSource(model, definition, id, await result.value);
-          }),
-        );
-      }
-      const result = await operation.options.invoke(
-        definition.provider,
-        [ids.map((id) => ({ id }))],
-        {},
-      );
-      const values = completeMap(await result.value, ids);
-      return ids.map((id) => validateRow(model, definition, id, values.get(id)));
-    },
-    { batch: definition.mode === 'batch', batchScheduleFn: schedule },
-  );
-  operation.providers.set(model, loader);
-  return loader;
-};
-
-/**
- * Async so that an invalid list element fails only at its own GraphQL path.
- * @throws {Error} from model.lib.ts:hydrateOne
- */
-const hydrateOne = async (value: unknown, nullable: boolean): Promise<Handle | null> => {
-  if (value === null && nullable) return null;
-  return { id: identity(value) };
-};
-
-/**
- * Hands GraphQL only ids; their properties are resolved when a selection or dependency asks.
- * @throws {Error} from model.lib.ts:hydrate
- */
-const hydrate = (value: unknown, shape: GraphqlModelResultShape): unknown => {
-  if (shape.kind === 'one') return hydrateOne(value, shape.nullable);
-  if (value === null && shape.nullable) return null;
-  if (!Array.isArray(value)) throw new Error('GraphQL model reference list must be an array');
-  return Array.from(value, (item: unknown) => hydrateOne(item, shape.itemNullable));
-};
-
-/**
- * @throws {Error} from model.lib.ts:field
- */
-const field = (operation: Operation, typeName: string, fieldName: string): GraphqlModelField => {
-  const descriptor = operation.options.modelFields[typeName]?.[fieldName];
-  if (!descriptor) throw new Error(`GraphQL model field missing: ${typeName}.${fieldName}`);
-  return descriptor;
-};
-
-/**
- * @throws {Error} from model.lib.ts:bindingOf
- */
-const bindingOf = (operation: Operation, typeName: string, fieldName: string) => {
-  const binding = operation.options.bindings[typeName]?.[fieldName];
-  if (!binding) throw new Error(`GraphQL model field binding missing: ${typeName}.${fieldName}`);
-  return binding;
-};
-
-const isReferenceObject = (value: unknown): boolean =>
-  typeof value === 'object' &&
-  value !== null &&
-  !Array.isArray(value) &&
-  isModelId(Reflect.get(value, 'id'));
-
-// Preserve reference extras while accepting Promise-compatible query implementations.
-const referenceResult = async (
-  result: MethodResult,
-  shape: GraphqlModelResultShape,
-): Promise<MethodResult> => {
-  const value = result.value;
-  if (value instanceof Promise) return { value: await value };
-  const immediate = shape.kind === 'many' ? Array.isArray(value) : isReferenceObject(value);
-  if (value === null || immediate) return result;
-  return { value: await value };
+/** @throws {Error} */
+const sourceOf = (root: RootExecution, model: string, name: string): FieldSource => {
+  const source = readOwnEntry(root.options.graph.models, model)?.sources.get(name);
+  if (!source) throw new Error(`GraphQL model property has no resolver: ${model}.${name}`);
+  return source;
 };
 
 const batchField = (
-  operation: Operation,
-  key: string,
-  binding: GraphqlModelBinding,
+  root: RootExecution,
+  plan: ModelResolver,
   args: Readonly<Record<string, unknown>>,
 ): BatchFieldLoader => {
-  const existing = operation.fields.get(key);
+  const existing = root.fields.get(plan);
   if (existing) return existing;
   const parents = new Map<string, Source>();
   const loader = new DataLoader<string, MethodResult>(
@@ -305,152 +145,103 @@ const batchField = (
         if (!selected) throw new Error('GraphQL batch field parent missing');
         return selected;
       });
-      const result = await operation.options.invoke(binding, [inputs], args);
-      const values = completeMap(await result.value, ids);
+      const result = await root.options.invoke(plan.invocation, [inputs], args);
+      const values = completeMap(result.value, ids);
       return ids.map((id) => ({ value: values.get(id) }));
     },
     { batchScheduleFn: schedule },
   );
   const entry = { parents, loader };
-  operation.fields.set(key, entry);
+  root.fields.set(plan, entry);
   return entry;
 };
 
 /** @throws {Error} from model.lib.ts:invokeField */
 const invokeField = async (
-  operation: Operation,
+  root: RootExecution,
   typeName: string,
-  fieldName: string,
-  descriptor: Exclude<GraphqlModelField, { kind: 'query' }>,
+  descriptor: ModelResolver,
   id: string,
   args: Readonly<Record<string, unknown>>,
 ): Promise<MethodResult> => {
-  const binding = bindingOf(operation, typeName, fieldName);
-  const input = await dependencies(operation, typeName, id, descriptor.dependencies);
-  if (descriptor.mode === 'single') return operation.options.invoke(binding, [input], args);
-  const entry = batchField(operation, `${typeName}.${fieldName}`, binding, args);
+  const binding = descriptor.invocation;
+  const { input } = await dependencies(root, typeName, id, descriptor.dependencies);
+  if (descriptor.mode === 'single') return root.options.invoke(binding, [input], args);
+  const entry = batchField(root, descriptor, args);
   entry.parents.set(id, input);
   return entry.loader.load(id);
 };
 
-const supplies = (definition: GraphqlModelDefinition, name: string): boolean =>
-  definition.properties.some((property) => property.name === name);
-
-/** @throws {Error} from model.lib.ts:readSupplied */
-const readSupplied = async (
-  operation: Operation,
-  model: string,
-  definition: Extract<GraphqlModelDefinition, { kind: 'provided' }>,
-  id: string,
-  name: string,
-): Promise<Slot> => {
-  const source = await provider(operation, model, definition).load(id);
-  return Object.getOwnPropertyDescriptor(source, name) === undefined
-    ? { present: false, value: undefined }
-    : { present: true, value: source[name] };
-};
-
-/** @throws {Error} from model.lib.ts:computed */
-const computed = (operation: Operation, model: string, name: string) => {
-  const descriptor = operation.options.modelFields[model]?.[name];
-  if (descriptor?.kind !== 'computed')
-    throw new Error(`GraphQL model property has no resolver: ${model}.${name}`);
-  return descriptor;
-};
-
-/** @throws {Error} from model.lib.ts:resolveProperty */
-const resolveProperty = async (
-  operation: Operation,
+/** @throws {Error} */
+const readProperty = async (
+  root: RootExecution,
   model: string,
   id: string,
   name: string,
+  args: Readonly<Record<string, unknown>>,
 ): Promise<Slot> => {
-  if (name === 'id') return { present: true, value: id };
-  const definition = operation.options.models[model];
-  if (definition?.kind === 'provided' && supplies(definition, name))
-    return readSupplied(operation, model, definition, id, name);
-  const result = await invokeField(
-    operation,
-    model,
-    name,
-    computed(operation, model, name),
-    id,
-    {},
-  );
-  return { present: true, value: await result.value };
-};
-
-/**
- * Each property of one model id is resolved at most once per operation, whether a selection
- * or another field's dependency asked for it first.
- * @throws {Error} from model.lib.ts:readProperty
- */
-const readProperty = (
-  operation: Operation,
-  model: string,
-  id: string,
-  name: string,
-): Promise<Slot> => {
-  const key = JSON.stringify([model, id, name]);
-  const existing = operation.properties.get(key);
-  if (existing) return existing;
-  const pending = resolveProperty(operation, model, id, name);
-  operation.properties.set(key, pending);
-  return pending;
+  const owner = sourceOf(root, model, name);
+  if (owner.kind === 'identity') return { present: true, value: id };
+  const plan = owner.kind === 'provider' ? owner.provider : owner.relation;
+  const read = await oncePerId(root.results, plan, id, async () => {
+    const { value } = await invokeField(
+      root,
+      model,
+      plan,
+      id,
+      owner.kind === 'relation' ? args : {},
+    );
+    if (owner.kind === 'relation') return () => Promise.resolve({ present: true, value });
+    return readRow(requireData(root, model, id, value));
+  });
+  return read(name);
 };
 
 /** @throws {Error} from model.lib.ts:dependencies */
 const dependencies = async (
-  operation: Operation,
+  root: RootExecution,
   model: string,
   id: string,
   names: readonly string[],
-): Promise<Source> => {
-  const slots = await Promise.all(names.map((name) => readProperty(operation, model, id, name)));
-  return Object.fromEntries(
-    names.flatMap((name, index) => (slots[index]?.present ? [[name, slots[index].value]] : [])),
+): Promise<{ readonly input: Source }> => {
+  const slots = await Promise.all(names.map((name) => readProperty(root, model, id, name, {})));
+  // An inherited method must not fill in a missing selected property.
+  const shadowsPrototype = names.some(
+    (name, index) => !slots[index]?.present && isPrototypeKey(name),
   );
+  const input: Record<string, unknown> = shadowsPrototype ? { __proto__: null } : {};
+  names.forEach((name, index) => {
+    const slot = slots[index];
+    if (slot?.present)
+      Object.defineProperty(input, name, {
+        value: slot.value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+  });
+  return { input };
 };
 
-/** Creates loaders whose lifetime is exactly one GraphQL operation. */
+/** Each root field owns its loaders and model results. */
 export const createGraphqlModelExecution = (options: Options) => {
-  const operation: Operation = {
+  const root: RootExecution = {
     options,
-    providers: new Map(),
+    resolveReference: createReferenceResolver(),
+    results: new Map(),
     fields: new Map(),
-    properties: new Map(),
   };
   return {
-    resolveQuery: async (
-      typeName: string,
-      fieldName: string,
-      binding: GraphqlModelBinding,
-      args: Readonly<Record<string, unknown>>,
-    ): Promise<unknown> => {
-      const descriptor = field(operation, typeName, fieldName);
-      if (descriptor.kind !== 'query')
-        throw new Error('GraphQL model query binding has the wrong kind');
-      const result = await options.invoke(binding, [], args);
-      const resolved = await referenceResult(result, descriptor.shape);
-      return hydrate(resolved.value, descriptor.shape);
-    },
-    /** Resolves a model property for GraphQL: a supplied value, a computed field or a relation. */
+    resolveReference: root.resolveReference,
     resolveField: async (
       typeName: string,
       fieldName: string,
       parent: unknown,
       args: Readonly<Record<string, unknown>>,
-    ): Promise<unknown> => {
-      const id = identity(parent);
-      const descriptor = operation.options.modelFields[typeName]?.[fieldName];
-      if (descriptor?.kind === 'query')
-        throw new Error('GraphQL model field binding has the wrong kind');
-      if (descriptor?.kind !== 'relation')
-        return (await readProperty(operation, typeName, id, fieldName)).value;
-      const result = await invokeField(operation, typeName, fieldName, descriptor, id, args);
-      const resolved =
-        descriptor.mode === 'single' ? await referenceResult(result, descriptor.shape) : result;
-      return hydrate(resolved.value, descriptor.shape);
+    ): Promise<MethodResult> => {
+      const { id } = root.resolveReference(parent);
+      const { value } = await readProperty(root, typeName, id, fieldName, args);
+      return { value };
     },
   };
 };

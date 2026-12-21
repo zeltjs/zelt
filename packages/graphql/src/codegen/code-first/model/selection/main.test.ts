@@ -7,8 +7,8 @@ describe('Pick<Model, keys>', () => {
     ["Pick<Thing, 'id'>", 'ok'],
     ["Pick<Thing, 'id' | 'label'>", 'ok'],
     ["Identity<Pick<Thing, 'id'>>", 'ok'],
-    ['ThingRef', 'ok'],
-    ['RefOf<Thing>', 'ok'],
+    ['ThingRef', 'absent'],
+    ['RefOf<Thing>', 'absent'],
     ['Thing', 'absent'],
     ['{ id: string }', 'absent'],
   ])('%s → %s', (form, expected) => {
@@ -20,8 +20,6 @@ describe('Pick<Model, keys>', () => {
 describe('Pick<Model, keys> selection', () => {
   it.each([
     ["Pick<Thing, 'id' | 'label'>", ['id', 'label']],
-    ['ThingRef', ['id']],
-    ['RefOf<Thing>', ['id']],
     ["Identity<Pick<Thing, '$code'>>", ['$code']],
   ])('%s picks %o from Thing', (form, keys) => {
     const { type, thing, reader } = read(form);

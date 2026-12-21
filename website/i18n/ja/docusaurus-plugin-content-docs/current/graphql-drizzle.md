@@ -15,7 +15,7 @@ sidebar_label: GraphQL × Drizzle
 | 生成するもの | 生成しないもの（あなたが書くもの） |
 | --- | --- |
 | テーブルごとのモデル型（`interface User`） | root の `@Query`（どの行を、どんな条件で返すか） |
-| ID からカラムの値をまとめて取得する処理 | 計算フィールド（`@ResolveField`） |
+| ID からカラムの値をまとめて取得する処理 | 計算フィールド（`@ResolveMultiField`） |
 | Drizzle の `relations()` に対応するリレーション | 認可・絞り込み・ページング |
 | | 入力された ID の検証（`args()` の validator） |
 
@@ -214,7 +214,7 @@ type Post {
 // ---cut---
 // src/graphql/user.resolver.ts
 import { inject } from '@zeltjs/core';
-import { args, Query, ResolveField, Resolver } from '@zeltjs/graphql';
+import { args, type ModelRef, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import { eq } from 'drizzle-orm';
 import * as v from 'valibot';
 import { DrizzleService } from '../db/drizzle.service';
@@ -236,7 +236,7 @@ export class UserResolver extends GeneratedUserResolver {
   }
 
   @Query()
-  async user(input = args(GetUserInput)): Promise<Pick<User, 'id'> | null> {
+  async user(input = args(GetUserInput)): Promise<ModelRef<User> | null> {
     const [row] = await this.db.client
       .select({ id: users.id })
       .from(users)
@@ -244,9 +244,9 @@ export class UserResolver extends GeneratedUserResolver {
     return row ?? null;
   }
 
-  @ResolveField()
-  displayName(user: Pick<User, 'firstName' | 'lastName'>): string {
-    return `${user.firstName} ${user.lastName}`;
+  @ResolveMultiField()
+  displayName(user: Pick<User, 'firstName' | 'lastName'>): Pick<User, 'displayName'> {
+    return { displayName: `${user.firstName} ${user.lastName}` };
   }
 }
 ```
@@ -283,13 +283,13 @@ graphql({
 
 ### フィールドを追加する {#add-field}
 
-生成されたモデルにフィールドを追加するには、[GraphQL のモデル](./graphql.md#code-first)と同じく、モデル型に宣言して `@ResolveField` で解決します。生成ファイルは編集できないため、宣言は resolver のファイルから `declare module` で生成された `interface` に追加します（TypeScript の declaration merging）。上の例では `User.displayName: String!` が追加されます。
+生成されたモデルにフィールドを追加するには、[GraphQL のモデル](./graphql.md#code-first)と同じく、モデル型に宣言して `@ResolveMultiField` で解決します。生成ファイルは編集できないため、宣言は resolver のファイルから `declare module` で生成された `interface` に追加します（TypeScript の declaration merging）。上の例では `User.displayName: String!` が追加されます。
 
-追加したフィールドはモデル型の一部になるため、別の `@ResolveField` の依存にも、関連先からの参照（`Post.author` の先）にも使えます。`@ResolveField` の引数の `Pick<User, ...>` で、計算に必要なフィールドを宣言します。`graphqlHidden` のカラムも `$` 付きの名前で参照できます。
+追加したフィールドはモデル型の一部になるため、別の `@ResolveMultiField` の依存にも、関連先からの参照（`Post.author` の先）にも使えます。`@ResolveMultiField` の引数の `Pick<User, ...>` で、計算に必要なフィールドを宣言します。`graphqlHidden` のカラムも `$` 付きの名前で参照できます。
 
 ```ts
 // @filename: graphql-drizzle/src/graphql/user.resolver.ts
-import { Resolver, ResolveField } from '@zeltjs/graphql';
+import { Resolver, ResolveMultiField } from '@zeltjs/graphql';
 import { GeneratedUserResolver, type User } from '../generated/drizzle-graphql';
 // ---cut---
 declare module '../generated/drizzle-graphql' {
@@ -302,35 +302,35 @@ declare module '../generated/drizzle-graphql' {
 
 @Resolver()
 export class UserResolver extends GeneratedUserResolver {
-  @ResolveField()
-  displayName(user: Pick<User, 'firstName' | 'lastName'>): string {
-    return `${user.firstName} ${user.lastName}`;
+  @ResolveMultiField()
+  displayName(user: Pick<User, 'firstName' | 'lastName'>): Pick<User, 'displayName'> {
+    return { displayName: `${user.firstName} ${user.lastName}` };
   }
 
-  @ResolveField()
-  initials(user: Pick<User, 'displayName'>): string {
-    return user.displayName
+  @ResolveMultiField()
+  initials(user: Pick<User, 'displayName'>): Pick<User, 'initials'> {
+    return { initials: user.displayName
       .split(' ')
       .map((part) => part.charAt(0))
-      .join('');
+      .join('') };
   }
 
-  @ResolveField()
-  hasPassword(user: Pick<User, '$passwordHash'>): boolean {
-    return user.$passwordHash.length > 0;
+  @ResolveMultiField()
+  hasPassword(user: Pick<User, '$passwordHash'>): Pick<User, 'hasPassword'> {
+    return { hasPassword: user.$passwordHash.length > 0 };
   }
 }
 ```
 
-宣言したフィールドに `@ResolveField` がない場合や、`@ResolveField` に対応する宣言がない場合は、[GraphQL の契約](./graphql.md#runtime-contract)のとおりビルドエラーになります。
+宣言したフィールドに `@ResolveMultiField` がない場合や、`@ResolveMultiField` に対応する宣言がない場合は、[GraphQL の契約](./graphql.md#runtime-contract)のとおりビルドエラーになります。
 
 ### カラムを別の形で公開する {#replace-field}
 
-カラムの値を変換して公開したい場合は、カラムを `graphqlHidden` にし、同じ名前のフィールドを宣言して `@ResolveField` で解決します。上のスキーマの `posts.createdAt` はこの例です。
+カラムの値を変換して公開したい場合は、カラムを `graphqlHidden` にし、同じ名前のフィールドを宣言して `@ResolveMultiField` で解決します。上のスキーマの `posts.createdAt` はこの例です。
 
 ```ts
 // @filename: graphql-drizzle/src/graphql/post.resolver.ts
-import { Resolver, ResolveField } from '@zeltjs/graphql';
+import { Resolver, ResolveMultiField } from '@zeltjs/graphql';
 import { GeneratedPostResolver, type Post } from '../generated/drizzle-graphql';
 // ---cut---
 declare module '../generated/drizzle-graphql' {
@@ -341,9 +341,9 @@ declare module '../generated/drizzle-graphql' {
 
 @Resolver()
 export class PostResolver extends GeneratedPostResolver {
-  @ResolveField()
-  createdAt(post: Pick<Post, '$createdAt'>): string {
-    return post.$createdAt.toISOString();
+  @ResolveMultiField()
+  createdAt(post: Pick<Post, '$createdAt'>): Pick<Post, 'createdAt'> {
+    return { createdAt: post.$createdAt.toISOString() };
   }
 }
 ```
@@ -407,7 +407,7 @@ GraphQL スキーマの変更がクライアントに与える影響（フィー
 - テーブルの GraphQL 型名が、GraphQL の名前として使えない、生成される resolver 名（`GeneratedXxxResolver`）と重複している、または GraphQL や TypeScript が予約している名前（`ID`、`String`、`Query`、`string`、`class` など）である
 - 公開するモデルを継承した resolver が `graphql()` に登録されていない、または 2 つ以上登録されている
 - `graphqlHidden` でないカラムやリレーションと同じ名前のフィールドを追加した
-- 追加したフィールドの宣言と `@ResolveField` が対応していない
+- 追加したフィールドの宣言と `@ResolveMultiField` が対応していない
 
 ## 現在の対応範囲 {#limitations}
 

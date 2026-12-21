@@ -29,7 +29,7 @@ const dataDescriptor = (row: object, key: string): PropertyDescriptor | undefine
 };
 
 export const hasDataProperty = (row: object, key: string): boolean => {
-  if (!isPrototypeKey(key)) return true;
+  if (!isPrototypeKey(key)) return Reflect.has(row, key);
   if (Object.getOwnPropertyDescriptor(row, key)) return true;
   const descriptor = dataDescriptor(row, key);
   if (!descriptor) return false;

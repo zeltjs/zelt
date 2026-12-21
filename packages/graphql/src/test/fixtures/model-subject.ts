@@ -1,17 +1,20 @@
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 // Each unit reads one user-written form. The fixtures write the form as the type of a property,
 // as resolver signatures do, so an alias around the form itself never sneaks in.
 const PRELUDE = `
-type ID<T extends string = string> = T & { __zeltGraphqlScalar?: 'ID' };
+import type { ID } from '../../authoring/scalar/main';
 type Thing = { readonly id: ID; readonly label: string; readonly $code: string };
 type Other = { readonly id: string };
+import type { ModelRef } from '../../authoring/model-ref/main';
+type ModelAlias = ModelRef<Thing>;
 type ThingRef = Pick<Thing, 'id'>;
 type Identity<T> = T;
 type RefOf<Model extends { readonly id: string }> = Pick<Model, 'id'>;
 `;
 
-const FILE = '/virtual/subject.ts';
+const FILE = fileURLToPath(new URL('./subject.ts', import.meta.url));
 
 type Subject = {
   readonly type: ts.Type;
@@ -20,10 +23,18 @@ type Subject = {
 };
 
 /** @throws {Error} */
-export const read = (form: string): Subject => {
-  const text = `${PRELUDE}\nexport type Subject = { subject: ${form} };\nexport type ThingType = Thing;`;
+export const read = (
+  form: string,
+  declarations = '',
+  optionsOverride: Pick<ts.CompilerOptions, 'exactOptionalPropertyTypes'> = {},
+): Subject => {
+  const text = `${PRELUDE}\n${declarations}\nexport type Subject = { subject: ${form} };\nexport type ThingType = Thing;`;
   const options: ts.CompilerOptions = {
     strict: true,
+    types: [],
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    module: ts.ModuleKind.ESNext,
+    ...optionsOverride,
     noEmit: true,
     target: ts.ScriptTarget.ES2022,
   };

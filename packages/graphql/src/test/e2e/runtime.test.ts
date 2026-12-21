@@ -2,7 +2,13 @@ import type { ZeltPrebuilt } from '@zeltjs/core';
 import { createApp, http } from '@zeltjs/core';
 import { describe, expect, it } from 'vitest';
 import type { GeneratedGraphqlRuntime } from '../../index';
-import { computeGraphqlPrebuiltHash, graphql, Query, ResolveField, Resolver } from '../../index';
+import {
+  computeGraphqlPrebuiltHash,
+  executeGraphqlRequest,
+  graphql,
+  Query,
+  Resolver,
+} from '../../index';
 
 const toGraphqlPrebuilt = async (
   path: string,
@@ -28,6 +34,7 @@ describe('graphql HTTP runtime', () => {
     const events: string[] = [];
     type ViewerPublic = {
       readonly id: string;
+      readonly posts: readonly string[];
     };
 
     @Resolver()
@@ -38,12 +45,7 @@ describe('graphql HTTP runtime', () => {
 
       @Query()
       viewer(): ViewerPublic {
-        return { id: 'viewer' };
-      }
-
-      @ResolveField()
-      posts(_parent: ViewerPublic): readonly string[] {
-        return ['first'];
+        return { id: 'viewer', posts: ['first'] };
       }
     }
 
@@ -60,9 +62,6 @@ type ViewerPublic {
       bindings: {
         Query: {
           viewer: { resolver: 'RuntimeViewerResolver', method: 'viewer' },
-        },
-        ViewerPublic: {
-          posts: { resolver: 'RuntimeViewerResolver', method: 'posts' },
         },
       },
     } satisfies GeneratedGraphqlRuntime;
@@ -147,4 +146,56 @@ type ViewerPublic {
     await expect(querySeq(second)).resolves.toBe(2);
     await expect(querySeq(first)).resolves.toBe(1);
   });
+});
+
+it('lets GraphQL resolve object methods on the original parent', async () => {
+  class Viewer {
+    #id = 'v';
+    profile() {
+      return { id: this.#id };
+    }
+  }
+  @Resolver()
+  class Profiles {
+    @Query()
+    viewer() {
+      return new Viewer();
+    }
+  }
+  const resolvers = [Profiles];
+  const runtime = {
+    schemaSdl: 'type Query {viewer:Viewer!} type Viewer {profile:Profile!} type Profile {id:ID!}',
+    bindings: { Query: { viewer: { resolver: 'Profiles', method: 'viewer' } } },
+  };
+  const prebuilt = await toGraphqlPrebuilt('/graphql', resolvers, runtime);
+  const app = await createApp([
+    http({ children: [graphql({ path: '/graphql', resolvers })] }),
+  ]).createRuntime({ prebuilt });
+  try {
+    const query = '{viewer{profile{id}}}';
+    const response = await app.http.request(`/graphql?query=${encodeURIComponent(query)}`);
+    expect(await response.json()).toEqual({ data: { viewer: { profile: { id: 'v' } } } });
+  } finally {
+    await app.shutdown();
+  }
+});
+
+it('does not assimilate a synchronous resolver instance with a then method', async () => {
+  class Status {
+    // biome-ignore lint/suspicious/noThenProperty: This is the resolver method selected by the query.
+    then(...args: unknown[]) {
+      if (args.length) throw new Error('resolver instance was awaited');
+      return 'ok';
+    }
+  }
+  const result = await executeGraphqlRequest({
+    runtime: {
+      schemaSdl: 'type Query { status:String! }',
+      bindings: { Query: { status: { resolver: 'Status', method: 'then', resultMode: 'sync' } } },
+    },
+    resolvers: [Status],
+    resolveResolver: () => new Status(),
+    request: { query: '{status}' },
+  });
+  expect(result).toEqual({ data: { status: 'ok' } });
 });
