@@ -53,7 +53,8 @@ export type GqlOutput<TScalar> =
 /**
  * A string that the generated schema exposes as GraphQL `ID`.
  *
- * Plain `string` stays `String`; only properties declared with this type become `ID`.
+ * Plain `string` stays `String`; only properties declared with this type become `ID`, unless
+ * wrapped by a custom scalar (`GqlOutput<typeof CustomScalar>`), which owns the output type.
  * The optional marker preserves the underlying type, including its brands.
  */
 export type ID<T extends string = string> = T & { [ID_MARKER]?: 'ID' };
@@ -122,11 +123,11 @@ export const indexGqlScalars = (
 
 type Type = import('typescript').Type;
 
+// A custom scalar codec owns the complete value, even when its input type is `ID`.
 const brandName = (member: Type, reader: TypeReader): Read<string> => {
   const property = reader.checker.getPropertyOfType(member, MARKER);
-  const idProperty = reader.checker.getPropertyOfType(member, ID_MARKER);
   if (!property) {
-    if (!idProperty) return absent;
+    if (!reader.checker.getPropertyOfType(member, ID_MARKER)) return absent;
     return reader.checker.isTypeAssignableTo(member, reader.checker.getStringType())
       ? ok('ID')
       : rejected('ID must be a string');
@@ -136,10 +137,9 @@ const brandName = (member: Type, reader: TypeReader): Read<string> => {
     return rejected(
       `scalar brand must be one string literal; got ${reader.checker.typeToString(value)}`,
     );
-  if (!isCustomScalarName(value.value))
-    return rejected(`invalid GraphQL scalar name ${value.value}`);
-  if (idProperty) return rejected(`mixes scalars ID, ${value.value}`);
-  return ok(value.value);
+  return isCustomScalarName(value.value)
+    ? ok(value.value)
+    : rejected(`invalid GraphQL scalar name ${value.value}`);
 };
 
 /**
