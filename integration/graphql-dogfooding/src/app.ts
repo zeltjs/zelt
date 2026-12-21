@@ -3,6 +3,7 @@ import { graphql } from '@zeltjs/graphql';
 
 import { HealthController } from './entry/http/health.controller';
 import { StorefrontResolver } from './graphql/storefront.resolver';
+import { StorefrontFieldsResolver } from './graphql/storefront-fields.resolver';
 import { StorefrontMutationResolver } from './graphql/storefront-mutation.resolver';
 
 export const createGraphqlDogfoodingApp = () =>
@@ -16,7 +17,7 @@ export const createGraphqlDogfoodingApp = () =>
           children: [
             graphql({
               path: '/graphql',
-              resolvers: [StorefrontResolver, StorefrontMutationResolver],
+              resolvers: [StorefrontResolver, StorefrontFieldsResolver, StorefrontMutationResolver],
             }),
           ],
         }),

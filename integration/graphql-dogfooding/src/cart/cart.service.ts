@@ -42,12 +42,8 @@ export class CartService {
   }
 
   private toCart(customerId: string, stored: readonly CartItem[]): CartPublic {
-    const catalog = this.catalog;
     const items = stored.map((item) => ({
       ...item,
-      get product() {
-        return catalog.requireProduct(item.productId);
-      },
       lineTotalCents: item.unitPriceCents * item.quantity,
     }));
     const totalQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
