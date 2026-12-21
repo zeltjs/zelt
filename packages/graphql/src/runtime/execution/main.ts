@@ -206,7 +206,7 @@ const attachModelResolvers = (
         info: GraphQLResolveInfo,
       ) => {
         const { models: execution, outputFor } = context.forRoot(info);
-        const { value } = await execution.resolveField(name, key, parent, args);
+        const { value } = await execution.resolveField(name, key, outputData(parent), args);
         const output = outputFor(field.type);
         return output.project(value);
       };

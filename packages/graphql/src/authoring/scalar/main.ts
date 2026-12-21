@@ -124,8 +124,9 @@ type Type = import('typescript').Type;
 
 const brandName = (member: Type, reader: TypeReader): Read<string> => {
   const property = reader.checker.getPropertyOfType(member, MARKER);
+  const idProperty = reader.checker.getPropertyOfType(member, ID_MARKER);
   if (!property) {
-    if (!reader.checker.getPropertyOfType(member, ID_MARKER)) return absent;
+    if (!idProperty) return absent;
     return reader.checker.isTypeAssignableTo(member, reader.checker.getStringType())
       ? ok('ID')
       : rejected('ID must be a string');
@@ -135,9 +136,10 @@ const brandName = (member: Type, reader: TypeReader): Read<string> => {
     return rejected(
       `scalar brand must be one string literal; got ${reader.checker.typeToString(value)}`,
     );
-  return isCustomScalarName(value.value)
-    ? ok(value.value)
-    : rejected(`invalid GraphQL scalar name ${value.value}`);
+  if (!isCustomScalarName(value.value))
+    return rejected(`invalid GraphQL scalar name ${value.value}`);
+  if (idProperty) return rejected(`mixes scalars ID, ${value.value}`);
+  return ok(value.value);
 };
 
 /**

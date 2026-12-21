@@ -542,3 +542,95 @@ it.each([
     ).toThrow(reason);
   },
 );
+
+describe('executeGraphqlRequest union containing a model type', () => {
+  it('unboxes OutputData before resolving model fields on a union member', async () => {
+    @Resolver()
+    class UnionModelResolver {
+      @Query()
+      item() {
+        return { __typename: 'Account', id: 'acc-1' };
+      }
+
+      loadAccount(parent: { readonly id: string }) {
+        return { id: parent.id, label: `Account ${parent.id}` };
+      }
+    }
+
+    const unionModelRuntime = {
+      schemaSdl: `type Query {
+  item: SearchResult!
+}
+
+union SearchResult = Account | Note
+
+type Account {
+  id: ID!
+  label: String!
+}
+
+type Note {
+  text: String!
+}
+`,
+      bindings: {
+        Query: {
+          item: { resolver: 'UnionModelResolver', method: 'item' },
+        },
+      },
+      modelFields: {},
+      typeChecks: {
+        Account: 'typename',
+        Note: 'typename',
+      },
+      models: {
+        Account: {
+          kind: 'grouped',
+          properties: [
+            {
+              name: 'id',
+              visibility: 'public',
+              optional: false,
+              value: {
+                type: { kind: 'scalar', name: 'ID' },
+                nullable: false,
+                undefinable: false,
+              },
+            },
+            {
+              name: 'label',
+              visibility: 'public',
+              optional: false,
+              value: {
+                type: { kind: 'scalar', name: 'string' },
+                nullable: false,
+                undefinable: false,
+              },
+            },
+          ],
+          providers: [
+            {
+              mode: 'single',
+              invocation: { resolver: 'UnionModelResolver', method: 'loadAccount' },
+              dependencies: ['id'],
+              outputs: ['label'],
+            },
+          ],
+        },
+      },
+    } satisfies GeneratedGraphqlRuntime;
+
+    const result = await executeGraphqlRequest({
+      runtime: unionModelRuntime,
+      resolvers: [UnionModelResolver],
+      resolveResolver: (resolver) => new resolver() as object,
+      request: { query: '{ item { ... on Account { id label } } }' },
+    });
+
+    expect(result).toEqual({
+      data: {
+        item: { id: 'acc-1', label: 'Account acc-1' },
+      },
+    });
+  });
+});
