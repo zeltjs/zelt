@@ -73,7 +73,7 @@ const nodeApp = await onNode(app);
 await nodeApp.scheduler.startScheduler();
 ```
 
-`scheduler([ReportScheduler])` を含むappでschedulerをgracefulに停止するには:
+`scheduler([ReportScheduler])` を含むappでschedulerをgracefulに停止する(以降の実行を止め、実行中の非同期ジョブの完了を待ちます)には:
 
 ```typescript
 import { createApp, Controller, Get, Scheduled, Daily, Hourly, http, scheduler } from '@zeltjs/core';
@@ -222,8 +222,39 @@ class PollingTasks {
   async frequentCheck() {
     // 30秒ごとに実行される
   }
+
+  @Every({ seconds: 5, overlap: 'skip' })
+  async relayOutbox() {
+    // 前回の実行が終わっていない場合はスキップされる
+  }
 }
 ```
+
+## エラーハンドリング {#error-handling}
+
+scheduled jobが同期的に例外をthrowした場合、またはPromiseがrejectした場合、scheduler runnerがエラーを捕捉し、組み込みの `LoggerService` に `error` レベルで記録します(`schedulerName`、`jobName`、`cronExpression`、`error` を含む)。プロセスは終了せず、次回以降のスケジュールも継続して実行されます。
+
+unhandled rejectionを防ぐためだけにジョブ本体を `try / catch` で囲む必要はありません。リトライや固有のエラー処理が必要な場合のみ、ジョブメソッド内で `try / catch` してください。
+
+## 多重実行の制御 {#overlapping-runs}
+
+既定(`overlap: 'allow'`)では、前回の実行が完了する前に次のスケジュール時刻が来ると、同じジョブが並行して実行されます(標準的なcronの挙動と同じです)。
+
+同じジョブの並行実行を防ぎたい場合は、任意のスケジュールデコレータ(`@Cron`、`@Daily`、`@Hourly`、`@Weekly`、`@Every`)に `overlap: 'skip'` を指定します:
+
+```typescript
+import { Scheduled, Every } from '@zeltjs/core';
+// ---cut---
+@Scheduled()
+class OutboxRelayScheduler {
+  @Every({ seconds: 5, overlap: 'skip' })
+  async relay() {
+    // 同時には最大1つだけ実行される
+  }
+}
+```
+
+`overlap: 'skip'` によって実行がスキップされた場合、`LoggerService` に `warn` ログが出力されます。実行中のジョブが終了(成功または失敗)した後、次のスケジュール時刻から再び実行されます。
 
 ## 依存性の注入 {#dependency-injection}
 

@@ -1,5 +1,6 @@
 import { Injectable, inject } from '../../../kernel';
 import type { LogEntry } from '../logger.types';
+import { formatErrorValue } from './format-error.lib';
 import type { LoggerFormatter } from './formatter.types';
 import { PrettyFormatterConfig } from './pretty.formatter.config';
 import { COLORS, RESET } from './pretty.formatter.lib';
@@ -13,7 +14,7 @@ export class PrettyFormatter implements LoggerFormatter {
     const { level, message, timestamp, context } = entry;
     const time = timestamp.slice(11, 19);
     const hasContext = Object.keys(context).length > 0;
-    const contextStr = hasContext ? ` ${safeStringify(context)}` : '';
+    const contextStr = hasContext ? ` ${safeStringify(context, formatErrorValue)}` : '';
 
     if (this.config.useColors) {
       const color = COLORS[level];

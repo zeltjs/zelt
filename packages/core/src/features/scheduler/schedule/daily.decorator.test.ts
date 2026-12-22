@@ -50,4 +50,15 @@ describe('@Daily', () => {
     const schedules = getScheduleMetadata(TestScheduler);
     expect(schedules[0]?.cronExpression).toBe('0 6 * * *');
   });
+
+  it('supports overlap option', () => {
+    @Scheduled()
+    class TestScheduler {
+      @Daily({ hour: 6, overlap: 'skip' })
+      task() {}
+    }
+
+    const schedules = getScheduleMetadata(TestScheduler);
+    expect(schedules[0]?.overlap).toBe('skip');
+  });
 });

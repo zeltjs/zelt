@@ -68,4 +68,15 @@ describe('@Weekly', () => {
     const schedules = getScheduleMetadata(TestScheduler);
     expect(schedules[0]?.timezone).toBe('America/New_York');
   });
+
+  it('supports overlap option', () => {
+    @Scheduled()
+    class TestScheduler {
+      @Weekly({ day: 'sunday', hour: 8, overlap: 'skip' })
+      task() {}
+    }
+
+    const schedules = getScheduleMetadata(TestScheduler);
+    expect(schedules[0]?.overlap).toBe('skip');
+  });
 });

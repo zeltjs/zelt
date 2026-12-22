@@ -73,7 +73,7 @@ const nodeApp = await onNode(app);
 await nodeApp.scheduler.startScheduler();
 ```
 
-To stop the scheduler gracefully:
+To stop the scheduler gracefully (stops future triggers and waits for in-flight async jobs to finish):
 
 ```typescript
 import { createApp, Controller, Get, Scheduled, Daily, Hourly, http, scheduler } from '@zeltjs/core';
@@ -222,8 +222,39 @@ class PollingTasks {
   async frequentCheck() {
     // Runs every 30 seconds
   }
+
+  @Every({ seconds: 5, overlap: 'skip' })
+  async relayOutbox() {
+    // Skips if the previous run is still in progress
+  }
 }
 ```
+
+## Error Handling
+
+If a scheduled job throws synchronously or returns a rejected Promise, the scheduler runner catches the error, logs it through the built-in `LoggerService` (`error` level with `schedulerName`, `jobName`, `cronExpression`, and `error`), and keeps the schedule running for subsequent ticks.
+
+You do not need a boilerplate `try / catch` just to prevent unhandled rejections. Add `try / catch` inside the job method only when you need custom recovery logic such as retries or domain-specific handling.
+
+## Overlapping Runs
+
+By default (`overlap: 'allow'`), if a job is still running when the next scheduled time arrives, the next execution starts concurrently—matching standard cron behavior.
+
+To prevent concurrent executions of the same job, pass `overlap: 'skip'` to any schedule decorator (`@Cron`, `@Daily`, `@Hourly`, `@Weekly`, or `@Every`):
+
+```typescript
+import { Scheduled, Every } from '@zeltjs/core';
+// ---cut---
+@Scheduled()
+class OutboxRelayScheduler {
+  @Every({ seconds: 5, overlap: 'skip' })
+  async relay() {
+    // Runs at most one instance at a time
+  }
+}
+```
+
+When a tick is skipped due to `overlap: 'skip'`, the scheduler logs a `warn` message through `LoggerService` and resumes on the next scheduled tick after the active run settles.
 
 ## Dependency Injection
 

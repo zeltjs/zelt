@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../app';
+import { LoggerService } from '../../built-in-service';
 import { http } from '../http/http.feature';
 import { Controller } from '../http/routing/controller.decorator';
 import { Get } from '../http/routing/http-method.decorator';
 import { Cron } from './schedule/cron.decorator';
+import { Every } from './schedule/every.decorator';
 import { Scheduled } from './schedule/scheduled.decorator';
 import type { SchedulerCapabilities } from './scheduler.feature';
 import { scheduler } from './scheduler.feature';
@@ -177,5 +179,243 @@ describe('SchedulerRunner', () => {
     expect(readyApp.scheduler.getSchedulerJobs()).toEqual([]);
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls).toEqual([]);
+  });
+
+  it('catches async rejections, logs them through LoggerService, and keeps running subsequent ticks', async () => {
+    let attempts = 0;
+    const failure = new Error('async relay failed');
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+
+    @Scheduled()
+    class FailingAsyncScheduler {
+      @Cron('* * * * * *')
+      async relay() {
+        attempts += 1;
+        if (attempts === 1) {
+          throw failure;
+        }
+      }
+    }
+
+    try {
+      const runtime = await createApp([scheduler([FailingAsyncScheduler])]).createRuntime();
+      readyApp = runtime;
+      const logger = await runtime.get(LoggerService);
+      const errorSpy = vi.spyOn(logger, 'error');
+      await runtime.scheduler.startScheduler();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(attempts).toBe(2);
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith('Scheduled job failed', {
+        schedulerName: 'FailingAsyncScheduler',
+        jobName: 'relay',
+        cronExpression: '* * * * * *',
+        error: failure,
+      });
+
+      const output = logSpy.mock.calls.map((call) => call.join(' ')).join('\n');
+      expect(output).toContain('Scheduled job failed');
+      expect(output).toContain('FailingAsyncScheduler');
+      expect(output).toContain('relay');
+      expect(output).toContain('async relay failed');
+    } finally {
+      process.off('unhandledRejection', unhandled);
+      logSpy.mockRestore();
+    }
+  });
+
+  it('catches synchronous throws, logs them through LoggerService, and keeps running subsequent ticks', async () => {
+    let attempts = 0;
+    const failure = new Error('sync boom');
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    @Scheduled()
+    class FailingSyncScheduler {
+      @Cron('* * * * * *')
+      tick() {
+        attempts += 1;
+        if (attempts === 1) {
+          throw failure;
+        }
+      }
+    }
+
+    try {
+      const runtime = await createApp([scheduler([FailingSyncScheduler])]).createRuntime();
+      readyApp = runtime;
+      const logger = await runtime.get(LoggerService);
+      const errorSpy = vi.spyOn(logger, 'error');
+      await runtime.scheduler.startScheduler();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(attempts).toBe(2);
+      expect(errorSpy).toHaveBeenCalledWith('Scheduled job failed', {
+        schedulerName: 'FailingSyncScheduler',
+        jobName: 'tick',
+        cronExpression: '* * * * * *',
+        error: failure,
+      });
+
+      const output = logSpy.mock.calls.map((call) => call.join(' ')).join('\n');
+      expect(output).toContain('Scheduled job failed');
+      expect(output).toContain('FailingSyncScheduler');
+      expect(output).toContain('tick');
+      expect(output).toContain('sync boom');
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('allows overlapping runs by default when a previous run is still active', async () => {
+    const releases: (() => void)[] = [];
+    let started = 0;
+
+    @Scheduled()
+    class OverlappingScheduler {
+      @Every({ seconds: 1 })
+      async work() {
+        started += 1;
+        await new Promise<void>((resolve) => {
+          releases.push(resolve);
+        });
+      }
+    }
+
+    readyApp = await createApp([scheduler([OverlappingScheduler])]).createRuntime();
+    await readyApp.scheduler.startScheduler();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(started).toBe(2);
+
+    for (const release of releases) release();
+  });
+
+  it('skips overlapping runs when overlap is "skip", logs a warning, and resumes after completion', async () => {
+    let releaseFirst: (() => void) | undefined;
+    let started = 0;
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    @Scheduled()
+    class NonOverlappingScheduler {
+      @Every({ seconds: 1, overlap: 'skip' })
+      async relay() {
+        started += 1;
+        if (started === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+        }
+      }
+    }
+
+    try {
+      readyApp = await createApp([scheduler([NonOverlappingScheduler])]).createRuntime();
+      await readyApp.scheduler.startScheduler();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(started).toBe(1);
+
+      // Next tick fires while first run is still in progress and must be skipped.
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(started).toBe(1);
+
+      const output = logSpy.mock.calls.map((call) => call.join(' ')).join('\n');
+      expect(output).toContain('Scheduled job skipped');
+      expect(output).toContain('NonOverlappingScheduler');
+      expect(output).toContain('relay');
+
+      releaseFirst?.();
+      await Promise.resolve();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(started).toBe(2);
+    } finally {
+      releaseFirst?.();
+      logSpy.mockRestore();
+    }
+  });
+
+  it('releases overlap protection after a rejected run even when the logger throws', async () => {
+    let attempts = 0;
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {
+      throw new Error('logger transport failed');
+    });
+
+    @Scheduled()
+    class ResilientScheduler {
+      @Cron('* * * * * *', { overlap: 'skip' })
+      async work() {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error('first run failed');
+        }
+      }
+    }
+
+    try {
+      readyApp = await createApp([scheduler([ResilientScheduler])]).createRuntime();
+      await readyApp.scheduler.startScheduler();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(attempts).toBe(2);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+      logSpy.mockRestore();
+    }
+  });
+
+  it('drains active async runs on stopScheduler() and does not duplicate jobs across restarts', async () => {
+    const events: string[] = [];
+    let releaseWork: (() => void) | undefined;
+
+    @Scheduled()
+    class DrainScheduler {
+      @Cron('* * * * * *')
+      async work() {
+        events.push('work-started');
+        await new Promise<void>((resolve) => {
+          releaseWork = resolve;
+        });
+        events.push('work-finished');
+      }
+    }
+
+    readyApp = await createApp([scheduler([DrainScheduler])]).createRuntime();
+    await readyApp.scheduler.startScheduler();
+    expect(readyApp.scheduler.getSchedulerJobs()).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(events).toEqual(['work-started']);
+
+    const stopping = readyApp.scheduler.stopScheduler().then(() => {
+      events.push('scheduler-stopped');
+    });
+
+    await Promise.resolve();
+    expect(events).toEqual(['work-started']);
+
+    releaseWork?.();
+    await stopping;
+
+    expect(events).toEqual(['work-started', 'work-finished', 'scheduler-stopped']);
+    expect(readyApp.scheduler.isSchedulerRunning()).toBe(false);
+    expect(readyApp.scheduler.getSchedulerJobs()).toEqual([]);
+
+    await readyApp.scheduler.startScheduler();
+    expect(readyApp.scheduler.getSchedulerJobs()).toHaveLength(1);
   });
 });

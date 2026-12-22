@@ -1,11 +1,11 @@
-export const safeStringify = (value: unknown): string => {
+export const safeStringify = (value: unknown, transform?: (val: unknown) => unknown): string => {
   const seen = new WeakSet<WeakKey>();
-  return JSON.stringify(value, (_key, val: unknown) => {
-    if (typeof val === 'bigint') return val.toString();
-    if (typeof val === 'object' && val !== null) {
-      if (seen.has(val)) return '[Circular]';
-      seen.add(val);
+  return JSON.stringify(value, (_key, raw: unknown) => {
+    if (typeof raw === 'bigint') return raw.toString();
+    if (typeof raw === 'object' && raw !== null) {
+      if (seen.has(raw)) return '[Circular]';
+      seen.add(raw);
     }
-    return val;
+    return transform ? transform(raw) : raw;
   });
 };

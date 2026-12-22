@@ -56,6 +56,20 @@ logger.info('Order processed', { orderId, userId, duration: 150 });
 // 出力: 13:45:23 INFO  Order processed {"orderId":"123","userId":"456","duration":150}
 ```
 
+### エラーのロギング {#logging-errors}
+
+カスタムFormatterでも生の `Error` を参照できるよう、コンテキストには `Error` インスタンスをそのまま渡します:
+
+```typescript
+import { inject, Logger } from '@zeltjs/core';
+const logger = inject(Logger);
+const error = new Error('Connection timed out');
+// ---cut---
+logger.error('Failed to process order', { error });
+```
+
+組み込みの `JsonlFormatter` と `PrettyFormatter` は、`Error` 値を標準フィールド(`name`、`message`、`stack`、および深さ制限付きの `cause` と `AggregateError.errors`)のみでシリアライズします。機密情報や巨大オブジェクトの意図しない出力を防ぐため、エラーサブクラス上の任意の独自プロパティは展開しません。エラーの出力形式を変えたい場合は、カスタム `LoggerFormatter` を差し替えてください。
+
 ## 子Logger {#child-loggers}
 
 すべてのログ呼び出しにわたって永続する、バインドされたコンテキストを持つ子loggerを作成します:
