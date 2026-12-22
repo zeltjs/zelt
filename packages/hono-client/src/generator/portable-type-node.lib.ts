@@ -3,6 +3,7 @@ import {
   buildAllowedExportIndex,
   matchAllowedExternalSymbol,
 } from './portable-external-symbol.lib';
+import { buildFallbackTypeNode } from './portable-fallback-node.lib';
 import { DEFAULT_ALLOWED_EXTERNAL_PACKAGES } from './portable-import-policy.lib';
 import { buildObjectTypeNode } from './portable-object-node.lib';
 
@@ -23,6 +24,7 @@ export type BuildPortableTypeContext = {
   readonly anchorNode: TSNode;
   readonly ts: TypeScriptModule;
   readonly allowedPackages?: readonly string[];
+  readonly moduleResolutionHost?: import('typescript').ModuleResolutionHost;
 };
 
 export type BuildTypeNodeResult =
@@ -47,6 +49,7 @@ type InternalBuildState = {
   readonly context: BuildPortableTypeContext;
   readonly exportIndex: ReadonlyMap<TSSymbol, AllowedExportMatch>;
   readonly seen: ReadonlySet<TSType>;
+  readonly typeParamNames: ReadonlySet<string>;
 };
 
 const isSymbolProperty = (prop: TSSymbol): boolean => String(prop.escapedName).startsWith('__@');
@@ -466,21 +469,12 @@ const buildCompositeTypeNode = (
   return undefined;
 };
 
-const buildFallbackTypeNode = (
-  type: TSType,
-  context: BuildPortableTypeContext,
-): BuildTypeNodeResult => {
-  const { checker, anchorNode, ts } = context;
-  const fallback = checker.typeToTypeNode(
-    type,
-    anchorNode,
-    ts.NodeBuilderFlags.NoTruncation | ts.NodeBuilderFlags.InTypeAlias,
-  );
-  if (fallback) return { ok: true, value: fallback };
-  return {
-    ok: false,
-    message: `Failed to represent type: ${checker.typeToString(type, anchorNode)}`,
-  };
+const withExtraTypeParams = (
+  state: InternalBuildState,
+  extraTypeParams?: readonly string[],
+): InternalBuildState => {
+  if (!extraTypeParams || extraTypeParams.length === 0) return state;
+  return { ...state, typeParamNames: new Set([...state.typeParamNames, ...extraTypeParams]) };
 };
 
 const buildStructuredTypeNode = (type: TSType, state: InternalBuildState): BuildTypeNodeResult => {
@@ -496,10 +490,17 @@ const buildStructuredTypeNode = (type: TSType, state: InternalBuildState): Build
       checker: state.context.checker,
       anchorNode: state.context.anchorNode,
       ts: state.context.ts,
-      buildTypeNode: (inner) => buildTypeNodeInternal(inner, childState),
+      buildTypeNode: (inner, extraTypeParams) =>
+        buildTypeNodeInternal(inner, withExtraTypeParams(childState, extraTypeParams)),
     });
   }
-  return buildFallbackTypeNode(type, state.context);
+  return buildFallbackTypeNode(type, {
+    checker: state.context.checker,
+    program: state.context.program,
+    anchorNode: state.context.anchorNode,
+    ts: state.context.ts,
+    typeParamNames: state.typeParamNames,
+  });
 };
 
 const buildTypeNodeInternal = (type: TSType, state: InternalBuildState): BuildTypeNodeResult => {
@@ -528,5 +529,6 @@ export const buildPortableTypeNode = (
     context,
     exportIndex: buildAllowedExportIndex(allowedPackages, context),
     seen: new Set(),
+    typeParamNames: new Set(),
   });
 };

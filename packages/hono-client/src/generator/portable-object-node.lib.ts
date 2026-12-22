@@ -19,7 +19,10 @@ export type ObjectNodeContext = {
   readonly checker: TSTypeChecker;
   readonly anchorNode: TSNode;
   readonly ts: TypeScriptModule;
-  readonly buildTypeNode: (type: TSType) => ObjectNodeResult<TSTypeNode>;
+  readonly buildTypeNode: (
+    type: TSType,
+    extraTypeParams?: readonly string[],
+  ) => ObjectNodeResult<TSTypeNode>;
 };
 
 const VALID_IDENTIFIER_PATTERN = /^[A-Za-z_$][\w$]*$/;
@@ -194,28 +197,24 @@ const isEmptyNeverRecord = (type: TSType, ts: TypeScriptModule): boolean => {
   return args.every((arg) => hasFlag(arg.flags, ts.TypeFlags.Never));
 };
 
-const buildCallableObjectNode = (
+const buildCallSignatureMembers = (
   calls: readonly import('typescript').Signature[],
   context: ObjectNodeContext,
-): ObjectNodeResult<TSTypeNode> => {
-  if (calls.length === 1 && calls[0]) return buildFunctionTypeNode(calls[0], context);
-
+): ObjectNodeResult<TSTypeElement[]> => {
   const members: TSTypeElement[] = [];
   for (const sig of calls) {
     const built = buildCallSignatureDeclaration(sig, context);
     if (!built.ok) return built;
     members.push(built.value);
   }
-  return { ok: true, value: context.ts.factory.createTypeLiteralNode(members) };
+  return { ok: true, value: members };
 };
 
-const buildEmptyObjectFallback = (
+const buildEmptyObjectNode = (
   type: TSType,
   context: ObjectNodeContext,
 ): ObjectNodeResult<TSTypeNode> => {
   const { ts } = context;
-  const calls = type.getCallSignatures();
-  if (calls.length > 0) return buildCallableObjectNode(calls, context);
   if (isEmptyNeverRecord(type, ts)) {
     return {
       ok: true,
@@ -228,16 +227,44 @@ const buildEmptyObjectFallback = (
   return { ok: true, value: ts.factory.createTypeLiteralNode([]) };
 };
 
-export const buildObjectTypeNode = (
+const buildNonCallMembers = (
   type: TSType,
   context: ObjectNodeContext,
-): ObjectNodeResult<TSTypeNode> => {
+): ObjectNodeResult<TSTypeElement[]> => {
   const props = buildObjectPropertyMembers(type, context);
   if (!props.ok) return props;
   const indexes = buildIndexSignatureMembers(type, context);
   if (!indexes.ok) return indexes;
+  return { ok: true, value: [...indexes.value, ...props.value] };
+};
 
-  const members = [...indexes.value, ...props.value];
-  if (members.length === 0) return buildEmptyObjectFallback(type, context);
-  return { ok: true, value: context.ts.factory.createTypeLiteralNode(members) };
+const buildCallOnlyOrEmptyNode = (
+  type: TSType,
+  calls: readonly import('typescript').Signature[],
+  context: ObjectNodeContext,
+): ObjectNodeResult<TSTypeNode> | undefined => {
+  if (calls.length === 1 && calls[0]) return buildFunctionTypeNode(calls[0], context);
+  if (calls.length === 0) return buildEmptyObjectNode(type, context);
+  return undefined;
+};
+
+export const buildObjectTypeNode = (
+  type: TSType,
+  context: ObjectNodeContext,
+): ObjectNodeResult<TSTypeNode> => {
+  const nonCall = buildNonCallMembers(type, context);
+  if (!nonCall.ok) return nonCall;
+  const calls = type.getCallSignatures();
+
+  if (nonCall.value.length === 0) {
+    const shortcut = buildCallOnlyOrEmptyNode(type, calls, context);
+    if (shortcut) return shortcut;
+  }
+
+  const callMembers = buildCallSignatureMembers(calls, context);
+  if (!callMembers.ok) return callMembers;
+  return {
+    ok: true,
+    value: context.ts.factory.createTypeLiteralNode([...callMembers.value, ...nonCall.value]),
+  };
 };
