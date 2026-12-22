@@ -361,6 +361,22 @@ describe('buildPortableTypeNode', () => {
         virtualFiles,
       });
       expect(stripped.UserId).toBe('string');
+
+      const inlineImportSource =
+        "type InlineUserId = string & import('shared-types/ids').IdBrand<'user'>;";
+      const inlineAllowed = compileAndPrintAll(inlineImportSource, ['InlineUserId'], {
+        allowedPackages: ['hono', 'shared-types'],
+        virtualFiles,
+      });
+      expect(inlineAllowed.InlineUserId).toBe(
+        'string & import(\'shared-types/ids\').IdBrand<"user">',
+      );
+
+      const inlineStripped = compileAndPrintAll(inlineImportSource, ['InlineUserId'], {
+        allowedPackages: ['hono'],
+        virtualFiles,
+      });
+      expect(inlineStripped.InlineUserId).toBe('string');
     },
     testTimeout,
   );

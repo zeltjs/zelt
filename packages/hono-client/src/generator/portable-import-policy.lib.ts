@@ -108,7 +108,7 @@ const readModuleSpecifier = (node: TSNode, ts: TypeScriptModule): string | undef
   return undefined;
 };
 
-const collectModuleSpecifiers = (root: TSNode, ts: TypeScriptModule): string[] => {
+export const collectModuleSpecifiers = (root: TSNode, ts: TypeScriptModule): string[] => {
   const specifiers: string[] = [];
   const visit = (node: TSNode): void => {
     const specifier = readModuleSpecifier(node, ts);

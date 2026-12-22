@@ -1,4 +1,5 @@
 import {
+  collectModuleSpecifiers,
   DEFAULT_ALLOWED_EXTERNAL_PACKAGES,
   DEFAULT_HONO_PUBLIC_SPECIFIERS,
   isAllowedPackageSpecifier,
@@ -84,18 +85,7 @@ const indexSpecifier = (
   return true;
 };
 
-const readStaticSpecifier = (stmt: TSNode, ts: TypeScriptModule): string | undefined => {
-  if (
-    (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt)) &&
-    stmt.moduleSpecifier &&
-    ts.isStringLiteral(stmt.moduleSpecifier)
-  ) {
-    return stmt.moduleSpecifier.text;
-  }
-  return undefined;
-};
-
-// Discover public subpath specifiers (e.g. `shared-types/ids`, `hono/jwt`) actually imported in the program.
+// Discover public subpath specifiers (static imports/exports and inline import() types) in the program.
 const collectImportedAllowedSpecifiers = (
   allowedPackages: readonly string[],
   context: ExternalSymbolContext,
@@ -106,9 +96,8 @@ const collectImportedAllowedSpecifiers = (
 
   for (const sf of program.getSourceFiles()) {
     if (program.isSourceFileDefaultLibrary(sf)) continue;
-    for (const stmt of sf.statements) {
-      const specifier = readStaticSpecifier(stmt, ts);
-      if (!specifier || !isAllowedPackageSpecifier(specifier, allowedPackages)) continue;
+    for (const specifier of collectModuleSpecifiers(sf, ts)) {
+      if (!isAllowedPackageSpecifier(specifier, allowedPackages)) continue;
       const key = `${sf.fileName}\0${specifier}`;
       if (seen.has(key)) continue;
       seen.add(key);
