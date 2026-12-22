@@ -416,6 +416,7 @@ describe('request() — async body', () => {
     const issues: StandardSchemaV1.Issue[] = [
       issueWithInput,
       { message: 'Too many', path: ['tags', 3] },
+      { message: 'Invalid keys', path: [Infinity, { key: -Infinity }, NaN, 1.5] },
       { message: 'Invalid body' },
     ];
     const schema = createStandardSchema<{ name: string }>({ validate: () => ({ issues }) });
@@ -442,6 +443,7 @@ describe('request() — async body', () => {
       issues: [
         { message: 'Required', path: ['profile', 'name'] },
         { message: 'Too many', path: ['tags', 3] },
+        { message: 'Invalid keys', path: ['Infinity', '-Infinity', 'NaN', 1.5] },
         { message: 'Invalid body', path: [] },
       ],
     });

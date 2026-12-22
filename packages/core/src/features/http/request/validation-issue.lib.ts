@@ -28,7 +28,7 @@ const issueDetails: ReadonlyMap<string, IssueDetail> = new Map([['valibot', vali
 
 const toPathKey = (segment: PropertyKey | StandardSchemaV1.PathSegment): string | number => {
   const key: unknown = typeof segment === 'object' ? segment.key : segment;
-  return typeof key === 'number' ? key : String(key);
+  return typeof key === 'number' && Number.isFinite(key) ? key : String(key);
 };
 
 export const toValidationIssue = (

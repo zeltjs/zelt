@@ -43,7 +43,7 @@ import { Controller, Post, request, response } from '@zeltjs/core';
 import * as v from 'valibot';
 
 const CreateUserSchema = v.object({
-  name: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+  name: v.pipe(v.string(), v.minLength(3), v.maxLength(100)),
   email: v.pipe(v.string(), v.email()),
   age: v.optional(v.pipe(v.number(), v.minValue(0), v.maxValue(150))),
 });

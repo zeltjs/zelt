@@ -3,14 +3,15 @@ import type { ValidationIssue } from '../error/error.types';
 type JsonPrimitive = string | number | boolean | null;
 type JsonRequirement = JsonPrimitive | readonly JsonPrimitive[];
 
-// A broad number can be non-finite, in which case the whole requirement is omitted.
-type RequirementDetail<T extends JsonRequirement> = number extends (
-  T extends readonly unknown[]
-    ? T[number]
-    : T
-)
-  ? { readonly requirement?: T }
-  : { readonly requirement: T };
+// TypeScript preserves overflowing literals as distinct positive and negative infinity types.
+type NonFinite = 1e999 | -1e999;
+type RequirementValue<T> = T extends readonly unknown[] ? T[number] : T;
+
+type RequirementDetail<T, Json = Extract<T, JsonRequirement>> = [Json] extends [never]
+  ? unknown
+  : [Exclude<T, Json> | Extract<NonFinite, RequirementValue<Json>>] extends [never]
+    ? { readonly requirement: Json }
+    : { readonly requirement?: Json };
 
 type ValibotIssueDetail<TIssue> = TIssue extends {
   readonly kind: infer TKind;
@@ -18,7 +19,7 @@ type ValibotIssueDetail<TIssue> = TIssue extends {
   readonly expected: infer TExpected;
 }
   ? { readonly kind: TKind; readonly type: TType; readonly expected: TExpected } & (TIssue extends {
-      readonly requirement: infer TRequirement extends JsonRequirement;
+      readonly requirement: infer TRequirement;
     }
       ? RequirementDetail<TRequirement>
       : unknown)

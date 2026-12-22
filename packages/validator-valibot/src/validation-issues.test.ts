@@ -93,6 +93,21 @@ describe('validation issues from a Valibot schema', () => {
     expect(body).not.toHaveProperty('issues.1.requirement');
   });
 
+  it('allows omitted requirements for overflowing literals and mixed bounds', () => {
+    const _limits = (low: 1e999, high: -1e999) =>
+      request(v.pipe(v.number(), v.minValue(low), v.maxValue(high)));
+    type Issue = ExtractRequestBodyIssue<ReturnType<typeof _limits>>;
+    expectTypeOf<undefined>().toExtend<Extract<Issue, { type: 'min_value' }>['requirement']>();
+    expectTypeOf<undefined>().toExtend<Extract<Issue, { type: 'max_value' }>['requirement']>();
+
+    const _bounded = (bound: number | bigint) =>
+      request(v.pipe(v.union([v.number(), v.bigint()]), v.minValue(bound)));
+    type MixedIssue = ExtractRequestBodyIssue<ReturnType<typeof _bounded>>;
+    expectTypeOf<Extract<MixedIssue, { type: 'min_value' }>['requirement']>().toEqualTypeOf<
+      number | undefined
+    >();
+  });
+
   it('types each issue by the rules the schema can report', () => {
     expectTypeOf<SignupIssue['path']>().toEqualTypeOf<readonly (string | number)[]>();
     expectTypeOf<Extract<SignupIssue, { type: 'min_length' }>['requirement']>().toEqualTypeOf<3>();
