@@ -147,14 +147,13 @@ const leftmostEntityName = (entityName: TSEntityName, ts: TypeScriptModule): str
   return current.text;
 };
 
-const isDefaultLibraryGlobalName = (name: string, context: FallbackValidationContext): boolean => {
-  const { checker, program, ts } = context;
-  const symbol = checker.resolveName(
-    name,
-    undefined,
-    ts.SymbolFlags.Type | ts.SymbolFlags.Namespace,
-    false,
-  );
+const isDefaultLibraryGlobalName = (
+  name: string,
+  meaning: number,
+  context: FallbackValidationContext,
+): boolean => {
+  const { checker, program } = context;
+  const symbol = checker.resolveName(name, undefined, meaning, false);
   const declarations = symbol?.declarations;
   if (!declarations || declarations.length === 0) return false;
   return declarations.every((decl) => program.isSourceFileDefaultLibrary(decl.getSourceFile()));
@@ -215,6 +214,25 @@ const findUnresolvedInConditional = (
   return findUnresolvedTypeReference(node.falseType, scoped, context);
 };
 
+const checkUnresolvedReferenceNode = (
+  node: TSNode,
+  scoped: ReadonlySet<string>,
+  context: FallbackValidationContext,
+): string | undefined => {
+  const { ts } = context;
+  if (ts.isTypeReferenceNode(node)) {
+    const name = leftmostEntityName(node.typeName, ts);
+    const meaning = ts.SymbolFlags.Type | ts.SymbolFlags.Namespace;
+    if (!scoped.has(name) && !isDefaultLibraryGlobalName(name, meaning, context)) return name;
+  }
+  if (ts.isTypeQueryNode(node)) {
+    const name = leftmostEntityName(node.exprName, ts);
+    const meaning = ts.SymbolFlags.Value | ts.SymbolFlags.Namespace;
+    if (!isDefaultLibraryGlobalName(name, meaning, context)) return `typeof ${name}`;
+  }
+  return undefined;
+};
+
 const findUnresolvedTypeReference = (
   node: TSNode,
   scoped: ReadonlySet<string>,
@@ -223,10 +241,8 @@ const findUnresolvedTypeReference = (
   const { ts } = context;
   if (ts.isConditionalTypeNode(node)) return findUnresolvedInConditional(node, scoped, context);
 
-  if (ts.isTypeReferenceNode(node)) {
-    const name = leftmostEntityName(node.typeName, ts);
-    if (!scoped.has(name) && !isDefaultLibraryGlobalName(name, context)) return name;
-  }
+  const unresolved = checkUnresolvedReferenceNode(node, scoped, context);
+  if (unresolved) return unresolved;
 
   const nextScope = extendScope(scoped, getLocalTypeParamNames(node, ts));
   return ts.forEachChild(node, (child) => findUnresolvedTypeReference(child, nextScope, context));

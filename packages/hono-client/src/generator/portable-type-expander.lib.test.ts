@@ -490,6 +490,15 @@ describe('expandPortableTypeNode', () => {
         'UnexpandedMapped',
       );
       expect(rejectedMapped.ok).toBe(false);
+
+      const rejectedTypeQuery = buildAliasNode(
+        [
+          'class PrivateClass { x = 1; }',
+          'type UnexpandedTypeQuery = <T>(x: T) => { [K in keyof T]: typeof PrivateClass };',
+        ].join('\n'),
+        'UnexpandedTypeQuery',
+      );
+      expect(rejectedTypeQuery.ok).toBe(false);
     },
     testTimeout,
   );
