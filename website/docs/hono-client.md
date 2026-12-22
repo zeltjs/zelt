@@ -53,6 +53,8 @@ export default defineConfig({
 | `outDir` | `string` | `'./generated'` | Output directory |
 | `output` | `string` | `'app-type.ts'` | Output filename |
 | `module` | `HttpMountableFeatureModule` | every controller in the app | Generate only the controllers of this http module |
+| `portable` | `boolean` | `false` | Emit a self-contained type file with resolved types instead of imports into `distDir` |
+| `allowExternalImports` | `readonly string[]` | `['hono']` | Additional external package names allowed to remain as `import(...)` references when `portable: true` (`hono` is always allowed) |
 
 ### Generating a single module
 
@@ -119,8 +121,9 @@ Run this as a build step after your app modules are compiled — for example a s
 | `portable` | `boolean` | Emit a self-contained type file with resolved literal types instead of imports into `distDir` |
 | `tsconfig` | `string` | Path to the project tsconfig (required when `portable: true`) |
 | `projectRoot` | `string` | Project root for path resolution (required when `portable: true`) |
+| `allowExternalImports` | `readonly string[]` | Additional external packages allowed as `import(...)` in portable output (e.g. `['valibot']`); `hono` is always allowed |
 
-Use `portable: true` when the generated file is consumed outside the server package — for example an Electron renderer or a separate frontend workspace that cannot import from the server's `dist`.
+Use `portable: true` when the generated file is consumed outside the server package — for example an Electron renderer or a separate frontend workspace that cannot import from the server's `dist`. By default, only `hono` imports remain in portable output: other external types (such as framework error types) are expanded inline, while non-allowlisted symbol-only brand/flavor types are stripped from intersections (so branded primitives become plain primitives like `string` on the client side). Pass `allowExternalImports` if the client shares packages like `valibot` and you want their exported types (such as `Brand` or `Flavor`) preserved.
 
 ### Generated app-type.ts
 

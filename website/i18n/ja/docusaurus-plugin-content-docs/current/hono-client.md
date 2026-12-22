@@ -53,6 +53,8 @@ export default defineConfig({
 | `outDir` | `string` | `'./generated'` | 出力ディレクトリ |
 | `output` | `string` | `'app-type.ts'` | 出力ファイル名 |
 | `module` | `HttpMountableFeatureModule` | app 内のすべての controller | この http module の controller だけを生成する |
+| `portable` | `boolean` | `false` | `distDir` への import の代わりに、型を解決済みの自己完結型ファイルを出力する |
+| `allowExternalImports` | `readonly string[]` | `['hono']` | `portable: true` の出力に `import(...)` として残すことを許可する追加の外部パッケージ名(`hono` は常に許可) |
 
 ### 特定の module だけを生成する {#generating-a-single-module}
 
@@ -119,8 +121,9 @@ writeFileSync('./dist/app-type.generated.ts', content, 'utf-8');
 | `portable` | `boolean` | `distDir` へのimportの代わりに、リテラル型を解決済みの自己完結型ファイルを出力する |
 | `tsconfig` | `string` | プロジェクトのtsconfigへのパス(`portable: true` の場合必須) |
 | `projectRoot` | `string` | パス解決用のプロジェクトルート(`portable: true` の場合必須) |
+| `allowExternalImports` | `readonly string[]` | portable 出力に `import(...)` として残すことを許可する追加の外部パッケージ名(例: `['valibot']`)。`hono` は常に許可 |
 
-生成されたファイルがserverパッケージの外で消費される場合 — 例えばElectronのrendererや、serverの `dist` からimportできない別のフロントエンドworkspaceなど — `portable: true` を使ってください。
+生成されたファイルがserverパッケージの外で消費される場合 — 例えばElectronのrendererや、serverの `dist` からimportできない別のフロントエンドworkspaceなど — `portable: true` を使ってください。デフォルトでは `hono` 以外の外部パッケージへの import は残らず、フレームワークのエラー型などの通常の外部型はインライン展開されます。一方、許可リスト外の symbol-only な brand / flavor 型は展開されずに交差型から除去されます（例えば branded な `string` はクライアント側では `string` になり、brand による型制約は働きません）。クライアント側でも `valibot` などを共有していて `Brand` や `Flavor` をそのまま残したい場合は、`allowExternalImports` で指定します。
 
 ### 生成されるapp-type.ts {#generated-app-typets}
 
