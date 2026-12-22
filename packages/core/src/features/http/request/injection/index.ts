@@ -15,6 +15,7 @@ export { setPathParams } from './path-param.lib';
 export type {
   ExtractRequestBody,
   ExtractRequestBodyInput,
+  ExtractRequestBodyIssue,
   HasRequestBody,
   RequestAccessor,
   RequestBodyAccessor,

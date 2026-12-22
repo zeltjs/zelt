@@ -43,7 +43,7 @@ import { Controller, Post, request, response } from '@zeltjs/core';
 import * as v from 'valibot';
 
 const CreateUserSchema = v.object({
-  name: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+  name: v.pipe(v.string(), v.minLength(3), v.maxLength(100)),
   email: v.pipe(v.string(), v.email()),
   age: v.optional(v.pipe(v.number(), v.minValue(0), v.maxValue(150))),
 });
@@ -139,10 +139,19 @@ When validation fails, Zelt automatically returns a 400 response:
   "code": "VALIDATION_FAILED",
   "issues": [
     {
+      "message": "Invalid email: Received \"x\"",
+      "path": ["email"],
       "kind": "validation",
       "type": "email",
-      "message": "Invalid email",
-      "path": ["email"]
+      "expected": null
+    },
+    {
+      "message": "Invalid length: Expected >=3 but received 2",
+      "path": ["name"],
+      "kind": "validation",
+      "type": "min_length",
+      "expected": ">=3",
+      "requirement": 3
     }
   ]
 }

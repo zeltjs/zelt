@@ -56,12 +56,33 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
         } & {
             output: {
                 code: "VALIDATION_FAILED";
-                readonly issues: readonly {
-                    readonly kind: string;
-                    readonly type: string;
+                readonly issues: readonly ({
                     readonly message: string;
-                    readonly path?: undefined | readonly import('hono/utils/types').JSONValue[];
-                }[];
+                    readonly path: readonly (string | number)[];
+                    kind: "schema";
+                    type: "string";
+                    expected: "string";
+                } | {
+                    readonly message: string;
+                    readonly path: readonly (string | number)[];
+                    kind: "validation";
+                    type: "min_length";
+                    expected: ">=1";
+                    requirement: 1;
+                } | {
+                    readonly message: string;
+                    readonly path: readonly (string | number)[];
+                    kind: "validation";
+                    type: "max_length";
+                    expected: "<=200";
+                    requirement: 200;
+                } | {
+                    readonly message: string;
+                    readonly path: readonly (string | number)[];
+                    kind: "schema";
+                    type: "object";
+                    readonly expected: "Object" | `"${string}"`;
+                })[];
             };
             outputFormat: "json";
             status: 400;
@@ -70,28 +91,6 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
 } & {
     "/api/tasks/:id": {
         $patch: ({
-            input: {
-                param: {
-                    id: string;
-                };
-            } & {
-                json: {
-                    done: boolean;
-                };
-            };
-        } & {
-            output: {
-                code: "VALIDATION_FAILED";
-                readonly issues: readonly {
-                    readonly kind: string;
-                    readonly type: string;
-                    readonly message: string;
-                    readonly path?: undefined | readonly import('hono/utils/types').JSONValue[];
-                }[];
-            };
-            outputFormat: "json";
-            status: 400;
-        }) | ({
             input: {
                 param: {
                     id: string;
@@ -125,6 +124,35 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
             };
             outputFormat: "json";
             status: 404;
+        }) | ({
+            input: {
+                param: {
+                    id: string;
+                };
+            } & {
+                json: {
+                    done: boolean;
+                };
+            };
+        } & {
+            output: {
+                code: "VALIDATION_FAILED";
+                readonly issues: readonly ({
+                    readonly message: string;
+                    readonly path: readonly (string | number)[];
+                    kind: "schema";
+                    type: "object";
+                    readonly expected: "Object" | `"${string}"`;
+                } | {
+                    readonly message: string;
+                    readonly path: readonly (string | number)[];
+                    kind: "schema";
+                    type: "boolean";
+                    expected: "boolean";
+                })[];
+            };
+            outputFormat: "json";
+            status: 400;
         });
     };
 } & {
@@ -164,12 +192,33 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
         } & {
             output: {
                 code: "VALIDATION_FAILED";
-                readonly issues: readonly {
-                    readonly kind: string;
-                    readonly type: string;
+                readonly issues: readonly ({
                     readonly message: string;
-                    readonly path?: undefined | readonly import('hono/utils/types').JSONValue[];
-                }[];
+                    readonly path: readonly (string | number)[];
+                    kind: "schema";
+                    type: "string";
+                    expected: "string";
+                } | {
+                    readonly message: string;
+                    readonly path: readonly (string | number)[];
+                    kind: "validation";
+                    type: "min_length";
+                    expected: ">=1";
+                    requirement: 1;
+                } | {
+                    readonly message: string;
+                    readonly path: readonly (string | number)[];
+                    kind: "validation";
+                    type: "max_length";
+                    expected: "<=200";
+                    requirement: 200;
+                } | {
+                    readonly message: string;
+                    readonly path: readonly (string | number)[];
+                    kind: "schema";
+                    type: "object";
+                    readonly expected: "Object" | `"${string}"`;
+                })[];
             };
             outputFormat: "json";
             status: 400;

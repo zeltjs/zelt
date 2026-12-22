@@ -1,9 +1,12 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { HttpExceptionClass } from '../../../kernel';
 import { defineHttpException } from '../../../kernel';
+import { toValidationIssue } from './validation-issue.lib';
 
 export type ValidationFailedContext = {
   issues: readonly StandardSchemaV1.Issue[];
+  /** The Standard Schema vendor that reported the issues; selects which rule details reach clients. */
+  vendor?: string;
 };
 
 export const ValidationFailedException: HttpExceptionClass<ValidationFailedContext> =
@@ -13,7 +16,13 @@ export const ValidationFailedException: HttpExceptionClass<ValidationFailedConte
     (ctx: ValidationFailedContext) => `Validation failed: ${ctx.issues.length} issue(s)`,
     {
       buildResponse: (ctx, status) =>
-        Response.json({ code: 'VALIDATION_FAILED', issues: ctx.issues }, { status }),
+        Response.json(
+          {
+            code: 'VALIDATION_FAILED',
+            issues: ctx.issues.map((issue) => toValidationIssue(issue, ctx.vendor)),
+          },
+          { status },
+        ),
     },
   );
 
