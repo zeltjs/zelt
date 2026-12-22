@@ -456,10 +456,40 @@ describe('expandPortableTypeNode', () => {
       }
 
       const out = compileAndPrintAll(
-        'type AllowedGeneric = <T>(x: T) => T extends Array<infer U> ? U : T;',
-        ['AllowedGeneric'],
+        [
+          'type AllowedGeneric = <T>(x: T) => T extends Array<infer U> ? U : T;',
+          'type DeferredMapped = <T>(x: T) => { [K in keyof T]: T[K] };',
+          'type OptTupleStrict = [x?: number];',
+          'type OptTupleExplicitUndef = [x?: number | undefined];',
+          'type UnnamedOptStrict = [number?];',
+          'type UnnamedOptExplicitUndef = [(number | undefined)?];',
+        ].join('\n'),
+        [
+          'AllowedGeneric',
+          'DeferredMapped',
+          'OptTupleStrict',
+          'OptTupleExplicitUndef',
+          'UnnamedOptStrict',
+          'UnnamedOptExplicitUndef',
+        ],
       );
+      const compact = (text: string): string => text.replace(/\s+/g, ' ').trim();
       expect(out.AllowedGeneric).toContain('infer U');
+      expect(out.DeferredMapped).toContain('[K in keyof T]');
+      expect(out.DeferredMapped).not.toBe('<T>(x: T) => {}');
+      expect(compact(out.OptTupleStrict)).toBe('[ x?: number ]');
+      expect(compact(out.OptTupleExplicitUndef)).toBe('[ x?: undefined | number ]');
+      expect(compact(out.UnnamedOptStrict)).toBe('[ number? ]');
+      expect(compact(out.UnnamedOptExplicitUndef)).toBe('[ (undefined | number)? ]');
+
+      const rejectedMapped = buildAliasNode(
+        [
+          'interface PrivateMarker { tag: string }',
+          'type UnexpandedMapped = <T>(x: T) => { [K in keyof T]: PrivateMarker };',
+        ].join('\n'),
+        'UnexpandedMapped',
+      );
+      expect(rejectedMapped.ok).toBe(false);
     },
     testTimeout,
   );

@@ -267,6 +267,117 @@ export const buildLeafTypeNode = (
   );
 };
 
+const parenthesizeForArray = (node: TSTypeNode, ts: TypeScriptModule): TSTypeNode =>
+  ts.isUnionTypeNode(node) ||
+  ts.isIntersectionTypeNode(node) ||
+  ts.isFunctionTypeNode(node) ||
+  ts.isConstructorTypeNode(node) ||
+  ts.isTypeOperatorNode(node)
+    ? ts.factory.createParenthesizedType(node)
+    : node;
+
+const unwrapParens = (node: TSTypeNode, ts: TypeScriptModule): TSTypeNode => {
+  let current = node;
+  while (ts.isParenthesizedTypeNode(current)) {
+    current = current.type;
+  }
+  return current;
+};
+
+const extractSkeletonMemberInner = (
+  existing: TSTypeNode | import('typescript').NamedTupleMember,
+  ts: TypeScriptModule,
+): TSTypeNode => {
+  if (ts.isNamedTupleMember(existing)) return existing.type;
+  if (ts.isOptionalTypeNode(existing)) return existing.type;
+  return existing;
+};
+
+const skeletonAllowsUndefined = (
+  existing: TSTypeNode | import('typescript').NamedTupleMember | undefined,
+  ts: TypeScriptModule,
+): boolean => {
+  if (!existing) return true;
+  const inner = unwrapParens(extractSkeletonMemberInner(existing, ts), ts);
+  if (inner.kind === ts.SyntaxKind.UndefinedKeyword) return true;
+  return (
+    ts.isUnionTypeNode(inner) &&
+    inner.types.some((member) => member.kind === ts.SyntaxKind.UndefinedKeyword)
+  );
+};
+
+// Under exactOptionalPropertyTypes, TS includes implicit `undefined` in tuple typeArguments; strip it unless written explicitly.
+const stripImplicitOptionalUndefined = (
+  existing: TSTypeNode | import('typescript').NamedTupleMember | undefined,
+  innerNode: TSTypeNode,
+  elementFlag: number,
+  ts: TypeScriptModule,
+): TSTypeNode => {
+  if (!hasFlag(elementFlag, ts.ElementFlags.Optional)) return innerNode;
+  if (skeletonAllowsUndefined(existing, ts) || !ts.isUnionTypeNode(innerNode)) return innerNode;
+  const kept = innerNode.types.filter((m) => m.kind !== ts.SyntaxKind.UndefinedKeyword);
+  if (kept.length === 0) return innerNode;
+  if (kept.length === 1 && kept[0]) return unwrapParens(kept[0], ts);
+  return ts.factory.createUnionTypeNode(kept);
+};
+
+const wrapUnnamedTupleElement = (
+  node: TSTypeNode,
+  elementFlag: number,
+  ts: TypeScriptModule,
+): TSTypeNode => {
+  if (hasFlag(elementFlag, ts.ElementFlags.Rest)) {
+    return ts.factory.createRestTypeNode(
+      ts.factory.createArrayTypeNode(parenthesizeForArray(node, ts)),
+    );
+  }
+  if (hasFlag(elementFlag, ts.ElementFlags.Variadic)) return ts.factory.createRestTypeNode(node);
+  if (hasFlag(elementFlag, ts.ElementFlags.Optional)) {
+    return ts.factory.createOptionalTypeNode(parenthesizeForArray(node, ts));
+  }
+  return node;
+};
+
+export const rewriteTupleElement = (
+  existing: TSTypeNode | import('typescript').NamedTupleMember | undefined,
+  innerNode: TSTypeNode,
+  elementFlag: number,
+  ts: TypeScriptModule,
+): TSTypeNode | import('typescript').NamedTupleMember => {
+  const normalized = stripImplicitOptionalUndefined(existing, innerNode, elementFlag, ts);
+  if (existing && ts.isNamedTupleMember(existing)) {
+    const memberType = hasFlag(elementFlag, ts.ElementFlags.Rest)
+      ? ts.factory.createArrayTypeNode(parenthesizeForArray(normalized, ts))
+      : normalized;
+    return ts.factory.createNamedTupleMember(
+      existing.dotDotDotToken,
+      existing.name,
+      existing.questionToken,
+      memberType,
+    );
+  }
+  return wrapUnnamedTupleElement(normalized, elementFlag, ts);
+};
+
+export const extractTupleSkeleton = (
+  type: TSType,
+  context: {
+    readonly checker: TSTypeChecker;
+    readonly anchorNode: TSNode;
+    readonly ts: TypeScriptModule;
+  },
+): readonly (TSTypeNode | import('typescript').NamedTupleMember)[] => {
+  const { checker, anchorNode, ts } = context;
+  const raw = checker.typeToTypeNode(
+    type,
+    anchorNode,
+    ts.NodeBuilderFlags.NoTruncation | ts.NodeBuilderFlags.InTypeAlias,
+  );
+  if (!raw) return [];
+  const inner = ts.isTypeOperatorNode(raw) ? raw.type : raw;
+  return ts.isTupleTypeNode(inner) ? inner.elements : [];
+};
+
 export const expandObjectTypeNode = (
   type: TSType,
   context: ObjectExpandContext,

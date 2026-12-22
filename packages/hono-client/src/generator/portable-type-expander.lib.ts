@@ -3,7 +3,12 @@ import {
   DEFAULT_ALLOWED_EXTERNAL_PACKAGES,
   isAllowedPackageSpecifier,
 } from './portable-import-policy.lib';
-import { buildLeafTypeNode, expandObjectTypeNode } from './portable-object-expand.lib';
+import {
+  buildLeafTypeNode,
+  expandObjectTypeNode,
+  extractTupleSkeleton,
+  rewriteTupleElement,
+} from './portable-object-expand.lib';
 
 type TypeScriptModule = typeof import('typescript');
 type TSImportTypeNode = import('typescript').ImportTypeNode;
@@ -172,8 +177,7 @@ const isBrandOnlyObjectType = (type: TSType, context: ExpandPortableTypeContext)
 };
 
 const isStrippableBrandMember = (type: TSType, state: InternalState): boolean =>
-  matchAllowlistedImportNode(type, state) === undefined &&
-  isBrandOnlyObjectType(type, state.context);
+  isBrandOnlyObjectType(type, state.context) && probeAllowlistedImport(type, state) === undefined;
 
 const parenthesizeForUnion = (node: TSTypeNode, ts: TypeScriptModule): TSTypeNode =>
   ts.isFunctionTypeNode(node) || ts.isConstructorTypeNode(node)
@@ -272,58 +276,6 @@ const buildIntersectionTypeNode = (
   }
   if (nodes.length === 1 && nodes[0]) return { ok: true, value: nodes[0] };
   return { ok: true, value: ts.factory.createIntersectionTypeNode(nodes) };
-};
-
-const wrapUnnamedTupleElement = (
-  node: TSTypeNode,
-  elementFlag: number,
-  ts: TypeScriptModule,
-): TSTypeNode => {
-  if (hasFlag(elementFlag, ts.ElementFlags.Rest)) {
-    return ts.factory.createRestTypeNode(
-      ts.factory.createArrayTypeNode(parenthesizeForArray(node, ts)),
-    );
-  }
-  if (hasFlag(elementFlag, ts.ElementFlags.Variadic)) return ts.factory.createRestTypeNode(node);
-  if (hasFlag(elementFlag, ts.ElementFlags.Optional)) {
-    return ts.factory.createOptionalTypeNode(parenthesizeForArray(node, ts));
-  }
-  return node;
-};
-
-const rewriteTupleElement = (
-  existing: TSTypeNode | import('typescript').NamedTupleMember | undefined,
-  innerNode: TSTypeNode,
-  elementFlag: number,
-  ts: TypeScriptModule,
-): TSTypeNode | import('typescript').NamedTupleMember => {
-  if (existing && ts.isNamedTupleMember(existing)) {
-    const memberType = hasFlag(elementFlag, ts.ElementFlags.Rest)
-      ? ts.factory.createArrayTypeNode(parenthesizeForArray(innerNode, ts))
-      : innerNode;
-    return ts.factory.createNamedTupleMember(
-      existing.dotDotDotToken,
-      existing.name,
-      existing.questionToken,
-      memberType,
-    );
-  }
-  return wrapUnnamedTupleElement(innerNode, elementFlag, ts);
-};
-
-const extractTupleSkeleton = (
-  type: TSType,
-  context: ExpandPortableTypeContext,
-): readonly (TSTypeNode | import('typescript').NamedTupleMember)[] => {
-  const { checker, anchorNode, ts } = context;
-  const raw = checker.typeToTypeNode(
-    type,
-    anchorNode,
-    ts.NodeBuilderFlags.NoTruncation | ts.NodeBuilderFlags.InTypeAlias,
-  );
-  if (!raw) return [];
-  const inner = ts.isTypeOperatorNode(raw) ? raw.type : raw;
-  return ts.isTupleTypeNode(inner) ? inner.elements : [];
 };
 
 const buildTupleElements = (
@@ -485,6 +437,21 @@ const buildCompositeTypeNode = (
   return undefined;
 };
 
+type ObjectLikeType = TSType & { readonly objectFlags?: number };
+
+// Keep deferred mapped types (e.g. `{ [K in keyof T]: T[K] }`) on the validated fallback path instead of collapsing them to `{}`.
+const isDeferredMappedType = (type: TSType, context: ExpandPortableTypeContext): boolean => {
+  const { checker, anchorNode, ts } = context;
+  const obj: ObjectLikeType = type;
+  if (!obj.objectFlags || !hasFlag(obj.objectFlags, ts.ObjectFlags.Mapped)) return false;
+  const node = checker.typeToTypeNode(
+    type,
+    anchorNode,
+    ts.NodeBuilderFlags.NoTruncation | ts.NodeBuilderFlags.InTypeAlias,
+  );
+  return Boolean(node && ts.isMappedTypeNode(node));
+};
+
 const expandStructuredType = (type: TSType, state: InternalState): ExpandTypeNodeResult => {
   const specialized =
     buildTemplateLiteralNode(type, state) ??
@@ -492,7 +459,10 @@ const expandStructuredType = (type: TSType, state: InternalState): ExpandTypeNod
     buildCompositeTypeNode(type, state) ??
     buildDefaultLibraryNode(type, state);
   if (specialized) return specialized;
-  if (hasFlag(type.flags, state.context.ts.TypeFlags.Object)) {
+  if (
+    hasFlag(type.flags, state.context.ts.TypeFlags.Object) &&
+    !isDeferredMappedType(type, state.context)
+  ) {
     const childState: InternalState = { ...state, seen: new Set([...state.seen, type]) };
     return expandObjectTypeNode(type, {
       checker: state.context.checker,

@@ -123,7 +123,7 @@ Run this as a build step after your app modules are compiled — for example a s
 | `projectRoot` | `string` | Project root for path resolution (required when `portable: true`) |
 | `allowExternalImports` | `readonly string[]` | Additional external packages allowed as `import(...)` in portable output (e.g. `['valibot']`); `hono` is always allowed |
 
-Use `portable: true` when the generated file is consumed outside the server package — for example an Electron renderer or a separate frontend workspace that cannot import from the server's `dist`. By default, only `hono` imports remain in portable output and other external types (such as framework error types or symbol-only brands) are expanded inline. Pass `allowExternalImports` if the client shares packages like `valibot` and you want their exported types (such as `Brand` or `Flavor`) preserved.
+Use `portable: true` when the generated file is consumed outside the server package — for example an Electron renderer or a separate frontend workspace that cannot import from the server's `dist`. By default, only `hono` imports remain in portable output: other external types (such as framework error types) are expanded inline, while non-allowlisted symbol-only brand/flavor types are stripped from intersections (so branded primitives become plain primitives like `string` on the client side). Pass `allowExternalImports` if the client shares packages like `valibot` and you want their exported types (such as `Brand` or `Flavor`) preserved.
 
 ### Generated app-type.ts
 
