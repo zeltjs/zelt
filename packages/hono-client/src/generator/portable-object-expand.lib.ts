@@ -25,6 +25,7 @@ export type ObjectExpandContext = {
   readonly expandType: (
     type: TSType,
     extraTypeParams?: readonly string[],
+    extraValueParams?: readonly string[],
   ) => RewriteResult<TSTypeNode>;
 };
 

@@ -29,6 +29,7 @@ export type SignatureRewriteContext = {
   readonly expandType: (
     type: TSType,
     extraTypeParams?: readonly string[],
+    extraValueParams?: readonly string[],
   ) => RewriteResult<TSTypeNode>;
 };
 
@@ -195,13 +196,14 @@ const rewriteReturnType = (
   decl: TSSignatureDeclarationBase,
   signature: TSSignature,
   scopeTypeParams: readonly string[],
+  scopeValueParams: readonly string[],
   context: SignatureRewriteContext,
 ): RewriteResult<TSTypeNode> => {
   const { checker, ts } = context;
   if (decl.type && ts.isTypePredicateNode(decl.type)) {
     const predicate = checker.getTypePredicateOfSignature(signature);
     if (!predicate?.type) return { ok: true, value: decl.type };
-    const expanded = context.expandType(predicate.type, scopeTypeParams);
+    const expanded = context.expandType(predicate.type, scopeTypeParams, scopeValueParams);
     if (!expanded.ok) return expanded;
     return {
       ok: true,
@@ -213,7 +215,7 @@ const rewriteReturnType = (
       ),
     };
   }
-  return context.expandType(signature.getReturnType(), scopeTypeParams);
+  return context.expandType(signature.getReturnType(), scopeTypeParams, scopeValueParams);
 };
 
 type RewrittenSignatureParts = {
@@ -231,7 +233,14 @@ const rewriteSignatureParts = (
   if (!typeParams.ok) return typeParams;
   const params = rewriteParameters(decl, signature, typeParams.value.names, context);
   if (!params.ok) return params;
-  const returnType = rewriteReturnType(decl, signature, typeParams.value.names, context);
+  const valueParamNames = signature.getParameters().map((param) => param.name);
+  const returnType = rewriteReturnType(
+    decl,
+    signature,
+    typeParams.value.names,
+    valueParamNames,
+    context,
+  );
   if (!returnType.ok) return returnType;
   return {
     ok: true,

@@ -53,6 +53,7 @@ type InternalState = {
   readonly allowedPackages: readonly string[];
   readonly seen: ReadonlySet<TSType>;
   readonly typeParamNames: ReadonlySet<string>;
+  readonly valueParamNames: ReadonlySet<string>;
 };
 
 const hasFlag = (flags: number, mask: number): boolean => (flags & mask) !== 0;
@@ -402,10 +403,21 @@ const buildStringMappingNode = (
   };
 };
 
-const withExtraTypeParams = (state: InternalState, extra?: readonly string[]): InternalState =>
-  !extra || extra.length === 0
-    ? state
-    : { ...state, typeParamNames: new Set([...state.typeParamNames, ...extra]) };
+const withExtraParams = (
+  state: InternalState,
+  extraTypes?: readonly string[],
+  extraValues?: readonly string[],
+): InternalState => ({
+  ...state,
+  typeParamNames:
+    extraTypes && extraTypes.length > 0
+      ? new Set([...state.typeParamNames, ...extraTypes])
+      : state.typeParamNames,
+  valueParamNames:
+    extraValues && extraValues.length > 0
+      ? new Set([...state.valueParamNames, ...extraValues])
+      : state.valueParamNames,
+});
 
 const buildFallbackTypeNode = (type: TSType, state: InternalState): ExpandTypeNodeResult =>
   buildValidatedFallbackNode(type, {
@@ -414,6 +426,7 @@ const buildFallbackTypeNode = (type: TSType, state: InternalState): ExpandTypeNo
     anchorNode: state.context.anchorNode,
     ts: state.context.ts,
     typeParamNames: state.typeParamNames,
+    valueParamNames: state.valueParamNames,
     allowedPackages: state.allowedPackages,
   });
 
@@ -469,8 +482,8 @@ const expandStructuredType = (type: TSType, state: InternalState): ExpandTypeNod
       program: state.context.program,
       anchorNode: state.context.anchorNode,
       ts: state.context.ts,
-      expandType: (inner, extra) =>
-        expandTypeInternal(inner, withExtraTypeParams(childState, extra)),
+      expandType: (inner, extraTypes, extraValues) =>
+        expandTypeInternal(inner, withExtraParams(childState, extraTypes, extraValues)),
     });
   }
   return buildFallbackTypeNode(type, state);
@@ -502,4 +515,5 @@ export const expandPortableTypeNode = (
     allowedPackages: context.allowedPackages ?? DEFAULT_ALLOWED_EXTERNAL_PACKAGES,
     seen: new Set(),
     typeParamNames: new Set(),
+    valueParamNames: new Set(),
   });

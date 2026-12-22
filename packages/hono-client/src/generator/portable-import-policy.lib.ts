@@ -154,29 +154,82 @@ const isDefaultLibraryGlobalName = (
 ): boolean => {
   const { checker, program } = context;
   const symbol = checker.resolveName(name, undefined, meaning, false);
-  const declarations = symbol?.declarations;
+  if (!symbol) return false;
+  // Built-in `globalThis` is synthesized by TypeScript with no declaration nodes.
+  if (name === 'globalThis') return true;
+  const declarations = symbol.declarations;
   if (!declarations || declarations.length === 0) return false;
   return declarations.every((decl) => program.isSourceFileDefaultLibrary(decl.getSourceFile()));
+};
+
+type FallbackScope = {
+  readonly types: ReadonlySet<string>;
+  readonly values: ReadonlySet<string>;
 };
 
 const readTypeParamNames = (
   params: readonly TSTypeParameterDeclaration[] | undefined,
 ): readonly string[] => (params ? params.map((tp) => tp.name.text) : []);
 
-const extendScope = (scoped: ReadonlySet<string>, extra: readonly string[]): ReadonlySet<string> =>
-  extra.length === 0 ? scoped : new Set([...scoped, ...extra]);
+const collectBindingNameIdentifiers = (
+  name: import('typescript').BindingName,
+  ts: TypeScriptModule,
+  target: string[],
+): void => {
+  if (ts.isIdentifier(name)) {
+    target.push(name.text);
+    return;
+  }
+  for (const element of name.elements) {
+    if (ts.isBindingElement(element)) {
+      collectBindingNameIdentifiers(element.name, ts, target);
+    }
+  }
+};
 
-const getLocalTypeParamNames = (node: TSNode, ts: TypeScriptModule): readonly string[] => {
-  if (ts.isMappedTypeNode(node)) return [node.typeParameter.name.text];
-  if (ts.isFunctionOrConstructorTypeNode(node)) return readTypeParamNames(node.typeParameters);
+const readValueParamNames = (
+  params: readonly import('typescript').ParameterDeclaration[] | undefined,
+  ts: TypeScriptModule,
+): readonly string[] => {
+  if (!params || params.length === 0) return [];
+  const names: string[] = [];
+  for (const param of params) {
+    collectBindingNameIdentifiers(param.name, ts, names);
+  }
+  return names;
+};
+
+const extendSet = (base: ReadonlySet<string>, extra: readonly string[]): ReadonlySet<string> =>
+  extra.length === 0 ? base : new Set([...base, ...extra]);
+
+const extendScope = (
+  scope: FallbackScope,
+  extraTypes: readonly string[],
+  extraValues: readonly string[] = [],
+): FallbackScope => ({
+  types: extendSet(scope.types, extraTypes),
+  values: extendSet(scope.values, extraValues),
+});
+
+const extendScopeForNode = (
+  node: TSNode,
+  scope: FallbackScope,
+  ts: TypeScriptModule,
+): FallbackScope => {
+  if (ts.isMappedTypeNode(node)) return extendScope(scope, [node.typeParameter.name.text]);
   if (
+    ts.isFunctionOrConstructorTypeNode(node) ||
     ts.isCallSignatureDeclaration(node) ||
     ts.isConstructSignatureDeclaration(node) ||
     ts.isMethodSignature(node)
   ) {
-    return readTypeParamNames(node.typeParameters);
+    return extendScope(
+      scope,
+      readTypeParamNames(node.typeParameters),
+      readValueParamNames(node.parameters, ts),
+    );
   }
-  return [];
+  return scope;
 };
 
 const collectInferTypeParamNames = (
@@ -195,56 +248,58 @@ const collectInferTypeParamNames = (
 
 const findUnresolvedInConditional = (
   node: import('typescript').ConditionalTypeNode,
-  scoped: ReadonlySet<string>,
+  scope: FallbackScope,
   context: FallbackValidationContext,
 ): string | undefined => {
-  const check = findUnresolvedTypeReference(node.checkType, scoped, context);
+  const check = findUnresolvedTypeReference(node.checkType, scope, context);
   if (check) return check;
-  const ext = findUnresolvedTypeReference(node.extendsType, scoped, context);
+  const ext = findUnresolvedTypeReference(node.extendsType, scope, context);
   if (ext) return ext;
 
   const inferred = new Set<string>();
   collectInferTypeParamNames(node.extendsType, context.ts, inferred);
   const trueBranch = findUnresolvedTypeReference(
     node.trueType,
-    extendScope(scoped, [...inferred]),
+    extendScope(scope, [...inferred]),
     context,
   );
   if (trueBranch) return trueBranch;
-  return findUnresolvedTypeReference(node.falseType, scoped, context);
+  return findUnresolvedTypeReference(node.falseType, scope, context);
 };
 
 const checkUnresolvedReferenceNode = (
   node: TSNode,
-  scoped: ReadonlySet<string>,
+  scope: FallbackScope,
   context: FallbackValidationContext,
 ): string | undefined => {
   const { ts } = context;
   if (ts.isTypeReferenceNode(node)) {
     const name = leftmostEntityName(node.typeName, ts);
     const meaning = ts.SymbolFlags.Type | ts.SymbolFlags.Namespace;
-    if (!scoped.has(name) && !isDefaultLibraryGlobalName(name, meaning, context)) return name;
+    if (!scope.types.has(name) && !isDefaultLibraryGlobalName(name, meaning, context)) return name;
   }
   if (ts.isTypeQueryNode(node)) {
     const name = leftmostEntityName(node.exprName, ts);
     const meaning = ts.SymbolFlags.Value | ts.SymbolFlags.Namespace;
-    if (!isDefaultLibraryGlobalName(name, meaning, context)) return `typeof ${name}`;
+    if (!scope.values.has(name) && !isDefaultLibraryGlobalName(name, meaning, context)) {
+      return `typeof ${name}`;
+    }
   }
   return undefined;
 };
 
 const findUnresolvedTypeReference = (
   node: TSNode,
-  scoped: ReadonlySet<string>,
+  scope: FallbackScope,
   context: FallbackValidationContext,
 ): string | undefined => {
   const { ts } = context;
-  if (ts.isConditionalTypeNode(node)) return findUnresolvedInConditional(node, scoped, context);
+  if (ts.isConditionalTypeNode(node)) return findUnresolvedInConditional(node, scope, context);
 
-  const unresolved = checkUnresolvedReferenceNode(node, scoped, context);
+  const unresolved = checkUnresolvedReferenceNode(node, scope, context);
   if (unresolved) return unresolved;
 
-  const nextScope = extendScope(scoped, getLocalTypeParamNames(node, ts));
+  const nextScope = extendScopeForNode(node, scope, ts);
   return ts.forEachChild(node, (child) => findUnresolvedTypeReference(child, nextScope, context));
 };
 
@@ -265,6 +320,7 @@ export const buildValidatedFallbackNode = (
   context: FallbackValidationContext & {
     readonly anchorNode: TSNode;
     readonly typeParamNames: ReadonlySet<string>;
+    readonly valueParamNames: ReadonlySet<string>;
     readonly allowedPackages: readonly string[];
   },
 ): { ok: true; readonly value: TSTypeNode } | { ok: false; readonly message: string } => {
@@ -280,7 +336,11 @@ export const buildValidatedFallbackNode = (
       message: `Failed to represent type: ${checker.typeToString(type, anchorNode)}`,
     };
   }
-  const unresolved = findUnresolvedTypeReference(fallback, context.typeParamNames, context);
+  const scope: FallbackScope = {
+    types: context.typeParamNames,
+    values: context.valueParamNames,
+  };
+  const unresolved = findUnresolvedTypeReference(fallback, scope, context);
   if (unresolved) {
     return {
       ok: false,

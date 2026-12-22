@@ -459,6 +459,8 @@ describe('expandPortableTypeNode', () => {
         [
           'type AllowedGeneric = <T>(x: T) => T extends Array<infer U> ? U : T;',
           'type DeferredMapped = <T>(x: T) => { [K in keyof T]: T[K] };',
+          'type ScopedParamTypeQuery = <T>(x: T) => { [K in keyof T]: <U>(arg: U) => typeof arg };',
+          'type GlobalThisTypeQuery = <T>(x: T) => { [K in keyof T]: typeof globalThis };',
           'type OptTupleStrict = [x?: number];',
           'type OptTupleExplicitUndef = [x?: number | undefined];',
           'type UnnamedOptStrict = [number?];',
@@ -467,6 +469,8 @@ describe('expandPortableTypeNode', () => {
         [
           'AllowedGeneric',
           'DeferredMapped',
+          'ScopedParamTypeQuery',
+          'GlobalThisTypeQuery',
           'OptTupleStrict',
           'OptTupleExplicitUndef',
           'UnnamedOptStrict',
@@ -477,6 +481,8 @@ describe('expandPortableTypeNode', () => {
       expect(out.AllowedGeneric).toContain('infer U');
       expect(out.DeferredMapped).toContain('[K in keyof T]');
       expect(out.DeferredMapped).not.toBe('<T>(x: T) => {}');
+      expect(out.ScopedParamTypeQuery).toContain('typeof arg');
+      expect(out.GlobalThisTypeQuery).toContain('typeof globalThis');
       expect(compact(out.OptTupleStrict)).toBe('[ x?: number ]');
       expect(compact(out.OptTupleExplicitUndef)).toBe('[ x?: undefined | number ]');
       expect(compact(out.UnnamedOptStrict)).toBe('[ number? ]');
