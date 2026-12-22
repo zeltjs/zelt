@@ -1,5 +1,6 @@
 export type HonoClientGenerationErrorContext = {
   readonly reason:
+    | 'external_reference_leaked'
     | 'local_reference_leaked'
     | 'program_creation_failed'
     | 'source_emit_failed'

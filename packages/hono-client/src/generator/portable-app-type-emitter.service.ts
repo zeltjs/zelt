@@ -17,6 +17,7 @@ export type PortableEmitContext = Pick<SourceContext, 'loadModule'> & {
   readonly distDir: string;
   readonly tsconfig: string;
   readonly projectRoot: string;
+  readonly allowExternalImports?: readonly string[];
 };
 
 export type PortableEmitError =
@@ -50,6 +51,7 @@ export class PortableAppTypeEmitterService {
       ts,
       ctx.projectRoot,
       ctx.distDir,
+      ctx.allowExternalImports,
     );
     if (!result.ok) return result;
 

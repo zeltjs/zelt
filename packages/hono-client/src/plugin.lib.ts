@@ -28,10 +28,13 @@ export type HonoClientPluginOptions = HonoClientPluginBaseOptions &
     | {
         portable?: false;
         readonly tsconfig?: never;
+        readonly allowExternalImports?: never;
       }
     | {
         portable: true;
         readonly tsconfig?: string;
+        /** Additional external packages allowed in portable output (e.g. `['valibot']`). `hono` is always allowed. */
+        readonly allowExternalImports?: readonly string[];
       }
   );
 
@@ -50,6 +53,7 @@ const buildGenerateOptions = (
     portable: true,
     projectRoot: ctx.cwd,
     tsconfig: options.tsconfig ?? 'tsconfig.json',
+    ...(options.allowExternalImports ? { allowExternalImports: options.allowExternalImports } : {}),
     ...loader,
   };
 };

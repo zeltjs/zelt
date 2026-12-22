@@ -30,6 +30,7 @@ export type PortableGenerateOptions = Pick<SourceContext, 'loadModule'> & {
   portable: true;
   readonly tsconfig: string;
   readonly projectRoot: string;
+  readonly allowExternalImports?: readonly string[];
 };
 
 export type GenerateOptions = StandardGenerateOptions | PortableGenerateOptions;

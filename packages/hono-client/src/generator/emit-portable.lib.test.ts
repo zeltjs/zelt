@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 import type { HttpMetadata } from './generator.types';
 import { PortableAppTypeEmitterService } from './portable-app-type-emitter.service';
 import { PortableDtoController } from './test/fixtures/portable-dto.controller';
+import { PortableExternalTypesController } from './test/fixtures/portable-external-types.controller';
 import { PortableLicenseController } from './test/fixtures/portable-license.controller';
+import { PortableRecursiveController } from './test/fixtures/portable-recursive.controller';
 import { PortableReplyController } from './test/fixtures/portable-reply.controller';
 import { PortableValidatedController } from './test/fixtures/portable-validated.controller';
 
@@ -113,7 +115,7 @@ const portableLicenseMetadata: HttpMetadata = {
   ],
 };
 
-const expectGeneratedAppTypeToTypeCheck = async (sourceText: string) => {
+const expectGeneratedAppTypeToTypeCheck = async (sourceText: string, extraConsumerSource = '') => {
   const result = await getOrCreateProgram(tsconfig);
   expect(result.isOk()).toBe(true);
   if (result.isErr()) return;
@@ -121,7 +123,8 @@ const expectGeneratedAppTypeToTypeCheck = async (sourceText: string) => {
   const { ts, program: baseProgram } = result.value;
   const compilerOptions = baseProgram.getCompilerOptions();
   const fileName = resolve(distDir, 'app-type.ts');
-  const sourceFile = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
+  const fullSource = extraConsumerSource ? `${sourceText}\n${extraConsumerSource}\n` : sourceText;
+  const sourceFile = ts.createSourceFile(fileName, fullSource, ts.ScriptTarget.Latest, true);
   const host = ts.createCompilerHost(compilerOptions);
   const getSourceFile = host.getSourceFile.bind(host);
   const fileExists = host.fileExists.bind(host);
@@ -134,7 +137,7 @@ const expectGeneratedAppTypeToTypeCheck = async (sourceText: string) => {
   host.fileExists = (requestedFileName) =>
     requestedFileName === fileName || fileExists(requestedFileName);
   host.readFile = (requestedFileName) => {
-    if (requestedFileName === fileName) return sourceText;
+    if (requestedFileName === fileName) return fullSource;
     return readFile(requestedFileName);
   };
 
@@ -412,6 +415,156 @@ describe('emitPortableAppType', () => {
       expect(result.value).toContain('status: 400');
       expect(result.value).toContain('VALIDATION_FAILED');
       expect(result.value).not.toContain('@zeltjs/');
+      await expectGeneratedAppTypeToTypeCheck(result.value);
+    },
+    portableTestTimeout,
+  );
+
+  it(
+    'expands direct @zeltjs/core error types and strips symbol-only brands from request/response types',
+    async () => {
+      const metadata: HttpMetadata = {
+        controllers: [
+          {
+            basePath: '/portable-external',
+            controller: PortableExternalTypesController,
+            name: 'PortableExternalTypesController',
+            routes: [
+              {
+                method: 'POST',
+                path: '/orders',
+                fullPath: '/portable-external/orders',
+                methodName: 'create',
+              },
+              {
+                method: 'POST',
+                path: '/report',
+                fullPath: '/portable-external/report',
+                methodName: 'report',
+              },
+              {
+                method: 'GET',
+                path: '/errors',
+                fullPath: '/portable-external/errors',
+                methodName: 'errorSample',
+              },
+            ],
+          },
+        ],
+      };
+      const result = await emitter.emit({
+        metadata,
+        distDir,
+        tsconfig,
+        projectRoot,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error(result.error.kind);
+
+      expect(result.value).toContain('/portable-external/orders');
+      expect(result.value).toContain('userId: string');
+      expect(result.value).toContain('count?: number');
+      expect(result.value).toContain('INTERNAL_ERROR');
+      expect(result.value).toContain('VALIDATION_FAILED');
+      expect(result.value).not.toContain('@zeltjs/');
+      expect(result.value).not.toContain('ExternalBrand');
+      expect(result.value).not.toContain('ExternalFlavor');
+      expect(result.value).not.toContain('BrandSymbol');
+      expect(result.value).not.toContain('FlavorSymbol');
+
+      const imports = [...result.value.matchAll(/import\(\s*['"]([^'"]+)['"]\s*\)/g)].map(
+        (m) => m[1],
+      );
+      expect(imports.length).toBeGreaterThan(0);
+      expect(imports.every((spec) => spec === 'hono' || spec?.startsWith('hono/'))).toBe(true);
+      await expectGeneratedAppTypeToTypeCheck(
+        result.value,
+        [
+          "import { hc } from 'hono/client';",
+          '',
+          'const client = hc<AppType>("http://localhost");',
+          'export const callOrders = async () => {',
+          '  const res = await client["portable-external"].orders.$post({',
+          '    json: { userId: "u1", role: "admin", tags: ["a"], meta: { k: "v" } },',
+          '  });',
+          '  if (res.status === 201) {',
+          '    const ok: { id: string; role: "admin" | "member"; count: number } = await res.json();',
+          '    return ok;',
+          '  }',
+          '  if (res.status === 400) {',
+          '    const invalid: { code: "VALIDATION_FAILED" } = await res.json();',
+          '    return invalid;',
+          '  }',
+          '  const err: { code: "INTERNAL_ERROR"; message: string } = await res.json();',
+          '  return err;',
+          '};',
+        ].join('\n'),
+      );
+    },
+    portableTestTimeout,
+  );
+
+  it(
+    'returns type_resolution_failed for recursive types',
+    async () => {
+      const metadata: HttpMetadata = {
+        controllers: [
+          {
+            basePath: '/portable-recursive',
+            controller: PortableRecursiveController,
+            name: 'PortableRecursiveController',
+            routes: [
+              { method: 'GET', path: '/', fullPath: '/portable-recursive', methodName: 'tree' },
+            ],
+          },
+        ],
+      };
+      const result = await emitter.emit({
+        metadata,
+        distDir,
+        tsconfig,
+        projectRoot,
+      });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error.kind).toBe('type_resolution_failed');
+      if (result.error.kind !== 'type_resolution_failed') return;
+      expect(result.error.message).toContain('Recursive type reference is not supported');
+    },
+    portableTestTimeout,
+  );
+
+  it(
+    'preserves imports for packages explicitly listed in allowExternalImports',
+    async () => {
+      const metadata: HttpMetadata = {
+        controllers: [
+          {
+            basePath: '/portable-external',
+            controller: PortableExternalTypesController,
+            name: 'PortableExternalTypesController',
+            routes: [
+              {
+                method: 'POST',
+                path: '/report',
+                fullPath: '/portable-external/report',
+                methodName: 'report',
+              },
+            ],
+          },
+        ],
+      };
+      const result = await emitter.emit({
+        metadata,
+        distDir,
+        tsconfig,
+        projectRoot,
+        allowExternalImports: ['@zeltjs/core'],
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error(result.error.kind);
+
+      expect(result.value).toContain("import('@zeltjs/core').InternalErrorBody");
       await expectGeneratedAppTypeToTypeCheck(result.value);
     },
     portableTestTimeout,

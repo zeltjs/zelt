@@ -1,8 +1,6 @@
 // THIS FILE IS GENERATED. DO NOT EDIT.
 
-export type AppType = import('hono').Hono<
-  {},
-  {
+export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
     "/api/status": {
         $get: {
             input: Record<never, never>;
@@ -35,13 +33,13 @@ export type AppType = import('hono').Hono<
     };
 } & {
     "/api/tasks": {
-        $post: {
+        $post: ({
             input: Record<never, never> & {
                 json: {
                     title: string;
                 };
             };
-        } & ({
+        } & {
             output: {
                 readonly id: number;
                 readonly title: string;
@@ -49,7 +47,13 @@ export type AppType = import('hono').Hono<
             };
             outputFormat: "json";
             status: 201;
-        } | {
+        }) | ({
+            input: Record<never, never> & {
+                json: {
+                    title: string;
+                };
+            };
+        } & {
             output: {
                 code: "VALIDATION_FAILED";
                 readonly issues: readonly ({
@@ -86,7 +90,7 @@ export type AppType = import('hono').Hono<
     };
 } & {
     "/api/tasks/:id": {
-        $patch: {
+        $patch: ({
             input: {
                 param: {
                     id: string;
@@ -96,7 +100,7 @@ export type AppType = import('hono').Hono<
                     done: boolean;
                 };
             };
-        } & ({
+        } & {
             output: {
                 readonly id: number;
                 readonly title: string;
@@ -104,13 +108,33 @@ export type AppType = import('hono').Hono<
             };
             outputFormat: "json";
             status: 200;
-        } | {
+        }) | ({
+            input: {
+                param: {
+                    id: string;
+                };
+            } & {
+                json: {
+                    done: boolean;
+                };
+            };
+        } & {
             output: {
                 message: string;
             };
             outputFormat: "json";
             status: 404;
-        } | {
+        }) | ({
+            input: {
+                param: {
+                    id: string;
+                };
+            } & {
+                json: {
+                    done: boolean;
+                };
+            };
+        } & {
             output: {
                 code: "VALIDATION_FAILED";
                 readonly issues: readonly ({
@@ -133,17 +157,23 @@ export type AppType = import('hono').Hono<
     };
 } & {
     "/api/tasks/:id": {
-        $delete: {
+        $delete: ({
             input: {
                 param: {
                     id: string;
                 };
             } & Record<never, never>;
-        } & ({
+        } & {
             output: undefined;
             outputFormat: "body";
             status: 204;
-        } | {
+        }) | ({
+            input: {
+                param: {
+                    id: string;
+                };
+            } & Record<never, never>;
+        } & {
             output: {
                 message: string;
             };
@@ -153,13 +183,13 @@ export type AppType = import('hono').Hono<
     };
 } & {
     "/api/window/title": {
-        $post: {
+        $post: ({
             input: Record<never, never> & {
                 json: {
                     title: string;
                 };
             };
-        } & ({
+        } & {
             output: {
                 code: "VALIDATION_FAILED";
                 readonly issues: readonly ({
@@ -192,7 +222,13 @@ export type AppType = import('hono').Hono<
             };
             outputFormat: "json";
             status: 400;
-        } | {
+        }) | ({
+            input: Record<never, never> & {
+                json: {
+                    title: string;
+                };
+            };
+        } & {
             output: {
                 title: string;
             };
@@ -200,6 +236,4 @@ export type AppType = import('hono').Hono<
             status: 200;
         });
     };
-},
-  "/"
->;
+}, "/">;
