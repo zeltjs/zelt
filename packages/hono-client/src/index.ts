@@ -20,3 +20,5 @@ export type {
 export { GeneratorService, ZeltHonoClientGenerationError } from './generator';
 export type { HonoClientPluginOptions } from './plugin.lib';
 export { honoClientPlugin } from './plugin.lib';
+export type { ValibotPluginOptions } from './valibot-plugin.lib';
+export { valibotPlugin } from './valibot-plugin.lib';
