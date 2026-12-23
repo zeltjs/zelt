@@ -1,0 +1,9 @@
+{
+  "executors": {
+    "eslint": {
+      "implementation": "./eslint-workspace.mjs",
+      "batchImplementation": "./eslint-workspace.mjs#batch",
+      "schema": "./eslint-schema.json"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "type": "object",
+  "properties": {
+    "isolated": { "type": "boolean", "default": false }
+  },
+  "additionalProperties": false
+}

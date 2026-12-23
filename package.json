@@ -13,20 +13,21 @@
     "check:no-neverthrow-leak": "grep -r 'neverthrow' packages/*/dist/*.d.ts 2>/dev/null && echo 'WARN: neverthrow leaked to public API' || true",
     "format": "biome check --write --unsafe .",
     "format:check": "biome check .",
-    "lint": "pnpm lint:packages && eslint . --ignore-pattern 'packages/**' --ignore-pattern 'examples/**' && oxlint . && pnpm lint:core-layers",
+    "lint": "nx run-many -t lint:eslint --batch && eslint . --ignore-pattern 'packages/**' --ignore-pattern 'examples/**' && oxlint . && pnpm lint:core-layers",
     "lint:core-layers": "depcruise --config dependency-cruiser.config.cjs --output-type err packages/core/src",
     "lint:cycle": "madge --circular --extensions ts --exclude '/[.](typebuild|artifacts)/' packages/",
     "lint:fix": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js . --fix && oxlint . --fix",
     "knip": "knip",
     "codepolicy": "time codepolicy --filter=all 2>&1 | tee codepolicy.log",
-    "test": "pnpm run test:prepare && vitest run",
+    "test": "pnpm run test:prepare && pnpm run test:built",
+    "test:built": "vitest run",
     "test:prepare": "node scripts/prepare-vitest.mjs",
     "test:integration": "./integration/scripts/run-tests.sh dist",
     "verify:txiki": "node scripts/verify-txiki-runtime.mjs",
     "verify:tinyjs": "node scripts/verify-tinyjs-desktop.mjs",
-    "test:runtime-contracts": "node --test scripts/verify-workspace-cli-bins.test.mjs scripts/verify-decorator-positions.test.mjs scripts/verify-dist-runtime-contracts.test.mjs scripts/verify-dist-tree-shaking.test.mjs scripts/pure-class-decorators.test.mjs scripts/verify-portable-context.test.mjs scripts/resolve-txiki-runtime.test.mjs scripts/prepare-integration-deps.test.mjs scripts/typecheck-project.test.mjs scripts/distribution-cache.test.mjs scripts/verify-inspection-entries.test.mjs",
+    "test:runtime-contracts": "node --test scripts/eslint-workspace.test.mjs scripts/verify-workspace-cli-bins.test.mjs scripts/verify-decorator-positions.test.mjs scripts/verify-dist-runtime-contracts.test.mjs scripts/verify-dist-tree-shaking.test.mjs scripts/pure-class-decorators.test.mjs scripts/verify-portable-context.test.mjs scripts/resolve-txiki-runtime.test.mjs scripts/prepare-integration-deps.test.mjs scripts/typecheck-project.test.mjs scripts/distribution-cache.test.mjs scripts/verify-inspection-entries.test.mjs",
     "typecheck": "node scripts/typecheck-workspace.mjs",
-    "precommit": "pnpm nx run @zeltjs/eslint-plugin:build && ./scripts/format-staged.sh && pnpx lint-staged && pnpm typecheck && pnpm lint:cycle && pnpm build && pnpm test:runtime-contracts && pnpm verify-dist:runtime-contracts && pnpm lint && pnpm --filter '@examples/*' typecheck && pnpm verify-generated:openapi && pnpm verify-generated:studio-snapshot && pnpm --filter website verify:docs && pnpm verify-dist && pnpm verify-dist:tree-shaking && pnpm check:no-neverthrow-leak && pnpm throw-trace && pnpm test && npx precommit-verify save",
+    "precommit": "pnpm nx run @zeltjs/eslint-plugin:build && ./scripts/format-staged.sh && lint-staged && node scripts/typecheck-workspace.mjs --precommit && pnpm lint:cycle && pnpm test:runtime-contracts && pnpm verify-dist:runtime-contracts && pnpm lint && pnpm verify-generated:openapi && pnpm verify-generated:studio-snapshot --prepared && pnpm --filter website verify:docs && pnpm verify-dist && pnpm verify-dist:tree-shaking && pnpm check:no-neverthrow-leak && pnpm throw-trace && pnpm run test:built && npx precommit-verify save",
     "prepare": "pnpx lefthook install",
     "codepolicy:diff": "time codepolicy --filter=diff 2>&1 | tee codepolicy.diff.log",
     "throw-trace": "./scripts/throw-trace.sh",
@@ -36,6 +37,34 @@
     "verify-generated:openapi": "pnpm --filter @examples/hello generate:openapi && git diff --exit-code -- examples/hello/generated/openapi.json",
     "verify-generated:studio-snapshot": "./scripts/verify-generated-studio-snapshot.sh",
     "lint:packages": "nx run-many -t lint --parallel=2"
+  },
+  "nx": {
+    "includedScripts": [],
+    "targets": {
+      "precommit-workspace": {
+        "executor": "nx:noop",
+        "dependsOn": [
+          {
+            "projects": [
+              "*"
+            ],
+            "target": "build"
+          },
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "distribution"
+          },
+          {
+            "projects": [
+              "@examples/*"
+            ],
+            "target": "typecheck"
+          }
+        ]
+      }
+    }
   },
   "devDependencies": {
     "@9wick/eslint-plugin-strict-type-rules": "^1.5.0",
@@ -83,5 +112,6 @@
     "onlyBuiltDependencies": [
       "better-sqlite3"
     ]
-  }
+  },
+  "executors": "./scripts/eslint-executors.json"
 }
