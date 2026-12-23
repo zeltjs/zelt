@@ -1,18 +1,16 @@
 import type { Position } from '@zeltjs/decorator-metadata/inspect';
 import { resolveImportRef } from '@zeltjs/decorator-metadata/inspect';
-import type { Expression } from 'typescript';
+import type { Expression, Type } from 'typescript';
 
 type TypeScriptModule = typeof import('typescript');
 type TSProgram = import('typescript').Program;
 type TSSourceFile = import('typescript').SourceFile;
 type TSParameterDeclaration = import('typescript').ParameterDeclaration;
-type TSCallExpression = import('typescript').CallExpression;
 
 export type HttpRequestSchema = {
   readonly expression: Expression;
-  readonly target: 'json' | 'form';
+  readonly optionsType: Type | undefined;
 };
-type ValidationTarget = HttpRequestSchema['target'];
 
 const findParameterAtPosition = (
   sourceFile: TSSourceFile,
@@ -25,31 +23,6 @@ const findParameterAtPosition = (
     return ts.forEachChild(node, visit);
   };
   return visit(sourceFile);
-};
-
-const extractTargetFromObjectLiteral = (
-  arg: import('typescript').ObjectLiteralExpression,
-  ts: TypeScriptModule,
-): ValidationTarget => {
-  for (const prop of arg.properties) {
-    if (
-      ts.isPropertyAssignment(prop) &&
-      ts.isIdentifier(prop.name) &&
-      prop.name.text === 'target' &&
-      ts.isStringLiteral(prop.initializer)
-    ) {
-      return prop.initializer.text === 'form' ? 'form' : 'json';
-    }
-  }
-  return 'json';
-};
-
-const extractTarget = (expr: TSCallExpression, ts: TypeScriptModule): ValidationTarget => {
-  const arg = expr.arguments[1];
-  if (!arg) return 'json';
-  const options = unwrap(ts, arg);
-  if (ts.isObjectLiteralExpression(options)) return extractTargetFromObjectLiteral(options, ts);
-  return 'json';
 };
 
 const unwrap = (ts: TypeScriptModule, expr: Expression): Expression =>
@@ -69,7 +42,12 @@ const inspectInitializer = (program: TSProgram, ts: TypeScriptModule, init: Expr
   const ref = resolveImportRef({ ts, program }, unwrap(ts, call.expression));
   if (ref?.specifier !== '@zeltjs/core' || ref.exportName !== 'request') return undefined;
   const arg = call.arguments[0];
-  return arg ? { expression: unwrap(ts, arg), target: extractTarget(call, ts) } : undefined;
+  if (!arg) return undefined;
+  const options = call.arguments[1];
+  return {
+    expression: unwrap(ts, arg),
+    optionsType: options && program.getTypeChecker().getTypeAtLocation(options),
+  };
 };
 
 export const inspectRequestSchemas = (

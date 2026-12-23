@@ -131,6 +131,11 @@ const buildRequestBody = async (
 ): Promise<Operation | undefined> => {
   if (isNoBodyMethod(route.method)) return undefined;
   if (ref.kind === 'none') return undefined;
+  if (!ref.target) {
+    throw new Error(
+      `Cannot determine request target for ${controller.name}.${route.methodName}. Use a literal 'json' or 'form' target.`,
+    );
+  }
   if (!schemaAdapter) {
     throw new Error(
       `Controller ${controller.name}.${route.methodName} uses request() but no schemaAdapter was provided to generateOpenApi`,

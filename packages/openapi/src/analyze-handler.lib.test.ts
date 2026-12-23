@@ -20,10 +20,24 @@ const analyzeSource = (source: string) => {
   const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
   const param = findFirstParameter(sourceFile);
   const pos = ts.getLineAndCharacterOfPosition(sourceFile, param.getStart(sourceFile));
-  const options = { noLib: true, noResolve: true };
+  const core = ts.createSourceFile(
+    '/virtual/core.ts',
+    `
+    declare module '@zeltjs/core' {
+      export function request(schema: unknown, options?: { target?: 'json' | 'form' }): unknown;
+    }
+  `,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const options = { noLib: true, noResolve: true, strict: true };
   const host = ts.createCompilerHost(options);
-  host.getSourceFile = (path) => (path === fileName ? sourceFile : undefined);
-  const program = ts.createProgram([fileName], options, host);
+  const sources = new Map([
+    [fileName, sourceFile],
+    [core.fileName, core],
+  ]);
+  host.getSourceFile = (path) => sources.get(path);
+  const program = ts.createProgram([...sources.keys()], options, host);
 
   return resolveRequestSchemaRef(program, ts, [
     {
@@ -85,6 +99,30 @@ describe('resolveRequestSchemaRef', () => {
       exportName: 'Body',
       target: 'form',
     });
+  });
+
+  it.each([
+    ["{ target: 'form' } as const", 'form'],
+    ["{ target: 'form' } satisfies Options", 'form'],
+    ['formOptions', 'form'],
+    ["{ target: 'form', ...jsonOptions }", 'json'],
+    ["{ ...jsonOptions, target: 'form' }", 'form'],
+    ['getOptions()', 'form'],
+    ['{}', 'json'],
+    ['dynamic', undefined],
+    ["{ target: 'form', ...dynamic }", undefined],
+  ])('uses the inferred target for %s', (options, target) => {
+    const ref = analyzeSource(`
+      import { request } from '@zeltjs/core';
+      type Options = { target: 'form' | 'json' };
+      const Schema = {};
+      const formOptions = { target: 'form' } as const;
+      const jsonOptions = { target: 'json' } as const;
+      declare const dynamic: Options;
+      declare function getOptions(): typeof formOptions;
+      class Controller { create(req = request(Schema, ${options})) {} }
+    `);
+    expect(ref).toMatchObject({ kind: 'valibot-named', target });
   });
 
   it('ignores local functions named request()', () => {
