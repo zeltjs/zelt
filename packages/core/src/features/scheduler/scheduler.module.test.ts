@@ -23,6 +23,7 @@ describe('createApp with schedulers', () => {
       await readyApp.shutdown();
       readyApp = undefined;
     }
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -75,6 +76,62 @@ describe('createApp with schedulers', () => {
 
     await vi.advanceTimersByTimeAsync(1000);
     expect(taskFn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['throw', 'reject'])(
+    'logs a job failure (%s) and runs again on schedule',
+    async (mode) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const failure = new Error('relay failed');
+
+      @Scheduled()
+      class RelayScheduler {
+        @Cron('* * * * * *')
+        relay() {
+          if (mode === 'throw') throw failure;
+          return Promise.reject(failure);
+        }
+      }
+
+      readyApp = await createApp([scheduler([RelayScheduler])]).createRuntime();
+      await readyApp.scheduler.startScheduler();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(log).toHaveBeenCalledOnce();
+      expect(JSON.parse(log.mock.calls.flat().join(''))).toMatchObject({
+        level: 'error',
+        message: 'Scheduled job failed',
+        scheduler: 'RelayScheduler',
+        jobName: 'relay',
+        cronExpression: '* * * * * *',
+        error: { message: failure.message },
+      });
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(log).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('keeps scheduling when reporting a job failure throws', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementationOnce(() => {
+      throw new Error('transport failed');
+    });
+    const run = vi.fn().mockRejectedValueOnce(new Error('job failed'));
+
+    @Scheduled()
+    class TestScheduler {
+      @Cron('* * * * * *')
+      runJob() {
+        return run();
+      }
+    }
+
+    readyApp = await createApp([scheduler([TestScheduler])]).createRuntime();
+    await readyApp.scheduler.startScheduler();
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(log).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   it('stopScheduler() stops scheduled tasks', async () => {

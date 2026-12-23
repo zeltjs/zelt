@@ -97,6 +97,10 @@ The scheduler is **not started automatically** when the app becomes ready. This 
 - Control scheduler lifecycle independently from the server
 - Conditionally enable scheduling based on environment
 
+### Job failures
+
+If a job throws or returns a promise that rejects, Zelt logs `Scheduled job failed` through the built-in logger with the scheduler class, method name, cron expression, and error. The job runs again at its next scheduled time.
+
 ## Decorator Reference
 
 ### @Cron
