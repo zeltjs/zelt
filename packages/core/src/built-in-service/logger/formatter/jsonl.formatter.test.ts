@@ -60,4 +60,31 @@ describe('JsonlFormatter', () => {
     const result = formatter.format(entry);
     expect(result).toContain('[Circular]');
   });
+
+  it('projects nested errors uniformly and preserves other JSON values', () => {
+    const error = new Error('failed');
+    error.cause = error;
+    const date = new Date('2026-05-09T12:00:00.000Z');
+    const line = new JsonlFormatter().format({
+      level: 'error',
+      message: 'test',
+      timestamp: date.toISOString(),
+      context: {
+        date,
+        details: [new AggregateError([error], 'cleanup'), 42n],
+      },
+    });
+
+    expect(JSON.parse(line)).toMatchObject({
+      date: date.toISOString(),
+      details: [
+        {
+          name: 'AggregateError',
+          message: 'cleanup',
+          raw: expect.stringContaining('failed'),
+        },
+        '42',
+      ],
+    });
+  });
 });

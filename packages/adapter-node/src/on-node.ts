@@ -1,4 +1,3 @@
-import { inspect } from 'node:util';
 import type {
   ConfigClass,
   ConfiguredFeature,
@@ -51,7 +50,7 @@ export async function onNode<const F extends readonly ConfiguredFeature[]>(
 
   const gracefulShutdown = (): void => {
     void readyApp.shutdown().catch((error: unknown) => {
-      logger.error('Node application shutdown failed', { error: inspect(error, { depth: null }) });
+      logger.error('Node application shutdown failed', { error });
     });
   };
   readyApp.registerShutdown(

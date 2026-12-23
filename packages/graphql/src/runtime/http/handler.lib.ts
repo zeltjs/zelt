@@ -97,22 +97,13 @@ const classifyFieldError = (error: GraphQLError): ClassifiedFieldError => {
   };
 };
 
-const logErrorDetails = ({ name, message, stack }: Error) => ({ name, message, stack });
-
 const reportInternalError = (
   logger: LoggerService,
   { error, cause }: Extract<ClassifiedFieldError, { kind: 'internal' }>,
 ): void => {
   const path = error.path;
   try {
-    const reason: unknown = cause.cause;
-    logger.error('GraphQL field execution failed', {
-      path,
-      error: {
-        ...logErrorDetails(cause),
-        cause: reason instanceof Error ? logErrorDetails(reason) : reason,
-      },
-    });
+    logger.error('GraphQL field execution failed', { path, error: cause });
   } catch (loggingError) {
     try {
       globalThis.console.error('GraphQL error logging failed', loggingError, {

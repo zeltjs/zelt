@@ -462,6 +462,9 @@ importers:
       hono:
         specifier: 'catalog:'
         version: 4.13.16
+      node-inspect-extracted:
+        specifier: 3.3.6
+        version: 3.3.6
     devDependencies:
       '@needle-di/core':
         specifier: 'catalog:'
@@ -9639,6 +9642,10 @@ packages:
     resolution: {integrity: sha512-FpNzOLFACKG0oRBYbZ5WOeWD1EqRTIWX90MaRIWTO18lVYPx8fqIjrdS3pihjnCkSmgop6zVGkSqg1vXZLksuw==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     hasBin: true
+
+  node-inspect-extracted@3.3.6:
+    resolution: {integrity: sha512-F4Wf4hTydqpJjxMhRDkSxOK74WB/ELW9CxRYGXiIn4uBDyMSb/APUunVONojANSI/ecQEqbqVx9PLE8bv8Lh0g==}
+    engines: {node: '>=14'}
 
   node-int64@0.4.0:
     resolution: {integrity: sha512-O5lz91xSOeoXP6DulyHfllpq+Eg00MWitZIbtPfoSEvqIHdl5gfcY6hYzDWnj0qD5tz52PI08u9qUvSVeUBeHw==}
@@ -22105,6 +22112,8 @@ snapshots:
       tinyglobby: 0.2.17
       undici: 8.12.3
       which: 7.0.0
+
+  node-inspect-extracted@3.3.6: {}
 
   node-int64@0.4.0: {}
 
