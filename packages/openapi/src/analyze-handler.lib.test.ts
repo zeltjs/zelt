@@ -76,7 +76,7 @@ describe('resolveRequestSchemaRef', () => {
       import * as core from '@zeltjs/core';
       import { Body as Input } from './schema';
       class Controller {
-        create(req = ((core.request)((Input), {target:'form'}))) {}
+        create(req = ((core.request)((Input), (({ target: 'form' }))))) {}
       }
     `);
     expect(ref).toEqual({

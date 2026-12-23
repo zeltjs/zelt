@@ -47,7 +47,8 @@ const extractTargetFromObjectLiteral = (
 const extractTarget = (expr: TSCallExpression, ts: TypeScriptModule): ValidationTarget => {
   const arg = expr.arguments[1];
   if (!arg) return 'json';
-  if (ts.isObjectLiteralExpression(arg)) return extractTargetFromObjectLiteral(arg, ts);
+  const options = unwrap(ts, arg);
+  if (ts.isObjectLiteralExpression(options)) return extractTargetFromObjectLiteral(options, ts);
   return 'json';
 };
 

@@ -1,8 +1,8 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { clearProgramCache } from '@zeltjs/decorator-metadata/inspect';
 import type { BuildContext } from './config/config.types';
 import { GENERATED_FILE_HEADER_MARKER } from './outputs-ledger.lib';
+import { writeIfChanged } from './write-if-changed.lib';
 
 export const createTsconfigResolver = (cwd: string) => {
   const prepared = new Set<string>();
@@ -26,7 +26,6 @@ export const writeGeneratedTypeScript = async (
   content: string,
 ): Promise<void> => {
   const path = resolve(ctx.cwd, filename);
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `// ${GENERATED_FILE_HEADER_MARKER}\n${content}`, 'utf8');
+  await writeIfChanged(path, `// ${GENERATED_FILE_HEADER_MARKER}\n${content}`);
   ctx.registerGeneratedFile(path);
 };
