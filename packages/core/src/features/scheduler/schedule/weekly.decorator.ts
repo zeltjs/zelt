@@ -1,6 +1,7 @@
 import { createMethodDecorator } from '@zeltjs/decorator-metadata';
 
 import { ZeltDecoratorUsageError } from '../../../kernel';
+import type { ScheduleOverlapPolicy } from '../scheduler.types';
 
 type DayOfWeek = 'sunday' | 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday';
 
@@ -9,6 +10,7 @@ type WeeklyOptions = {
   readonly hour: number;
   readonly minute?: number;
   readonly tz?: string;
+  readonly overlap?: ScheduleOverlapPolicy;
 };
 
 const dayToCron: Record<DayOfWeek, string> = {
@@ -31,6 +33,7 @@ export const Weekly = (options: WeeklyOptions) => {
       decorator: 'Schedule' as const,
       cronExpression,
       ...(options.tz !== undefined ? { timezone: options.tz } : {}),
+      ...(options.overlap !== undefined ? { overlap: options.overlap } : {}),
     } as const,
     {
       rejectStatic: () =>

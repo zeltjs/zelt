@@ -37,7 +37,7 @@ export class SchedulerFeature extends Feature<'scheduler', SchedulerCapabilities
         if (!runner.isRunning()) await runner.startup();
       },
       stopScheduler: async () => {
-        if (runner.isRunning()) await runner.shutdown();
+        await runner.shutdown();
       },
       isSchedulerRunning: () => runner.isRunning(),
       getSchedulerJobs: () => runner.getJobs(),

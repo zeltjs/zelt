@@ -32,6 +32,17 @@ describe('@Cron', () => {
     expect(schedules[0]?.timezone).toBe('Asia/Tokyo');
   });
 
+  it('supports overlap option', () => {
+    @Scheduled()
+    class TestScheduler {
+      @Cron('0 3 * * *', { overlap: 'skip' })
+      task() {}
+    }
+
+    const schedules = getScheduleMetadata(TestScheduler);
+    expect(schedules[0]?.overlap).toBe('skip');
+  });
+
   it('throws when applied to static method', () => {
     expect(() => {
       @Scheduled()

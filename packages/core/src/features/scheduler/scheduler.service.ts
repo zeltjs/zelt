@@ -1,5 +1,6 @@
 import { Container } from '@needle-di/core';
-import { Injectable, inject, LifecycleManager, resolve } from '../../kernel';
+import { LoggerService } from '../../built-in-service';
+import { ContextRuntimeService, Injectable, inject, LifecycleManager, resolve } from '../../kernel';
 import type { SchedulerClass } from './scheduler.types';
 import type { SchedulerRunner } from './scheduler-runner.lib';
 import { createSchedulerRunner } from './scheduler-runner.lib';
@@ -16,12 +17,14 @@ export class SchedulerService {
   constructor(
     private readonly container: Container = inject(Container),
     lifecycleManager: LifecycleManager = inject(LifecycleManager),
+    private readonly logger: LoggerService = inject(LoggerService),
+    private readonly contextRuntime: ContextRuntimeService = inject(ContextRuntimeService),
   ) {
     lifecycleManager.register({
       startup: (): void => {},
       shutdown: async (): Promise<void> => {
         for (const runner of this.runners) {
-          if (runner.isRunning()) await runner.shutdown();
+          await runner.shutdown();
         }
       },
     });
@@ -31,7 +34,24 @@ export class SchedulerService {
     const resolver = {
       get: <T extends object>(cls: new (...args: never[]) => T): T => resolve(this.container, cls),
     };
-    const runner = createSchedulerRunner(schedulers, resolver);
+    const runner = createSchedulerRunner(schedulers, resolver, {
+      contextMode: this.contextRuntime.mode,
+      onFailure: ({ schedulerName, jobName, cronExpression }, error) => {
+        this.logger.error('Scheduled job failed', {
+          schedulerName,
+          jobName,
+          cronExpression,
+          error,
+        });
+      },
+      onOverlap: ({ schedulerName, jobName, cronExpression }) => {
+        this.logger.warn('Scheduled job skipped because previous run is still active', {
+          schedulerName,
+          jobName,
+          cronExpression,
+        });
+      },
+    });
     this.runners.push(runner);
     return runner;
   }

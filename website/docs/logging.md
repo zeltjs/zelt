@@ -56,6 +56,20 @@ logger.info('Order processed', { orderId, userId, duration: 150 });
 // Output: 13:45:23 INFO  Order processed {"orderId":"123","userId":"456","duration":150}
 ```
 
+### Logging Errors
+
+Pass raw `Error` instances directly in the context object so custom formatters can inspect them:
+
+```typescript
+import { inject, Logger } from '@zeltjs/core';
+const logger = inject(Logger);
+const error = new Error('Connection timed out');
+// ---cut---
+logger.error('Failed to process order', { error });
+```
+
+The built-in `JsonlFormatter` and `PrettyFormatter` serialize `Error` values using only standard fields (`name`, `message`, `stack`, and bounded `cause` / `AggregateError.errors`). Arbitrary custom properties on error subclasses (such as HTTP client configs or sockets) are intentionally omitted to avoid accidental secret or large-object leakage. To customize how errors are formatted, provide a custom `LoggerFormatter`.
+
 ## Child Loggers
 
 Create child loggers with bound context that persists across all log calls:

@@ -39,4 +39,15 @@ describe('@Hourly', () => {
     const schedules = getScheduleMetadata(TestScheduler);
     expect(schedules[0]?.timezone).toBe('Europe/London');
   });
+
+  it('supports overlap option', () => {
+    @Scheduled()
+    class TestScheduler {
+      @Hourly({ overlap: 'skip' })
+      task() {}
+    }
+
+    const schedules = getScheduleMetadata(TestScheduler);
+    expect(schedules[0]?.overlap).toBe('skip');
+  });
 });

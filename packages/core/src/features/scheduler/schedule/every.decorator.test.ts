@@ -29,4 +29,15 @@ describe('@Every', () => {
     expect(schedules).toHaveLength(1);
     expect(schedules[0]?.cronExpression).toBe('*/30 * * * * *');
   });
+
+  it('supports overlap option', () => {
+    @Scheduled()
+    class TestScheduler {
+      @Every({ seconds: 5, overlap: 'skip' })
+      task() {}
+    }
+
+    const schedules = getScheduleMetadata(TestScheduler);
+    expect(schedules[0]?.overlap).toBe('skip');
+  });
 });
