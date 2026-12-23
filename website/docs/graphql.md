@@ -1052,6 +1052,37 @@ allowed alongside a mutation field. Requests over the limit return
 `allowMultipleMutations: true` in `graphql({ path, resolvers, allowMultipleMutations: true })`
 to allow multiple root mutation fields on that endpoint.
 
+### Persisted queries
+
+Pass a map of document IDs to GraphQL source strings to restrict an HTTP endpoint
+to registered documents. You can use GraphQL Code Generator's `persisted-documents.json`
+directly. Deploy the map with the server before clients start sending new IDs.
+
+```ts
+declare const isProduction: boolean;
+declare const resolvers: import('@zeltjs/graphql').GraphqlOptions['resolvers'];
+// ---cut---
+import { graphql } from '@zeltjs/graphql';
+
+const documents = {
+  viewer: 'query Viewer($id: String!) { user(id: $id) { name } }',
+  health: 'query Health { __typename }',
+};
+
+graphql({
+  path: '/graphql',
+  resolvers,
+  persistedQueries: isProduction ? documents : undefined,
+});
+```
+
+Send `{ "documentId": "viewer", "variables": { "id": "1" } }` by POST or
+`GET /graphql?documentId=health` for a query without required variables.
+Use the actual key from the map in place of `viewer`. Both methods support
+`operationName` and `variables`. Unknown IDs and requests containing `query`
+return HTTP 400. An empty map blocks all operations. Omit `persistedQueries`
+or set it to `undefined` to accept regular GraphQL requests.
+
 ## Query and mutation results
 
 A query can return ordinary data without an `id` or a model declaration.

@@ -1060,6 +1060,37 @@ HTTP レベルの処理は `graphql-http`、実行は `graphql-js` に準拠し�
 複数のルートフィールドを許可するには、対象のエンドポイントを
 `graphql({ path, resolvers, allowMultipleMutations: true })` で設定します。
 
+### Persisted Query
+
+HTTP エンドポイントで登録済みの操作だけを許可するには、ID をキー、GraphQL の本文を値とする対応表を渡します。
+GraphQL Code Generator が生成する `persisted-documents.json` をそのまま使えます。
+クライアントが新しい ID を送信し始める前に、対応表をサーバーにデプロイしてください。
+
+```ts
+declare const isProduction: boolean;
+declare const resolvers: import('@zeltjs/graphql').GraphqlOptions['resolvers'];
+// ---cut---
+import { graphql } from '@zeltjs/graphql';
+
+const documents = {
+  viewer: 'query Viewer($id: String!) { user(id: $id) { name } }',
+  health: 'query Health { __typename }',
+};
+
+graphql({
+  path: '/graphql',
+  resolvers,
+  persistedQueries: isProduction ? documents : undefined,
+});
+```
+
+POST では `{ "documentId": "viewer", "variables": { "id": "1" } }` を送ります。
+必須の変数がない Query なら `GET /graphql?documentId=health` でも実行できます。
+`viewer` は対応表のキーに置き換えてください。どちらも `operationName` と `variables` を指定できます。
+未登録の ID や `query` を含むリクエストには HTTP 400 を返します。
+空の対応表を渡すとすべての操作を拒否します。`persistedQueries` を省略するか
+`undefined` にすると、通常の GraphQL リクエストを受け付けます。
+
 ## Query と Mutation の戻り値
 
 Query は `id` や model 定義がなくても通常の値を返せます。
