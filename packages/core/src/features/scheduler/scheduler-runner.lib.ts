@@ -17,9 +17,29 @@ export type SchedulerRunner = Lifecycle & {
   readonly getJobs: () => readonly JobInfo[];
 };
 
+type JobFailure = {
+  readonly scheduler: string;
+  readonly jobName: string;
+  readonly cronExpression: string;
+  readonly error: unknown;
+};
+
+const runJob = async (run: () => unknown, onFailure: (error: unknown) => void): Promise<void> => {
+  try {
+    await run();
+  } catch (error) {
+    try {
+      onFailure(error);
+    } catch {
+      // A failed log write must not turn the job failure into an unhandled rejection.
+    }
+  }
+};
+
 export const createSchedulerRunner = (
   schedulerClasses: readonly SchedulerClass[],
   resolver: Resolver,
+  onFailure: (failure: JobFailure) => void,
 ): SchedulerRunner => {
   const jobs: Cron[] = [];
   const jobInfos: JobInfo[] = [];
@@ -45,17 +65,19 @@ export const createSchedulerRunner = (
           continue;
         }
 
-        const cronOptions = schedule.timezone !== undefined ? { timezone: schedule.timezone } : {};
-        const job = new Cron(schedule.cronExpression, cronOptions, () => {
-          void Promise.resolve(method.call(instance));
-        });
+        const { cronExpression, timezone } = schedule;
+        const cronOptions = timezone !== undefined ? { timezone } : {};
+        const jobName = String(methodName);
+        const job = new Cron(cronExpression, cronOptions, () =>
+          runJob(
+            () => method.call(instance),
+            (error) =>
+              onFailure({ scheduler: schedulerClass.name, jobName, cronExpression, error }),
+          ),
+        );
 
         jobs.push(job);
-        jobInfos.push({
-          name: String(methodName),
-          cronExpression: schedule.cronExpression,
-          timezone: schedule.timezone,
-        });
+        jobInfos.push({ name: jobName, cronExpression, timezone });
       }
     }
 

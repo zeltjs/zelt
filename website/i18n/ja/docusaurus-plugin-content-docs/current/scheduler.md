@@ -97,6 +97,10 @@ schedulerはappがreadyになっても**自動的には起動しません**。�
 - schedulerのライフサイクルをサーバーとは独立して制御する
 - 環境に応じて条件付きでschedulingを有効化する
 
+### ジョブの失敗 {#job-failures}
+
+ジョブが例外を投げた場合や、返した Promise が reject された場合、Zelt は組み込みロガーで `Scheduled job failed` を記録します。ログにはスケジューラのクラス名、メソッド名、cron 式、エラーが含まれます。失敗したジョブも次の予定時刻に再び実行されます。
+
 ## デコレータリファレンス {#decorator-reference}
 
 ### @Cron {#cron}
