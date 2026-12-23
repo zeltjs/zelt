@@ -1,6 +1,6 @@
 import { Container } from '@needle-di/core';
 import { LoggerService } from '../../built-in-service';
-import { Injectable, inject, LifecycleManager, resolve } from '../../kernel';
+import { ContextRuntimeService, Injectable, inject, LifecycleManager, resolve } from '../../kernel';
 import type { SchedulerClass } from './scheduler.types';
 import type { SchedulerRunner } from './scheduler-runner.lib';
 import { createSchedulerRunner } from './scheduler-runner.lib';
@@ -18,6 +18,7 @@ export class SchedulerService {
     private readonly container: Container = inject(Container),
     lifecycleManager: LifecycleManager = inject(LifecycleManager),
     private readonly logger: LoggerService = inject(LoggerService),
+    private readonly contextRuntime: ContextRuntimeService = inject(ContextRuntimeService),
   ) {
     lifecycleManager.register({
       startup: (): void => {},
@@ -34,6 +35,7 @@ export class SchedulerService {
       get: <T extends object>(cls: new (...args: never[]) => T): T => resolve(this.container, cls),
     };
     const runner = createSchedulerRunner(schedulers, resolver, {
+      contextMode: this.contextRuntime.mode,
       onFailure: ({ schedulerName, jobName, cronExpression }, error) => {
         this.logger.error('Scheduled job failed', {
           schedulerName,

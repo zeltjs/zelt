@@ -1,6 +1,7 @@
 import { Cron } from 'croner';
 
-import type { Lifecycle } from '../../kernel';
+import type { ContextMode, ContextStorage, Lifecycle } from '../../kernel';
+import { ContextRuntimeService, createContextStorage } from '../../kernel';
 import type { ScheduleOverlapPolicy, SchedulerClass } from './scheduler.types';
 import { getScheduledMetadata, getScheduleMetadata } from './scheduler-metadata.lib';
 
@@ -52,11 +53,21 @@ const notifyFailure = (
   }
 };
 
+type JobRuns = { active: number };
+
+type RunState = {
+  readonly runContext: ContextStorage<symbol>;
+  readonly contextRuntime: ContextRuntimeService;
+  readonly activeRuns: Map<symbol, Promise<void>>;
+  readonly byClass: WeakMap<SchedulerClass, Map<string | symbol, JobRuns>>;
+};
+
 type CreateCronJobParams = {
   readonly invoke: () => unknown;
   readonly jobContext: ScheduledJobContext;
   readonly overlap: ScheduleOverlapPolicy | undefined;
-  readonly activeRuns: Set<Promise<void>>;
+  readonly runs: RunState;
+  readonly jobRuns: JobRuns;
   readonly callbacks: SchedulerRunnerCallbacks | undefined;
 };
 
@@ -64,31 +75,35 @@ const createCronJob = ({
   invoke,
   jobContext,
   overlap,
-  activeRuns,
+  runs,
+  jobRuns,
   callbacks,
 }: CreateCronJobParams): Cron => {
   const cronOptions = jobContext.timezone !== undefined ? { timezone: jobContext.timezone } : {};
-  let activeJobRuns = 0;
+  const { runContext, contextRuntime, activeRuns } = runs;
 
   return new Cron(jobContext.cronExpression, cronOptions, () => {
-    if (overlap === 'skip' && activeJobRuns > 0) {
+    if (overlap === 'skip' && jobRuns.active > 0) {
       notifyOverlap(callbacks, jobContext);
       return;
     }
 
-    activeJobRuns += 1;
-    let activeRun: Promise<void>;
-    activeRun = Promise.resolve()
-      .then(invoke)
+    jobRuns.active += 1;
+    const runId = Symbol();
+    const activeRun = Promise.resolve()
+      .then(() => {
+        const scope = contextRuntime.createScope();
+        return scope.run(() => runContext.run(runId, invoke));
+      })
       .then(
         () => {},
         (error: unknown) => notifyFailure(callbacks, jobContext, error),
       )
       .finally(() => {
-        activeJobRuns -= 1;
-        activeRuns.delete(activeRun);
+        jobRuns.active -= 1;
+        activeRuns.delete(runId);
       });
-    activeRuns.add(activeRun);
+    activeRuns.set(runId, activeRun);
     return activeRun;
   });
 };
@@ -97,7 +112,7 @@ const createCronJob = ({
 const registerSchedulerJobs = (
   schedulerClass: SchedulerClass,
   resolver: Resolver,
-  activeRuns: Set<Promise<void>>,
+  runs: RunState,
   callbacks: SchedulerRunnerCallbacks | undefined,
   jobs: Cron[],
   jobInfos: JobInfo[],
@@ -105,10 +120,14 @@ const registerSchedulerJobs = (
   if (!getScheduledMetadata(schedulerClass)) return;
 
   const instance = resolver.get(schedulerClass);
+  const byMethod = runs.byClass.get(schedulerClass) ?? new Map<string | symbol, JobRuns>();
+  runs.byClass.set(schedulerClass, byMethod);
   for (const schedule of getScheduleMetadata(schedulerClass)) {
     const method: unknown = Reflect.get(instance, schedule.methodName);
     if (typeof method !== 'function') continue;
 
+    const jobRuns = byMethod.get(schedule.methodName) ?? { active: 0 };
+    byMethod.set(schedule.methodName, jobRuns);
     const jobName = String(schedule.methodName);
     const jobContext: ScheduledJobContext = {
       schedulerName: schedulerClass.name,
@@ -126,7 +145,8 @@ const registerSchedulerJobs = (
         invoke,
         jobContext,
         overlap: schedule.overlap,
-        activeRuns,
+        runs,
+        jobRuns,
         callbacks,
       }),
     );
@@ -138,14 +158,20 @@ const registerSchedulerJobs = (
   }
 };
 
+/** @throws {TypeError} */
 export const createSchedulerRunner = (
   schedulerClasses: readonly SchedulerClass[],
   resolver: Resolver,
-  callbacks?: SchedulerRunnerCallbacks,
+  options?: SchedulerRunnerCallbacks & { readonly contextMode?: ContextMode },
 ): SchedulerRunner => {
   const jobs: Cron[] = [];
   const jobInfos: JobInfo[] = [];
-  const activeRuns = new Set<Promise<void>>();
+  const runs: RunState = {
+    runContext: createContextStorage<symbol>('zelt:scheduler-run'),
+    contextRuntime: new ContextRuntimeService(options?.contextMode),
+    activeRuns: new Map(),
+    byClass: new WeakMap(),
+  };
   let running = false;
 
   /** @throws {ZeltLifecycleStateError} */
@@ -153,7 +179,7 @@ export const createSchedulerRunner = (
     if (running) return;
 
     for (const schedulerClass of schedulerClasses) {
-      registerSchedulerJobs(schedulerClass, resolver, activeRuns, callbacks, jobs, jobInfos);
+      registerSchedulerJobs(schedulerClass, resolver, runs, options, jobs, jobInfos);
     }
 
     running = true;
@@ -166,9 +192,12 @@ export const createSchedulerRunner = (
     jobs.length = 0;
     jobInfos.length = 0;
     running = false;
-    if (activeRuns.size > 0) {
-      await Promise.allSettled(activeRuns);
+    const selfRunId = runs.runContext.get();
+    const otherRuns: Promise<void>[] = [];
+    for (const [id, run] of runs.activeRuns) {
+      if (id !== selfRunId) otherRuns.push(run);
     }
+    if (otherRuns.length > 0) await Promise.allSettled(otherRuns);
   };
 
   return {

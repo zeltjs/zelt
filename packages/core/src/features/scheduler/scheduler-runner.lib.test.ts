@@ -378,7 +378,96 @@ describe('SchedulerRunner', () => {
     }
   });
 
-  it('drains active async runs on stopScheduler() and does not duplicate jobs across restarts', async () => {
+  it.each(['sync', 'async'] as const)(
+    'allows a job to stop scheduling and wait only for other runs in %s mode',
+    async (contextMode) => {
+      const other = Promise.withResolvers<void>();
+      const self = Promise.withResolvers<void>();
+      const events: string[] = [];
+
+      @Scheduled()
+      class SelfStoppingScheduler {
+        @Cron('1 * * * * *')
+        async otherJob() {
+          events.push('other started');
+          await other.promise;
+          events.push('other finished');
+        }
+
+        @Every({ seconds: 2 })
+        async stop() {
+          if (contextMode === 'async') await Promise.resolve();
+          await runtime.scheduler.stopScheduler();
+          events.push('self stopped');
+          await self.promise;
+          events.push('self finished');
+        }
+      }
+
+      const runtime = await createApp([scheduler([SelfStoppingScheduler])], {
+        contextMode,
+      }).createRuntime();
+      readyApp = runtime;
+      await runtime.scheduler.startScheduler();
+      try {
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(runtime.scheduler.isSchedulerRunning()).toBe(false);
+        expect(events).toEqual(['other started']);
+        other.resolve();
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(events).toEqual(['other started', 'other finished', 'self stopped']);
+
+        const stopped = runtime.scheduler
+          .stopScheduler()
+          .then(() => events.push('external stopped'));
+        readyApp = undefined;
+        const shutdown = runtime.shutdown().then(() => events.push('shutdown'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(events).toEqual(['other started', 'other finished', 'self stopped']);
+        self.resolve();
+        await Promise.all([stopped, shutdown]);
+        expect(events[3]).toBe('self finished');
+      } finally {
+        other.resolve();
+        self.resolve();
+      }
+    },
+  );
+
+  it('keeps skip protection across a restart while the previous run drains', async () => {
+    const release = Promise.withResolvers<void>();
+    let started = 0;
+
+    @Scheduled()
+    class RestartScheduler {
+      @Every({ seconds: 1, overlap: 'skip' })
+      async work() {
+        started += 1;
+        await release.promise;
+      }
+    }
+
+    readyApp = await createApp([scheduler([RestartScheduler])]).createRuntime();
+    const { scheduler: jobs } = readyApp;
+    await jobs.startScheduler();
+    await vi.advanceTimersByTimeAsync(1000);
+    const stopping = jobs.stopScheduler();
+    try {
+      expect(jobs.isSchedulerRunning()).toBe(false);
+      const starting = jobs.startScheduler();
+      expect(jobs.isSchedulerRunning()).toBe(true);
+      await starting;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(started).toBe(1);
+    } finally {
+      release.resolve();
+      await stopping;
+    }
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(started).toBe(2);
+  });
+
+  it('drains active runs for both stopScheduler() callers and does not duplicate jobs across restarts', async () => {
     const events: string[] = [];
     let releaseWork: (() => void) | undefined;
 
@@ -405,13 +494,19 @@ describe('SchedulerRunner', () => {
       events.push('scheduler-stopped');
     });
 
-    await Promise.resolve();
-    expect(events).toEqual(['work-started']);
+    const second = readyApp.scheduler.stopScheduler().then(() => {
+      events.push('second-stopped');
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(events).toEqual(['work-started']);
+    } finally {
+      releaseWork?.();
+    }
+    await Promise.all([stopping, second]);
 
-    releaseWork?.();
-    await stopping;
-
-    expect(events).toEqual(['work-started', 'work-finished', 'scheduler-stopped']);
+    expect(events.slice(0, 2)).toEqual(['work-started', 'work-finished']);
+    expect(events.slice(2).sort()).toEqual(['scheduler-stopped', 'second-stopped']);
     expect(readyApp.scheduler.isSchedulerRunning()).toBe(false);
     expect(readyApp.scheduler.getSchedulerJobs()).toEqual([]);
 
