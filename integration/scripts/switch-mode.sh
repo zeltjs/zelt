@@ -7,6 +7,7 @@ INTEGRATION_DIR="$ROOT_DIR/integration"
 
 MODE="${1:-}"
 TARGET="${2:-all}"
+PREPARATION="${3:-}"
 
 if [[ -z "$MODE" ]]; then
   echo "Usage: $0 <mode> [target]"
@@ -209,7 +210,9 @@ EOF
 # Distribution generation is an explicit Nx target, including on cache hits.
 declare -A ARTIFACT_SPECS=()
 prepare_distributions() {
-  (cd "$ROOT_DIR" && pnpm nx run-many -t distribution --projects='@zeltjs/*')
+  if [[ "$PREPARATION" != --prepared ]]; then
+    (cd "$ROOT_DIR" && pnpm nx run-many -t distribution --projects='@zeltjs/*')
+  fi
   local specs
   specs=$(run_at_root node --input-type=module - "$MODE" "${PACKAGES[@]}" <<'NODE'
 import { materializeDistribution } from './scripts/pack-distribution.mjs';

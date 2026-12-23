@@ -8,7 +8,8 @@
     "build": "zelt build --config zelt.config.ts",
     "dev": "pnpm build && tinyjs dev",
     "package": "pnpm build && tinyjs build",
-    "typecheck": "pnpm generate:client && tsc --noEmit",
+    "typecheck": "pnpm generate:client && pnpm run typecheck:generated",
+    "typecheck:generated": "tsc --noEmit",
     "lint": "node --max-old-space-size=3072 ../../node_modules/eslint/bin/eslint.js . && oxlint ."
   },
   "dependencies": {
@@ -36,9 +37,13 @@
         ]
       },
       "typecheck": {
+        "executor": "nx:run-script",
+        "options": {
+          "script": "typecheck:generated"
+        },
         "outputs": [],
         "dependsOn": [
-          "^build"
+          "build"
         ]
       }
     }
