@@ -1,13 +1,11 @@
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-
+import { join } from 'node:path';
 import {
   ZeltDuplicatePrebuiltContributionError,
   ZeltInvalidPrebuiltContributionError,
 } from './cli.errors';
 import type { PrebuiltContribution } from './config/config.types';
 import { GENERATED_FILE_HEADER_MARKER } from './outputs-ledger.lib';
+import { writeIfChanged } from './write-if-changed.lib';
 
 const IDENTIFIER_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const RELATIVE_IMPORT_PATH_RE = /^\.\.?\/[\w\-./]+$/;
@@ -155,15 +153,6 @@ const buildModuleSource = (contributions: readonly PrebuiltContribution[]): stri
   return lines.join('\n');
 };
 
-const writeIfChanged = async (path: string, content: string): Promise<boolean> => {
-  if (existsSync(path)) {
-    const existing = await readFile(path, 'utf8');
-    if (existing === content) return false;
-  }
-  await writeFile(path, content, 'utf8');
-  return true;
-};
-
 export type WritePrebuiltModuleResult = {
   readonly changed: boolean;
 };
@@ -179,7 +168,6 @@ export const writePrebuiltModule = async (
   const deduped = dedupeContributions(contributions);
 
   const outPath = join(cwd, '.zelt', 'prebuilt.ts');
-  await mkdir(dirname(outPath), { recursive: true });
   const changed = await writeIfChanged(outPath, buildModuleSource(deduped));
   return { changed };
 };

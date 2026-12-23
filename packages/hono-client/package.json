@@ -48,6 +48,7 @@
     "@zeltjs/decorator-metadata": "workspace:*"
   },
   "devDependencies": {
+    "valibot": "catalog:",
     "@types/node": "catalog:",
     "@zeltjs/adapter-node": "workspace:*",
     "@zeltjs/cli": "workspace:*",

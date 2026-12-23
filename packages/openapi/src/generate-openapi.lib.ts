@@ -7,13 +7,12 @@ import type {
   ClassMetadata,
   InspectOptions,
   MethodInfo,
-  ParamInfo,
   TypeInfo,
 } from '@zeltjs/decorator-metadata/inspect';
 import { getOrCreateProgram, getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 
 import type { RequestSchemaRef, ValidationTarget } from './analyze-handler.lib';
-import { analyzeParamFromPosition } from './analyze-handler.lib';
+import { resolveRequestSchemaRef } from './analyze-handler.lib';
 import type { SchemaResolver } from './resolve-schema.lib';
 import { resolveValidatedSchema } from './resolve-schema.lib';
 import type { JsonSchema, SchemaAdapter } from './schema.types';
@@ -30,13 +29,6 @@ export type RouteInfo = {
 };
 
 export type ControllerClass = new (...args: never[]) => object;
-
-type InspectableClass = new (...args: unknown[]) => object;
-
-function toInspectableClass(cls: ControllerClass): InspectableClass;
-function toInspectableClass(cls: ControllerClass): unknown {
-  return cls;
-}
 
 export type ControllerRouteInfo = {
   readonly basePath: string;
@@ -128,28 +120,6 @@ const isNoBodyMethod = (method: string): boolean => method === 'GET' || method =
 const targetToContentType = (target: ValidationTarget): string =>
   target === 'form' ? 'multipart/form-data' : 'application/json';
 
-const resolveRequestSchemaRef = (
-  methodInfo: MethodInfo | undefined,
-  program: TSProgram,
-  ts: TypeScriptModule,
-): RequestSchemaRef => {
-  if (!methodInfo) return { kind: 'none' };
-  for (const param of methodInfo.params) {
-    const ref = analyzeParamFromMaybePos(param, program, ts);
-    if (ref.kind !== 'none') return ref;
-  }
-  return { kind: 'none' };
-};
-
-const analyzeParamFromMaybePos = (
-  param: ParamInfo,
-  program: TSProgram,
-  ts: TypeScriptModule,
-): RequestSchemaRef => {
-  if (!param.pos) return { kind: 'none' };
-  return analyzeParamFromPosition(program, ts, param.pos);
-};
-
 /** @throws {Error} */
 const buildRequestBody = async (
   controller: ControllerRouteInfo,
@@ -161,6 +131,11 @@ const buildRequestBody = async (
 ): Promise<Operation | undefined> => {
   if (isNoBodyMethod(route.method)) return undefined;
   if (ref.kind === 'none') return undefined;
+  if (!ref.target) {
+    throw new Error(
+      `Cannot determine request target for ${controller.name}.${route.methodName}. Use a literal 'json' or 'form' target.`,
+    );
+  }
   if (!schemaAdapter) {
     throw new Error(
       `Controller ${controller.name}.${route.methodName} uses request() but no schemaAdapter was provided to generateOpenApi`,
@@ -312,7 +287,7 @@ const buildOperation = async (
   const params = buildPathParams(pathParams);
   if (params) op['parameters'] = params;
 
-  const ref = resolveRequestSchemaRef(methodInfo, ctx.program, ctx.ts);
+  const ref = resolveRequestSchemaRef(ctx.program, ctx.ts, methodInfo?.params ?? []);
   const reqBody = await buildRequestBody(
     controller,
     route,
@@ -392,7 +367,7 @@ const resolveControllersWithMetadata = async (
       });
     }
 
-    const typeMetadataResult = await getTypeMetadata(toInspectableClass(cls), inspectOptions);
+    const typeMetadataResult = await getTypeMetadata(cls, inspectOptions);
     if (typeMetadataResult.isErr()) {
       const err = typeMetadataResult.error;
       throw new ZeltDecoratorUsageError({

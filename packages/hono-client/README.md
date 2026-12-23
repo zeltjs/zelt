@@ -74,3 +74,34 @@ const content = await generator.generateFromApp(app.http, {
   projectRoot: '.',
 });
 ```
+
+### Generate Valibot request validators
+
+Register the independent plugin in `zelt.config.ts`. The output path is relative
+to the project root. The plugin reads `tsconfig.json` unless you specify `tsconfig`.
+
+```ts
+import { valibotPlugin } from '@zeltjs/hono-client';
+
+valibotPlugin({ output: './generated/validator.ts' })
+```
+
+For a mounted controller method with a parameter like `req = request(CreateUserBody)`,
+the plugin exports `CreateUserBody` under its local name. Install the same version
+of Valibot in the client and import the generated module directly.
+
+```ts
+import * as v from 'valibot';
+import { CreateUserBody } from './generated/validator';
+
+const result = v.safeParse(CreateUserBody, formValues);
+```
+
+Use top-level controller classes and import `request` directly from `@zeltjs/core`.
+Use named, module-level schema constants, including named imports from project
+files. The generator follows referenced constants and copies their literal values,
+so keep secrets out of schemas. It supports synchronous Valibot calls, static
+object properties, arrays and literals. Inline request schemas, callbacks, async
+validators, duplicate export names for different schemas and unsupported expressions
+fail generation. Keep server-only checks on the server. Always validate incoming
+requests there, and send the original input when the schema transforms values.

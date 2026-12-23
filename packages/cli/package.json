@@ -49,6 +49,7 @@
     "distribution": "node ../../scripts/pack-distribution.mjs"
   },
   "dependencies": {
+    "@zeltjs/decorator-metadata": "workspace:*",
     "chokidar": "6.0.0",
     "citty": "0.2.2",
     "consola": "3.4.2",

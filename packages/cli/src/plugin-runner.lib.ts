@@ -1,4 +1,5 @@
 import consola from 'consola';
+import { createTsconfigResolver } from './build-files.lib';
 
 import { ZeltMultipleBuildHooksError } from './cli.errors';
 import type {
@@ -35,12 +36,13 @@ export const runPreBuildHooks = async (
   const plugins: readonly ZeltPlugin[] = config.plugins ?? [];
 
   const contributions: PrebuiltContribution[] = [];
+  const prepareTsconfig = createTsconfigResolver(options.cwd);
 
   for (const plugin of plugins) {
     if (plugin.preBuild !== undefined) {
       consola.info(`[${plugin.name}] Running preBuild hook...`);
       const context = createBuildContext(options);
-      const result = await plugin.preBuild(context);
+      const result = await plugin.preBuild({ ...context, prepareTsconfig });
       if (result !== undefined) {
         contributions.push(...result);
       }

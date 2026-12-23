@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve, sep } from 'node:path';
-
+import { readFile, rm } from 'node:fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
 import { ZeltCorruptOutputsLedgerError } from './cli.errors';
+import { writeIfChanged } from './write-if-changed.lib';
 
 // Substring shared by every zelt-generated file's header comment, regardless
 // of comment syntax (`//`, `#`, ...). sweepStaleOutputs uses its presence as
@@ -36,16 +36,9 @@ const readLedger = async (cwd: string): Promise<readonly string[]> => {
   return parsed.flatMap((entry) => (typeof entry === 'string' ? [entry] : []));
 };
 
-// Writing to a temp file in the same directory then renaming makes the
-// update atomic from readers' perspective: a crash mid-write can only ever
-// leave behind an orphaned temp file, never a truncated/corrupt ledger.
 const writeLedger = async (cwd: string, relativePaths: readonly string[]): Promise<void> => {
-  const path = ledgerPath(cwd);
-  await mkdir(dirname(path), { recursive: true });
   const sorted = [...relativePaths].sort();
-  const tmpPath = `${path}.${globalThis.crypto.randomUUID()}.tmp`;
-  await writeFile(tmpPath, `${JSON.stringify(sorted, null, 2)}\n`, 'utf8');
-  await rename(tmpPath, path);
+  await writeIfChanged(ledgerPath(cwd), `${JSON.stringify(sorted, null, 2)}\n`);
 };
 
 const isWithinZeltDir = (cwd: string, absolutePath: string): boolean => {

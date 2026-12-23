@@ -1,4 +1,5 @@
 import type { ZeltPlugin } from '@zeltjs/cli';
+import { prepareBuildTsconfig } from '@zeltjs/cli';
 import type { HttpStaticCapabilities } from '@zeltjs/core';
 
 import type { GenerateOpenApiOptions } from './generate-openapi.lib';
@@ -33,6 +34,9 @@ export const openapiPlugin = (options: OpenApiPluginOptions = {}): ZeltPlugin<Ht
   name: 'openapi',
   async preBuild(ctx) {
     const app = await ctx.loadStaticApp();
-    await generateOpenApi(app.http, buildGenerateOptions(options));
+    await generateOpenApi(
+      app.http,
+      buildGenerateOptions({ ...options, tsconfig: prepareBuildTsconfig(ctx, options.tsconfig) }),
+    );
   },
 });

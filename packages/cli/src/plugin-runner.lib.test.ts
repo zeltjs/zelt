@@ -135,6 +135,7 @@ describe('runPreBuildHooks', () => {
     });
 
     expect(receivedContext).toHaveBeenCalledWith({
+      prepareTsconfig: expect.any(Function),
       cwd: '/my/cwd',
       build: config.build,
       loadStaticApp,
