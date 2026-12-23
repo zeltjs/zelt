@@ -161,6 +161,15 @@ const buildRequestBody = async (
 ): Promise<Operation | undefined> => {
   if (isNoBodyMethod(route.method)) return undefined;
   if (ref.kind === 'none') return undefined;
+  if (ref.kind === 'unresolved') {
+    const hint =
+      ref.reason === 'target'
+        ? "use a single literal target ('json' or 'form')"
+        : 'pass a named, exported schema directly to request()';
+    throw new Error(
+      `Controller ${controller.name}.${route.methodName}: cannot resolve request ${ref.reason}, ${hint}`,
+    );
+  }
   if (!schemaAdapter) {
     throw new Error(
       `Controller ${controller.name}.${route.methodName} uses request() but no schemaAdapter was provided to generateOpenApi`,

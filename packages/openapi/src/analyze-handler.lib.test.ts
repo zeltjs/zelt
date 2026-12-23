@@ -1,92 +1,110 @@
-import type { Position } from '@zeltjs/decorator-metadata/inspect';
+import { resolve } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { analyzeParamFromPosition } from './analyze-handler.lib';
 
-const fileName = '/virtual/controller.ts';
+const fileName = resolve(__dirname, 'controller.ts');
 
-const findFirstParameter = (sourceFile: ts.SourceFile): ts.ParameterDeclaration => {
-  const visit = (node: ts.Node): ts.ParameterDeclaration | undefined => {
-    if (ts.isParameter(node)) return node;
-    return ts.forEachChild(node, visit);
+const analyze = (expressions: readonly string[], strictNullChecks = true) => {
+  const source = `
+    import { request as read } from '@zeltjs/core';
+    import * as core from '@zeltjs/core';
+    declare const Schema: Parameters<typeof read>[0];
+    declare const json: { target: 'json' } | undefined;
+    declare const form: { target: 'form' } | undefined;
+    declare const optional: { target?: 'form' };
+    declare const required: { target: 'form' };
+    const options = { target: 'form' } as const;
+    const request = <T>(value: T) => value;
+    const wrap = (other: unknown) => read(Schema, options);
+    class Controller {
+      ${expressions.map((expr, i) => `method${i}(req = ${expr}) {}`).join('\n')}
+    }
+  `;
+  const options: ts.CompilerOptions = {
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    target: ts.ScriptTarget.ESNext,
+    types: [],
+    strictNullChecks,
   };
-  const param = visit(sourceFile);
-  if (!param) throw new Error('parameter not found');
-  return param;
-};
-
-const analyzeSource = (source: string) => {
+  const host = ts.createCompilerHost(options);
   const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
-  const param = findFirstParameter(sourceFile);
-  const pos = ts.getLineAndCharacterOfPosition(sourceFile, param.getStart(sourceFile));
-  const program = {
-    getSourceFile: (path: string) => (path === fileName ? sourceFile : undefined),
-  } as ts.Program;
-
-  return analyzeParamFromPosition(program, ts, {
-    sourceFile: fileName,
-    line: pos.line + 1,
-    column: pos.character + 1,
-  } satisfies Position);
+  const program = ts.createProgram([fileName], options, {
+    ...host,
+    getSourceFile: (path, ...args) =>
+      path === fileName ? sourceFile : host.getSourceFile(path, ...args),
+  });
+  expect(program.getSemanticDiagnostics(sourceFile).map((d) => d.messageText)).toEqual([]);
+  const controller = sourceFile.statements.find(ts.isClassDeclaration);
+  const params = controller?.members
+    .filter(ts.isMethodDeclaration)
+    .flatMap((method) => [...method.parameters]);
+  return params?.map((param) => {
+    const pos = sourceFile.getLineAndCharacterOfPosition(param.getStart());
+    return analyzeParamFromPosition(program, ts, {
+      sourceFile: fileName,
+      line: pos.line + 1,
+      column: pos.character + 1,
+    });
+  });
 };
+
+const named = (target: 'form' | 'json') => ({
+  kind: 'valibot-named',
+  modulePath: fileName,
+  exportName: 'Schema',
+  target,
+});
 
 describe('analyzeParamFromPosition', () => {
-  it('detects request() imported from @zeltjs/core', () => {
-    const ref = analyzeSource(`
-      import { request } from '@zeltjs/core';
-      const Schema = {};
-      class Controller {
-        create(req = request(Schema, { target: 'form' })) {}
-      }
-    `);
-
-    expect(ref).toEqual({
-      kind: 'valibot-named',
-      modulePath: fileName,
-      exportName: 'Schema',
-      target: 'form',
-    });
+  it('reads the inferred target through aliases, namespace imports and spreads', () => {
+    expect(
+      analyze([
+        'read(Schema)',
+        'read(Schema, {})',
+        'read(Schema, undefined)',
+        'read(Schema, json)',
+        '(core.request((Schema), options))',
+        "read(Schema, { ...options, target: 'json' })",
+        "read(Schema, { target: 'form' } satisfies typeof options)",
+      ]),
+    ).toEqual([
+      named('json'),
+      named('json'),
+      named('json'),
+      named('json'),
+      named('form'),
+      named('json'),
+      named('form'),
+    ]);
   });
 
-  it('detects aliased request() imported from @zeltjs/core', () => {
-    const ref = analyzeSource(`
-      import { request as coreRequest } from '@zeltjs/core';
-      const Schema = {};
-      class Controller {
-        create(req = coreRequest(Schema)) {}
-      }
-    `);
-
-    expect(ref).toEqual({
-      kind: 'valibot-named',
-      modulePath: fileName,
-      exportName: 'Schema',
-      target: 'json',
-    });
+  it('distinguishes an uncertain target from a missing schema reference', () => {
+    expect(
+      analyze([
+        'read(Schema, form)',
+        'read(Schema, optional)',
+        'wrap(Schema)',
+        'request(Schema)',
+        'read()',
+      ]),
+    ).toEqual([
+      { kind: 'unresolved', reason: 'target' },
+      { kind: 'unresolved', reason: 'target' },
+      { kind: 'unresolved', reason: 'schema' },
+      { kind: 'none' },
+      { kind: 'none' },
+    ]);
   });
 
-  it('ignores local functions named request()', () => {
-    const ref = analyzeSource(`
-      const request = <T>(value: T): T => value;
-      const Schema = {};
-      class Controller {
-        create(req = request(Schema)) {}
-      }
-    `);
-
-    expect(ref).toEqual({ kind: 'none' });
-  });
-
-  it('ignores request() imported from @zeltjs/validator-valibot', () => {
-    const ref = analyzeSource(`
-      import { request } from '@zeltjs/validator-valibot';
-      const Schema = {};
-      class Controller {
-        create(req = request(Schema)) {}
-      }
-    `);
-
-    expect(ref).toEqual({ kind: 'none' });
+  it('keeps optional form ambiguous even without strict null checks', () => {
+    expect(
+      analyze(
+        ['read(Schema, optional)', 'read(Schema, required)', 'read(Schema, undefined)'],
+        false,
+      ),
+    ).toEqual([{ kind: 'unresolved', reason: 'target' }, named('form'), named('json')]);
   });
 });
