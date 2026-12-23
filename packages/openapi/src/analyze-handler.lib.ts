@@ -84,26 +84,34 @@ const findIdentifierImport = (
   return undefined;
 };
 
-const hasLocalIdentifierDeclaration = (
-  sourceFile: TSSourceFile,
-  identifierName: string,
+const localExportName = (
+  identifier: import('typescript').Identifier,
+  checker: import('typescript').TypeChecker,
   ts: TypeScriptModule,
-): boolean => {
-  for (const stmt of sourceFile.statements) {
-    if (!ts.isVariableStatement(stmt)) continue;
-    for (const decl of stmt.declarationList.declarations) {
-      if (ts.isIdentifier(decl.name) && decl.name.text === identifierName) return true;
-    }
-  }
-  return false;
+): string | undefined => {
+  const moduleSymbol = checker.getSymbolAtLocation(identifier.getSourceFile());
+  const local = checker.getSymbolAtLocation(identifier);
+  if (!moduleSymbol || !local) return undefined;
+  const symbol = checker.getExportSymbolOfSymbol(local);
+  return checker.getExportsOfModule(moduleSymbol).find((candidate) => {
+    if (candidate.name === 'default') return false;
+    if (candidate === symbol) return true;
+    return candidate.declarations?.some(
+      (decl) =>
+        ts.isExportSpecifier(decl) &&
+        !ts.isTypeOnlyExportDeclaration(decl) &&
+        checker.getExportSpecifierLocalTargetSymbol(decl) === symbol,
+    );
+  })?.name;
 };
 
 const buildRequestRef = (
   call: TSCallExpression,
   target: ValidationTarget,
-  sourceFile: TSSourceFile,
+  checker: import('typescript').TypeChecker,
   ts: TypeScriptModule,
 ): RequestSchemaRef => {
+  const sourceFile = call.getSourceFile();
   const arg = call.arguments[0] && unwrap(call.arguments[0], ts);
   if (!arg || !ts.isIdentifier(arg)) return { kind: 'unresolved', reason: 'schema' };
   const localName = arg.text;
@@ -117,11 +125,12 @@ const buildRequestRef = (
       target,
     };
   }
-  if (hasLocalIdentifierDeclaration(sourceFile, localName, ts)) {
+  const exportName = localExportName(arg, checker, ts);
+  if (exportName !== undefined) {
     return {
       kind: 'valibot-named',
       modulePath: sourceFile.fileName,
-      exportName: localName,
+      exportName,
       target,
     };
   }
@@ -185,7 +194,7 @@ const analyzeInitializer = (
 
   const call = directRequestCall(init, brand, checker, ts);
   if (!call) return { kind: 'unresolved', reason: 'schema' };
-  return buildRequestRef(call, target.value, call.getSourceFile(), ts);
+  return buildRequestRef(call, target.value, checker, ts);
 };
 
 export const analyzeParamFromPosition = (

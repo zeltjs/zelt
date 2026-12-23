@@ -10,7 +10,14 @@ const analyze = (expressions: readonly string[], strictNullChecks = true) => {
   const source = `
     import { request as read } from '@zeltjs/core';
     import * as core from '@zeltjs/core';
-    declare const Schema: Parameters<typeof read>[0];
+    export const Schema = {
+      '~standard': { version: 1 as const, vendor: 'test', validate: (value: unknown) => ({ value }) },
+    };
+    const Local = Schema;
+    const Renamed = Schema;
+    export { Renamed as Public };
+    const TypeOnly = Schema;
+    export type { TypeOnly };
     declare const json: { target: 'json' } | undefined;
     declare const form: { target: 'form' } | undefined;
     declare const optional: { target?: 'form' };
@@ -59,6 +66,14 @@ const named = (target: 'form' | 'json') => ({
 });
 
 describe('analyzeParamFromPosition', () => {
+  it('resolves local schemas only through named value exports', () => {
+    expect(analyze(['read(Local)', 'read(Renamed)', 'read(TypeOnly)'])).toEqual([
+      { kind: 'unresolved', reason: 'schema' },
+      { ...named('json'), exportName: 'Public' },
+      { kind: 'unresolved', reason: 'schema' },
+    ]);
+  });
+
   it('reads the inferred target through aliases, namespace imports and spreads', () => {
     expect(
       analyze([

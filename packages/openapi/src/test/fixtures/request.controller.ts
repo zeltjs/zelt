@@ -32,3 +32,13 @@ export class DynamicController {
     return req.method();
   }
 }
+
+const PrivateBody = Body;
+
+@Controller('/private')
+export class PrivateSchemaController {
+  @Post('/')
+  create(req = request(PrivateBody)) {
+    return req.method();
+  }
+}

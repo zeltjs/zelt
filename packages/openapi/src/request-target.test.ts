@@ -3,9 +3,16 @@ import { resolve } from 'node:path';
 import { createApp, http } from '@zeltjs/core';
 import { expect, it } from 'vitest';
 import { generateOpenApi } from './generate-openapi.lib';
-import { Body, DynamicController, RequestController } from './test/fixtures/request.controller';
+import {
+  Body,
+  DynamicController,
+  PrivateSchemaController,
+  RequestController,
+} from './test/fixtures/request.controller';
 
-const generate = async (controller: typeof RequestController | typeof DynamicController) => {
+const generate = async (
+  controller: typeof RequestController | typeof DynamicController | typeof PrivateSchemaController,
+) => {
   const root = resolve(__dirname, '../../../.tmp');
   await mkdir(root, { recursive: true });
   const distDir = await mkdtemp(resolve(root, 'openapi-target-'));
@@ -56,5 +63,11 @@ it('publishes the media type selected by request()', async () => {
 it('identifies the affected handler when the media type is ambiguous', async () => {
   await expect(generate(DynamicController)).rejects.toThrow(
     'DynamicController.create: cannot resolve request target',
+  );
+});
+
+it('identifies the affected handler when the local schema is not exported', async () => {
+  await expect(generate(PrivateSchemaController)).rejects.toThrow(
+    'PrivateSchemaController.create: cannot resolve request schema',
   );
 });
