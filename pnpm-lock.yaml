@@ -407,6 +407,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@zeltjs/decorator-metadata':
+        specifier: workspace:*
+        version: link:../decorator-metadata
       chokidar:
         specifier: 6.0.0
         version: 6.0.0

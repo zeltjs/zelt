@@ -1,3 +1,4 @@
+import { resolveImportRef } from '@zeltjs/decorator-metadata/inspect';
 import type {
   CallExpression,
   Declaration,
@@ -16,78 +17,6 @@ const failure = (node: Node, reason: string): Result<never> => {
   const file = node.getSourceFile();
   const { line, character } = file.getLineAndCharacterOfPosition(node.getStart());
   return { ok: false, error: `${file.fileName}:${line + 1}:${character + 1}: ${reason}` };
-};
-
-const importedName = (
-  { ts, program }: Compiler,
-  expr: Expression,
-  from: string,
-): string | undefined => {
-  const checker = program.getTypeChecker();
-  const binding = ts.isPropertyAccessExpression(expr) ? expr.expression : expr;
-  if (!ts.isIdentifier(binding)) return undefined;
-  const decl = checker.getSymbolAtLocation(binding)?.declarations?.[0];
-  if (!decl) return undefined;
-  if (!isImportFrom(ts, decl, from)) return undefined;
-  return bindingName(ts, decl, expr);
-};
-
-const isImportFrom = (ts: Compiler['ts'], decl: Declaration, from: string): boolean => {
-  const statement = ts.findAncestor(decl, ts.isImportDeclaration);
-  return (
-    !!statement &&
-    ts.isStringLiteral(statement.moduleSpecifier) &&
-    statement.moduleSpecifier.text === from
-  );
-};
-
-const bindingName = (
-  ts: Compiler['ts'],
-  decl: Declaration,
-  expr: Expression,
-): string | undefined => {
-  if (ts.isNamespaceImport(decl) && ts.isPropertyAccessExpression(expr)) return expr.name.text;
-  if (ts.isImportSpecifier(decl) && ts.isIdentifier(expr))
-    return (decl.propertyName ?? decl.name).text;
-  return undefined;
-};
-
-export const requestSchemas = (
-  compiler: Compiler,
-  declaration: import('typescript').ClassDeclaration,
-  routes: readonly { readonly methodName: string }[],
-): Result<Identifier[]> => {
-  const schemas: Identifier[] = [];
-  const methods = declaration.members.filter(compiler.ts.isMethodDeclaration);
-  for (const { methodName } of routes) {
-    const method = methods.find((member) => member.body && member.name.getText() === methodName);
-    if (!method) return failure(declaration, `Cannot locate method ${methodName}`);
-    const result = methodSchemas(compiler, method);
-    if (!result.ok) return result;
-    schemas.push(...result.value);
-  }
-  return { ok: true, value: schemas };
-};
-
-const methodSchemas = (
-  compiler: Compiler,
-  method: import('typescript').MethodDeclaration,
-): Result<Identifier[]> => {
-  const { ts } = compiler;
-  const schemas: Identifier[] = [];
-  for (const { initializer } of method.parameters) {
-    if (
-      !initializer ||
-      !ts.isCallExpression(initializer) ||
-      importedName(compiler, initializer.expression, '@zeltjs/core') !== 'request'
-    )
-      continue;
-    const arg = initializer.arguments[0];
-    if (!arg) continue;
-    if (!ts.isIdentifier(arg)) return failure(arg, 'Use a named const for the request schema');
-    schemas.push(arg);
-  }
-  return { ok: true, value: schemas };
 };
 
 type State = Compiler & {
@@ -147,8 +76,13 @@ const sequence = (state: State, items: readonly Expression[]): Result<string> =>
   return { ok: true, value: parts.join(', ') };
 };
 
+const valibotFunctionName = (state: State, expression: Expression) => {
+  const ref = resolveImportRef(state, expression);
+  return ref?.specifier === 'valibot' ? ref.exportName : undefined;
+};
+
 const renderCall = (state: State, expr: CallExpression): Result<string> => {
-  const name = importedName(state, expr.expression, 'valibot');
+  const name = valibotFunctionName(state, expr.expression);
   if (
     !name ||
     !/^[a-zA-Z_$][\w$]*$/.test(name) ||
@@ -219,13 +153,15 @@ const render = (state: State, expr: Expression): Result<string> => {
 
 export const emitValidators = (
   compiler: Compiler,
-  schemas: readonly Identifier[],
+  schemas: readonly Expression[],
 ): Result<string> => {
   const exports = new Map<string, string>();
-  const lines: string[] = ['// THIS FILE IS GENERATED. DO NOT EDIT.'];
+  const lines: string[] = [];
   if (schemas.length) lines.push("import * as v from 'valibot';", '');
   const state: State = { ...compiler, definitions: new Map(), active: new Set(), lines };
   for (const schema of schemas) {
+    if (!compiler.ts.isIdentifier(schema))
+      return failure(schema, 'Use a named const for the request schema');
     const result = reference(state, schema);
     if (!result.ok) return result;
     const previous = exports.get(schema.text);

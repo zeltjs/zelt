@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-
-import type { ZeltPlugin } from '@zeltjs/cli';
+import type { BuildContext, ZeltPlugin } from '@zeltjs/cli';
+import { prepareBuildTsconfig } from '@zeltjs/cli';
 import type {
   HttpMetadata,
   HttpMountableFeatureModule,
@@ -40,11 +40,7 @@ export type HonoClientPluginOptions = HonoClientPluginBaseOptions &
 
 const buildGenerateOptions = (
   options: HonoClientPluginOptions,
-  ctx: {
-    readonly cwd: string;
-    readonly distDir: string;
-    readonly loadModule?: (filePath: string) => Promise<unknown>;
-  },
+  ctx: BuildContext & { readonly distDir: string },
 ): GenerateOptions => {
   const loader = ctx.loadModule ? { loadModule: ctx.loadModule } : {};
   if (!options.portable) return { distDir: ctx.distDir, ...loader };
@@ -52,7 +48,7 @@ const buildGenerateOptions = (
     distDir: ctx.distDir,
     portable: true,
     projectRoot: ctx.cwd,
-    tsconfig: options.tsconfig ?? 'tsconfig.json',
+    tsconfig: prepareBuildTsconfig(ctx, options.tsconfig),
     ...(options.allowExternalImports ? { allowExternalImports: options.allowExternalImports } : {}),
     ...loader,
   };
