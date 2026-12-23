@@ -65,6 +65,8 @@ export type GraphqlOptions = Pick<CreateGraphqlExecutorOptions, 'allowMultipleMu
   readonly resolvers: readonly GraphqlResolverClass[];
   readonly scalars?: readonly import('../../authoring/scalar/main').AnyGqlScalar[];
   readonly name?: string;
+  /** When set, accept only documentId requests listed in this ID-to-source map. */
+  readonly persistedQueries?: Readonly<Record<string, string>> | undefined;
   readonly internalErrors?: GraphqlInternalErrorMode;
   // Presence selects the line for this endpoint: schema-first when set,
   // code-first otherwise. Pass the `schema` export from a codegen helper
@@ -183,6 +185,7 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
    * @throws {E} from decorators.lib.ts:anonymous_L258
    */
   private createController(): ControllerClass {
+    const { persistedQueries } = this.options;
     const internalErrors = this.options.internalErrors ?? 'mask';
     class GraphqlEndpointController {
       constructor(private readonly logger = inject(LoggerService)) {}
@@ -206,6 +209,7 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
           execution,
           logger: this.logger,
           internalErrors,
+          persistedQueries,
         });
       }
     }

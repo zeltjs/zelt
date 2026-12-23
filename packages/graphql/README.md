@@ -437,6 +437,29 @@ application-specific resource limits remain application responsibilities.
 If you call `createGraphqlExecutor()` or `executeGraphqlRequest()` directly,
 the executor returns the original resolver error details to your application.
 
+### Persisted queries
+
+Pass a map of document IDs to GraphQL source strings to restrict an HTTP endpoint
+to registered documents. You can use GraphQL Code Generator's `persisted-documents.json`
+directly. Deploy the map with the server before clients start sending new IDs.
+
+```ts
+import documents from './persisted-documents.json' with { type: 'json' }
+
+graphql({
+  path: '/graphql',
+  resolvers,
+  persistedQueries: isProduction ? documents : undefined,
+})
+```
+
+Send `{ "documentId": "viewer", "variables": { "id": "1" } }` by POST or
+`GET /graphql?documentId=viewer` for a query without required variables.
+Use the actual key from the map in place of `viewer`. Both methods support
+`operationName` and `variables`. Unknown IDs and requests containing `query`
+return HTTP 400. An empty map blocks all operations. Omit `persistedQueries`
+or set it to `undefined` to accept regular GraphQL requests.
+
 ## Code-first
 
 Code-first resolvers use classes, decorators, and Standard Schema argument

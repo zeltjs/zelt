@@ -33,6 +33,8 @@
 
 ### Features
 
+- Set `graphql({ persistedQueries, path, resolvers })` to accept only registered
+  `documentId` values over HTTP GET and POST.
 - `graphql({ path, resolvers, name, schema })` accepts an optional `name`,
   the same convention as `http()`'s `name` option, defaulting to `'graphql'`
   when omitted. `name` becomes the endpoint's identity key: it namespaces the

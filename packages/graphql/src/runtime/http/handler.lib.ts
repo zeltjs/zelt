@@ -1,8 +1,9 @@
 import type { CapturedContext, LoggerService, RequestAccessor } from '@zeltjs/core';
 import { response } from '@zeltjs/core';
 import { GraphQLError } from 'graphql';
-import { createHandler } from 'graphql-http';
-import { match, P } from 'ts-pattern';
+import type { ParseRequestParams } from 'graphql-http';
+import { createHandler, parseRequestParams } from 'graphql-http';
+import { isMatching, match, P } from 'ts-pattern';
 import { GRAPHQL_ARGS_VALIDATION_FAILED } from '../../authoring/arguments/main';
 import type { GraphqlExecution } from '../execution/main';
 import {
@@ -144,11 +145,50 @@ const presentFieldErrors = (
   return publicErrors;
 };
 
+const persistedParser =
+  (documents: Readonly<Record<string, string>>): ParseRequestParams<RequestAccessor> =>
+  async (req) => {
+    // Let graphql-http validate the ID as its required string parameter before resolving it.
+    const parseId = () => {
+      if (req.method === 'GET') {
+        const url = new URL(req.url);
+        const params = url.searchParams;
+        const ids = params.getAll('documentId');
+        const id = !params.has('query') && ids.length === 1 ? ids[0] : undefined;
+        params.set('query', id ?? '');
+        return parseRequestParams({ ...req, url: url.href });
+      }
+      return parseRequestParams({
+        ...req,
+        body: async () => {
+          const data: unknown = JSON.parse(await req.raw.bodyRaw());
+          if (!isMatching({ documentId: P.string }, data) || isMatching({ query: P._ }, data)) {
+            return { query: '' };
+          }
+          return { ...data, query: data.documentId };
+        },
+      });
+    };
+    const params = await parseId();
+    if (!isMatching({ query: P.string }, params)) return params;
+    const query = Object.getOwnPropertyDescriptor(documents, params.query)
+      ? documents[params.query]
+      : undefined;
+    if (!params.query || typeof query !== 'string') {
+      return [
+        JSON.stringify({ errors: [{ message: 'Expected a registered documentId without query' }] }),
+        { status: 400, statusText: 'Bad Request', headers: { 'content-type': 'application/json' } },
+      ];
+    }
+    return { ...params, query };
+  };
+
 /**
  * @throws {Error} from handler.lib.ts:anonymous_L11
  * @throws {TypeError} from response.lib.ts:assertStatus
  */
 export const handleGraphqlHttpRequest = async (options: {
+  readonly persistedQueries: Readonly<Record<string, string>> | undefined;
   readonly request: RequestAccessor;
   readonly captured: CapturedContext;
   readonly execution: GraphqlExecution;
@@ -158,6 +198,9 @@ export const handleGraphqlHttpRequest = async (options: {
   const { request, captured, execution, logger, internalErrors } = options;
   let requestError = false;
   const handler = createHandler({
+    ...(options.persistedQueries !== undefined && {
+      parseRequestParams: persistedParser(options.persistedQueries),
+    }),
     schema: execution.schema,
     execute: async (args) => {
       const result = await execution.execute(args, captured);

@@ -342,7 +342,10 @@ describe('GraphQL HTTP protocol', () => {
       request: (path: string, init?: RequestInit) => Promise<Response>,
       created: readonly UserPublic[],
     ) => Promise<void>,
-    options: Pick<Parameters<typeof graphql>[0], 'allowMultipleMutations' | 'internalErrors'> = {},
+    options: Pick<
+      Parameters<typeof graphql>[0],
+      'allowMultipleMutations' | 'internalErrors' | 'persistedQueries'
+    > = {},
     errorHandlers: readonly ErrorHandlerClass[] = [],
   ) => {
     const created: UserPublic[] = [];
@@ -454,6 +457,66 @@ describe('GraphQL HTTP protocol', () => {
       await running.shutdown();
     }
   };
+
+  const postJson = (payload: unknown): RequestInit => ({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  it('resolves persisted documents before operation selection and variable coercion', async () => {
+    const persistedQueries = {
+      viewer:
+        'query A { user { id } } query B($show: Boolean!) { user { name @include(if: $show) } }',
+      create: 'mutation { createUser { id } }',
+    };
+    await withEndpoint(
+      async (request, created) => {
+        const result = await request('/graphql?documentId=viewer&operationName=A');
+        expect(await result.json()).toEqual({ data: { user: { id: '1' } } });
+        const viewer = await request(
+          '/graphql',
+          postJson({ documentId: 'viewer', operationName: 'B', variables: { show: true } }),
+        );
+        expect(await viewer.json()).toEqual({ data: { user: { name: 'Ada' } } });
+        expect((await request('/graphql?documentId=create')).status).toBe(405);
+        expect(created).toHaveLength(0);
+        const resultPost = await request('/graphql', postJson({ documentId: 'create' }));
+        expect(await resultPost.json()).toEqual({ data: { createUser: { id: '2' } } });
+        expect(created).toHaveLength(1);
+      },
+      { persistedQueries },
+    );
+  });
+
+  it('rejects arbitrary and ambiguous requests without executing mutations', async () => {
+    const query = 'mutation { createUser { id } }';
+    await withEndpoint(
+      async (request, created) => {
+        for (const payload of [
+          { query },
+          { query, documentId: 'create' },
+          {},
+          { documentId: 1 },
+          { documentId: 'missing' },
+          { documentId: 'constructor' },
+          { documentId: query },
+          [{ documentId: 'create' }],
+        ]) {
+          const result = await request('/graphql', postJson(payload));
+          expect(result.status).toBe(400);
+          expect(await result.json()).toMatchObject({
+            errors: [{ message: expect.stringContaining('documentId') }],
+          });
+        }
+        for (const search of ['query=x', 'documentId=create&query=', 'documentId=a&documentId=b']) {
+          expect((await request(`/graphql?${search}`)).status).toBe(400);
+        }
+        expect(created).toHaveLength(0);
+      },
+      { persistedQueries: { create: query } },
+    );
+  });
 
   it('masks resolver exceptions and logs the original while retaining partial data', async () => {
     using log = vi.spyOn(console, 'log').mockImplementation(() => {});
