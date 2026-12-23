@@ -68,7 +68,8 @@
   "dependencies": {
     "@standard-schema/spec": "1.1.0",
     "@zeltjs/decorator-metadata": "workspace:*",
-    "hono": "catalog:"
+    "hono": "catalog:",
+    "node-inspect-extracted": "3.3.6"
   },
   "devDependencies": {
     "@needle-di/core": "catalog:",

@@ -204,6 +204,8 @@ The Logger uses a pluggable transport/formatter architecture:
 | `JsonlFormatter`    | JSON Lines format (one JSON object per line)   |
 | `PrettyFormatter`   | Human-readable format with optional colors     |
 
+Pass errors directly with `logger.error('Request failed', { error })`. Custom formatters receive the original instance. Both built-in formatters output `name` and `message` for searching, plus a human-readable `raw` string for debugging. Its format can vary by runtime and may include non-enumerable properties.
+
 ### Custom Transport
 
 Implement `LoggerTransport` for custom output destinations:

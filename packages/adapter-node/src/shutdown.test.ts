@@ -1,4 +1,12 @@
-import { createApp, LifecycleManager, RuntimeShutdownService, TaskService } from '@zeltjs/core';
+import type { TransportBinding } from '@zeltjs/core';
+import {
+  Config,
+  createApp,
+  LifecycleManager,
+  LoggerConfig,
+  RuntimeShutdownService,
+  TaskService,
+} from '@zeltjs/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onNode } from './on-node';
 
@@ -37,10 +45,25 @@ describe('onNode shutdown', () => {
   });
 
   it.each(['SIGINT', 'SIGTERM'] as const)(
-    'logs the cause when %s cleanup fails',
+    'passes the original shutdown failure to the formatter on %s',
     async (signal) => {
       const existing = new Set(process.listeners(signal));
-      const app = await onNode(createApp([]));
+      const failures: unknown[] = [];
+      @Config
+      class CaptureErrors extends LoggerConfig {
+        override get transports(): readonly TransportBinding[] {
+          return super.transports.map(({ transport, formatter }) => ({
+            transport,
+            formatter: {
+              format(entry) {
+                failures.push(entry.context['error']);
+                return formatter.format(entry);
+              },
+            },
+          }));
+        }
+      }
+      const app = await onNode(createApp([]), { configs: [CaptureErrors] });
       const handler = process.listeners(signal).find((candidate) => !existing.has(candidate));
       if (!handler) throw new Error('adapter did not attach a signal handler');
       const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -49,9 +72,19 @@ describe('onNode shutdown', () => {
         throw failure;
       });
       handler(signal);
-      await expect(app.shutdown()).rejects.toBeInstanceOf(AggregateError);
+      const [result] = await Promise.allSettled([app.shutdown()]);
+      if (result.status !== 'rejected') throw new Error('Expected shutdown to fail');
+      expect(result.reason).toBeInstanceOf(AggregateError);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toBe(result.reason);
       expect(log).toHaveBeenCalledWith(expect.stringContaining('Node application shutdown failed'));
-      expect(log).toHaveBeenCalledWith(expect.stringContaining(failure.message));
+      expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
+        error: {
+          name: 'AggregateError',
+          message: 'Runtime shutdown encountered errors',
+          raw: expect.stringContaining(failure.message),
+        },
+      });
       expect(process.listeners(signal)).not.toContain(handler);
     },
   );

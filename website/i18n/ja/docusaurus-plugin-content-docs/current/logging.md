@@ -204,6 +204,8 @@ Loggerはpluggableなtransport/formatterアーキテクチャを使用します:
 | `JsonlFormatter`    | JSON Linesフォーマット(1行に1つのJSONオブジェクト)   |
 | `PrettyFormatter`   | 色をオプションとする人間が読みやすいフォーマット     |
 
+エラーは `logger.error('Request failed', { error })` のようにそのまま渡します。カスタムフォーマッターは元のインスタンスを受け取ります。既定の両フォーマッターは、検索用の `name` と `message` に加え、デバッグ用の文字列を `raw` に出力します。`raw` の表示形式はランタイムによって異なり、列挙不可のプロパティも含まれる場合があります。
+
 ### カスタムTransport {#custom-transport}
 
 カスタム出力先には `LoggerTransport` を実装します:

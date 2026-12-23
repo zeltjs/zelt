@@ -525,7 +525,7 @@ describe('GraphQL HTTP protocol', () => {
       );
       expect(entry && JSON.parse(String(entry[0]))).toMatchObject({
         path: ['unavailable'],
-        error: { cause: 'private upstream failure' },
+        error: { raw: expect.stringContaining('private upstream failure') },
       });
     });
   });

@@ -17,7 +17,7 @@ import {
 } from '../../index';
 
 import { JsonlFormatter, PrettyFormatter } from './formatter';
-import type { TransportBinding } from './index';
+import type { LoggerFormatter, TransportBinding } from './index';
 import { getLogContext, Logger, LoggerConfig, withLogContext } from './index';
 import { ConsoleTransport } from './transport';
 
@@ -213,6 +213,54 @@ describe('Logger integration', () => {
       const raw = consoleSpy.mock.calls[0]?.[0] as string;
       const logged = JSON.parse(raw) as Record<string, unknown>;
       expect(logged['level']).toBe('error');
+    });
+
+    it('preserves the original error for custom formatters after both defaults', async () => {
+      const cause = new TypeError('invalid input');
+      const error = Object.assign(new Error('failed', { cause }), {
+        toJSON: () => ({ message: 'overridden' }),
+      });
+      const received: unknown[] = [];
+      const custom: LoggerFormatter = {
+        format(entry) {
+          received.push(entry.context['error']);
+          return 'custom';
+        },
+      };
+
+      @Config
+      class ErrorLogConfig extends LoggerConfig {
+        private readonly pretty = inject(PrettyFormatter);
+
+        override get transports(): readonly TransportBinding[] {
+          const [jsonl] = super.transports;
+          if (!jsonl) throw new Error('Missing default transport');
+          return [
+            jsonl,
+            { transport: jsonl.transport, formatter: this.pretty },
+            { transport: jsonl.transport, formatter: custom },
+          ];
+        }
+      }
+
+      const runtime = await createApp([], { configs: [ErrorLogConfig] }).createRuntime();
+      try {
+        const logger = await runtime.get(Logger);
+        logger.error('operation failed', { error });
+        const expected = {
+          name: error.name,
+          message: error.message,
+          raw: expect.stringContaining(cause.message),
+        };
+        const [jsonl, pretty] = consoleSpy.mock.calls.map(([line]) => String(line));
+        expect(JSON.parse(String(jsonl)).error).toEqual(expected);
+        expect(JSON.parse(String(pretty).slice(String(pretty).indexOf('{')))).toEqual({
+          error: expected,
+        });
+        expect(received[0]).toBe(error);
+      } finally {
+        await runtime.shutdown();
+      }
     });
 
     it('supports multiple transports with different formatters', async () => {
