@@ -29,7 +29,7 @@ test('distribution caches track the actual prerequisite build output', async (t)
   mkdirSync(project, { recursive: true });
   mkdirSync(join(root, 'scripts'));
   symlinkSync(join(workspace, 'node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
-  for (const file of ['nx.json', 'pnpm-lock.yaml', 'scripts/pack-distribution.mjs', 'scripts/eslint-projects.mjs']) {
+  for (const file of ['nx.json', 'pnpm-lock.yaml', 'scripts/pack-distribution.mjs']) {
     copyFileSync(join(workspace, file), join(root, file));
   }
   writeJson(join(root, 'package.json'), {

@@ -91,6 +91,10 @@ export default tseslint.config(
   ...oxlint.configs['flat/all'],
   eslintComments.recommended,
   {
+    settings: {
+      // Resolve pnpm links to one physical path so no-cycle visits each dependency once.
+      'import-x/resolver': { node: { preserveSymlinks: false } },
+    },
     plugins: {
       'import-x': importX,
       sonarjs,
