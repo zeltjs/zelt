@@ -66,13 +66,13 @@ const named = (target: 'form' | 'json') => ({
 });
 
 describe('analyzeParamFromPosition', () => {
-  it('follows import and re-export aliases to the named definition', () => {
+  it('keeps the public name of a re-export under an import alias', () => {
     expect(analyze(['read(Imported)'])).toEqual([
       {
         ...named('json'),
         source: {
-          filePath: resolve(__dirname, 'test/fixtures/schemas/body.ts'),
-          exportName: 'Body',
+          filePath: resolve(__dirname, 'test/fixtures/schemas/index.ts'),
+          exportName: 'RequestSchema',
         },
       },
     ]);

@@ -1,3 +1,4 @@
+import { dirname, resolve } from 'node:path';
 import type { Result } from 'neverthrow';
 import { err, ok } from 'neverthrow';
 import type { Expression, TypeChecker } from 'typescript';
@@ -29,14 +30,17 @@ const namedExport = (
   return exported && { filePath: file.fileName, exportName: exported.name };
 };
 
-const barrelExport = (
-  path: Expression,
-  exportName: string,
+const importPath = (
+  path: import('typescript').StringLiteral,
   checker: TypeChecker,
-): ValueSource | undefined => {
-  // A barrel can expose a named binding for a default export or an external package.
+  ts: TypeScriptModule,
+): string | undefined => {
+  if (!path.text.startsWith('.')) return path.text;
+  // TypeScript can substitute a source or declaration file for the emitted JavaScript.
+  const runtimePath = resolve(dirname(path.getSourceFile().fileName), path.text);
+  if (/\.[cm]?js$/.test(path.text) && ts.sys.fileExists(runtimePath)) return runtimePath;
   const file = checker.getSymbolAtLocation(path)?.valueDeclaration?.getSourceFile();
-  return file && !file.isDeclarationFile ? { filePath: file.fileName, exportName } : undefined;
+  return file && !file.isDeclarationFile ? file.fileName : undefined;
 };
 
 const resolveValue = (
@@ -49,12 +53,9 @@ const resolveValue = (
   if (ts.isTypeOnlyImportDeclaration(specifier)) return undefined;
   const path = specifier.parent.parent.parent.moduleSpecifier;
   if (!ts.isStringLiteral(path)) return undefined;
-  const value = checker.getAliasedSymbol(symbol);
-  if (!value.valueDeclaration) return undefined;
-  // Package exports can point to private files or declarations that cannot be imported at runtime.
+  const filePath = importPath(path, checker, ts);
   const exportName = specifier.propertyName?.text ?? specifier.name.text;
-  if (!path.text.startsWith('.')) return { filePath: path.text, exportName };
-  return namedExport(value, checker, ts) ?? barrelExport(path, exportName, checker);
+  return filePath ? { filePath, exportName } : undefined;
 };
 
 export const getValueSource = (
