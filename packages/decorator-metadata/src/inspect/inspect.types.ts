@@ -65,15 +65,18 @@ export type InspectErrorCode =
   | 'MODULE_LOAD_FAILED'
   | 'DECLARATION_NOT_FOUND';
 
+// External packages retain their public module specifier instead of a declaration file path.
+export type ValueSource = {
+  readonly filePath: string;
+  readonly exportName: string;
+};
+
 /**
  * 実クラスと静的なソース参照を相互変換するための識別子。
  * filePath はそのまま dynamic import できる解決済みパスであること
  * (= ClassSource は「import 可能」を不変条件とする)。
  */
-export type ClassSource = {
-  readonly filePath: string;
-  readonly exportName: string;
-};
+export type ClassSource = ValueSource;
 
 export type SourceContext = {
   readonly applicationRoot?: string;

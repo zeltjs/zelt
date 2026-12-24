@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { ValueSource } from '@zeltjs/decorator-metadata/inspect';
 
 import type { JsonSchema, SchemaAdapter } from './schema.types';
 
@@ -33,8 +34,7 @@ const defaultResolver: SchemaResolver = async (modulePath) => {
 
 /** @throws {Error} when the module cannot be imported or the export is missing */
 export const resolveValidatedSchema = async (
-  modulePath: string,
-  exportName: string,
+  { filePath: modulePath, exportName }: ValueSource,
   adapter: SchemaAdapter,
   resolver: SchemaResolver = defaultResolver,
 ): Promise<JsonSchema> => {
