@@ -41,8 +41,9 @@ export type RequestBodyAccessor<
   TBody,
   TInput = TBody,
   TIssue extends ValidationIssue = ValidationIssue,
+  TTarget extends ValidationTarget = ValidationTarget,
 > = RequestAccessor<TBody> & {
-  [__zeltRequestBodyBrand]: true;
+  readonly [__zeltRequestBodyBrand]: TTarget;
   readonly [__zeltRequestBodyType]: TBody;
   readonly [__zeltRequestBodyInputType]: TInput;
   readonly [__zeltRequestBodyIssueType]: TIssue;
@@ -60,9 +61,12 @@ export type ExtractRequestBodyIssue<H> =
     : never;
 
 export type HasRequestBody<H> =
-  NonNullable<H> extends Record<typeof __zeltRequestBodyBrand, true> ? true : false;
+  NonNullable<H> extends Record<typeof __zeltRequestBodyBrand, ValidationTarget> ? true : false;
 
 type ValidationTarget = 'json' | 'form';
+type RequestOptions<Target extends ValidationTarget = ValidationTarget> = {
+  readonly target?: Target;
+};
 
 const anySchema: StandardSchemaV1<unknown, unknown> = {
   '~standard': {
@@ -102,16 +106,37 @@ export function request(): RequestAccessor<unknown>;
 /** @throws {ZeltContextNotAvailableError | ZeltRouteConfigurationError | BadRequestException | UnsupportedMediaTypeException | AsyncValidationUnsupportedException | ValidationFailedException} */
 export function request<Schema extends StandardSchemaV1>(
   schema: Schema,
-  opts?: { target?: ValidationTarget },
+  opts?: RequestOptions<'json'>,
 ): RequestBodyAccessor<
   StandardSchemaV1.InferOutput<Schema>,
   StandardSchemaV1.InferInput<Schema>,
-  ValidationIssueOf<Schema>
+  ValidationIssueOf<Schema>,
+  'json'
+>;
+/** @throws {ZeltContextNotAvailableError | ZeltRouteConfigurationError | BadRequestException | UnsupportedMediaTypeException | AsyncValidationUnsupportedException | ValidationFailedException} */
+export function request<Schema extends StandardSchemaV1>(
+  schema: Schema,
+  opts: { target: 'form' },
+): RequestBodyAccessor<
+  StandardSchemaV1.InferOutput<Schema>,
+  StandardSchemaV1.InferInput<Schema>,
+  ValidationIssueOf<Schema>,
+  'form'
+>;
+/** @throws {ZeltContextNotAvailableError | ZeltRouteConfigurationError | BadRequestException | UnsupportedMediaTypeException | AsyncValidationUnsupportedException | ValidationFailedException} */
+export function request<Schema extends StandardSchemaV1>(
+  schema: Schema,
+  opts?: RequestOptions,
+): RequestBodyAccessor<
+  StandardSchemaV1.InferOutput<Schema>,
+  StandardSchemaV1.InferInput<Schema>,
+  ValidationIssueOf<Schema>,
+  ValidationTarget
 >;
 /** @throws {ZeltContextNotAvailableError | ZeltRouteConfigurationError | BadRequestException | UnsupportedMediaTypeException | AsyncValidationUnsupportedException | ValidationFailedException} */
 export function request<Schema extends StandardSchemaV1>(
   schema?: Schema,
-  opts?: { target?: ValidationTarget },
+  opts?: RequestOptions,
 ): RequestAccessorBase<unknown> {
   const ctx = getHonoContext();
   const captured = captureContext();

@@ -18,6 +18,7 @@ export type RequestSchemaRef =
       readonly exportName: string;
       readonly target: ValidationTarget;
     }
+  | { kind: 'unresolved'; readonly reason: 'target' | 'schema' }
   | { kind: 'none' };
 
 const findParameterAtPosition = (
@@ -30,30 +31,6 @@ const findParameterAtPosition = (
     return ts.forEachChild(node, visit);
   };
   return visit(sourceFile);
-};
-
-const extractTargetFromObjectLiteral = (
-  arg: import('typescript').ObjectLiteralExpression,
-  ts: TypeScriptModule,
-): ValidationTarget => {
-  for (const prop of arg.properties) {
-    if (
-      ts.isPropertyAssignment(prop) &&
-      ts.isIdentifier(prop.name) &&
-      prop.name.text === 'target' &&
-      ts.isStringLiteral(prop.initializer)
-    ) {
-      return prop.initializer.text === 'form' ? 'form' : 'json';
-    }
-  }
-  return 'json';
-};
-
-const extractTarget = (expr: TSCallExpression, ts: TypeScriptModule): ValidationTarget => {
-  const arg = expr.arguments[1];
-  if (!arg) return 'json';
-  if (ts.isObjectLiteralExpression(arg)) return extractTargetFromObjectLiteral(arg, ts);
-  return 'json';
 };
 
 const resolveRelativeModuleSpecifier = (sourceFile: TSSourceFile, specifier: string): string => {
@@ -89,8 +66,6 @@ const resolveImportedName = (
 
 type ResolvedImport = { readonly modulePath: string; readonly exportName: string };
 
-const REQUEST_MODULES = new Set(['@zeltjs/core']);
-
 const findIdentifierImport = (
   sourceFile: TSSourceFile,
   localName: string,
@@ -109,29 +84,37 @@ const findIdentifierImport = (
   return undefined;
 };
 
-const hasLocalIdentifierDeclaration = (
-  sourceFile: TSSourceFile,
-  identifierName: string,
+const localExportName = (
+  identifier: import('typescript').Identifier,
+  checker: import('typescript').TypeChecker,
   ts: TypeScriptModule,
-): boolean => {
-  for (const stmt of sourceFile.statements) {
-    if (!ts.isVariableStatement(stmt)) continue;
-    for (const decl of stmt.declarationList.declarations) {
-      if (ts.isIdentifier(decl.name) && decl.name.text === identifierName) return true;
-    }
-  }
-  return false;
+): string | undefined => {
+  const moduleSymbol = checker.getSymbolAtLocation(identifier.getSourceFile());
+  const local = checker.getSymbolAtLocation(identifier);
+  if (!moduleSymbol || !local) return undefined;
+  const symbol = checker.getExportSymbolOfSymbol(local);
+  return checker.getExportsOfModule(moduleSymbol).find((candidate) => {
+    if (candidate.name === 'default') return false;
+    if (candidate === symbol) return true;
+    return candidate.declarations?.some(
+      (decl) =>
+        ts.isExportSpecifier(decl) &&
+        !ts.isTypeOnlyExportDeclaration(decl) &&
+        checker.getExportSpecifierLocalTargetSymbol(decl) === symbol,
+    );
+  })?.name;
 };
 
 const buildRequestRef = (
   call: TSCallExpression,
-  sourceFile: TSSourceFile,
+  target: ValidationTarget,
+  checker: import('typescript').TypeChecker,
   ts: TypeScriptModule,
 ): RequestSchemaRef => {
-  const arg = call.arguments[0];
-  if (!arg || !ts.isIdentifier(arg)) return { kind: 'none' };
+  const sourceFile = call.getSourceFile();
+  const arg = call.arguments[0] && unwrap(call.arguments[0], ts);
+  if (!arg || !ts.isIdentifier(arg)) return { kind: 'unresolved', reason: 'schema' };
   const localName = arg.text;
-  const target = extractTarget(call, ts);
 
   const imported = findIdentifierImport(sourceFile, localName, ts);
   if (imported) {
@@ -142,29 +125,76 @@ const buildRequestRef = (
       target,
     };
   }
-  if (hasLocalIdentifierDeclaration(sourceFile, localName, ts)) {
+  const exportName = localExportName(arg, checker, ts);
+  if (exportName !== undefined) {
     return {
       kind: 'valibot-named',
       modulePath: sourceFile.fileName,
-      exportName: localName,
+      exportName,
       target,
     };
   }
-  return { kind: 'none' };
+  return { kind: 'unresolved', reason: 'schema' };
 };
 
-const matchRequestCall = (
-  init: import('typescript').Expression | undefined,
-  sourceFile: TSSourceFile,
+const unwrap = (
+  expr: import('typescript').Expression,
+  ts: TypeScriptModule,
+): import('typescript').Expression => {
+  if (
+    ts.isParenthesizedExpression(expr) ||
+    ts.isAsExpression(expr) ||
+    ts.isSatisfiesExpression(expr) ||
+    ts.isNonNullExpression(expr) ||
+    ts.isTypeAssertionExpression(expr)
+  ) {
+    return unwrap(expr.expression, ts);
+  }
+  return expr;
+};
+
+const requestBrand = (type: import('typescript').Type, ts: TypeScriptModule) =>
+  type
+    .getProperties()
+    .find((property) =>
+      property.declarations?.some(
+        (decl) =>
+          ts.isPropertySignature(decl) &&
+          ts.isComputedPropertyName(decl.name) &&
+          ts.isIdentifier(decl.name.expression) &&
+          decl.name.expression.text === '__zeltRequestBodyBrand',
+      ),
+    );
+
+// A wrapper can return a branded accessor while taking unrelated arguments.
+const directRequestCall = (
+  init: import('typescript').Expression,
+  brand: import('typescript').Symbol,
+  checker: import('typescript').TypeChecker,
   ts: TypeScriptModule,
 ): TSCallExpression | undefined => {
-  if (!init || !ts.isCallExpression(init)) return undefined;
-  if (!ts.isIdentifier(init.expression)) return undefined;
-  const imported = findIdentifierImport(sourceFile, init.expression.text, ts);
-  if (!imported) return undefined;
-  if (imported.exportName !== 'request') return undefined;
-  if (!REQUEST_MODULES.has(imported.modulePath)) return undefined;
-  return init;
+  if (!ts.isCallExpression(init)) return undefined;
+  const signature = checker.getResolvedSignature(init)?.declaration;
+  return signature && signature.getSourceFile() === brand.declarations?.[0]?.getSourceFile()
+    ? init
+    : undefined;
+};
+
+const analyzeInitializer = (
+  init: import('typescript').Expression,
+  checker: import('typescript').TypeChecker,
+  ts: TypeScriptModule,
+): RequestSchemaRef => {
+  const brand = requestBrand(checker.getTypeAtLocation(init), ts);
+  if (!brand) return { kind: 'none' };
+  const target = checker.getTypeOfSymbol(brand);
+  if (!target.isStringLiteral() || (target.value !== 'form' && target.value !== 'json')) {
+    return { kind: 'unresolved', reason: 'target' };
+  }
+
+  const call = directRequestCall(init, brand, checker, ts);
+  if (!call) return { kind: 'unresolved', reason: 'schema' };
+  return buildRequestRef(call, target.value, checker, ts);
 };
 
 export const analyzeParamFromPosition = (
@@ -176,8 +206,6 @@ export const analyzeParamFromPosition = (
   if (!sourceFile) return { kind: 'none' };
   const offset = ts.getPositionOfLineAndCharacter(sourceFile, pos.line - 1, pos.column - 1);
   const param = findParameterAtPosition(sourceFile, offset, ts);
-  if (!param) return { kind: 'none' };
-  const call = matchRequestCall(param.initializer, sourceFile, ts);
-  if (!call) return { kind: 'none' };
-  return buildRequestRef(call, sourceFile, ts);
+  if (!param?.initializer) return { kind: 'none' };
+  return analyzeInitializer(unwrap(param.initializer, ts), program.getTypeChecker(), ts);
 };
