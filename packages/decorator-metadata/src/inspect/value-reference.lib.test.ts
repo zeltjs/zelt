@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import * as ts from 'typescript';
 import { expect, it } from 'vitest';
-import { getValueSource } from './value-source.lib';
+import { getValueReference } from './value-reference.lib';
 
 it('keeps public package names and resolves shadowed identifiers by symbol', () => {
   const fileName = resolve(__dirname, 'consumer.ts');
@@ -35,14 +35,14 @@ it('keeps public package names and resolves shadowed identifiers by symbol', () 
       ? (statement.body?.statements ?? [])
       : [statement];
     return statements.filter(ts.isExpressionStatement).map(({ expression }) =>
-      getValueSource(expression, checker, ts).match(
+      getValueReference(expression, checker, ts).match(
         (source) => source,
         (error) => error.code,
       ),
     );
   });
   expect(results).toEqual([
-    { filePath: 'neverthrow', exportName: 'ok' },
+    { kind: 'import', importer: fileName, specifier: 'neverthrow', exportName: 'ok' },
     'EXPORT_NOT_FOUND',
     'EXPORT_NOT_FOUND',
   ]);
@@ -56,12 +56,15 @@ it('keeps runtime imports even when TypeScript sees a different file or no decla
       fileName,
       `
       import { Public as A } from './compiled.js';
-      import { Public as B } from './generated.js';
+      import { Public as B } from './generated';
       import { Public as C } from 'untyped-pkg';
       import { Public as D } from './source.js';
+      import { OnlyType } from './types';
       A; B; C; D;
+      type T = OnlyType;
     `,
     ],
+    [resolve(root, 'types.ts'), 'export interface OnlyType {}'],
     [resolve(root, 'compiled.ts'), 'const Internal = 1; export { Internal as Public };'],
     [resolve(root, 'compiled.js'), 'export const Public = 1;'],
     [resolve(root, 'generated.d.ts'), 'export declare const Public: number;'],
@@ -75,17 +78,11 @@ it('keeps runtime imports even when TypeScript sees a different file or no decla
     types: [],
     noLib: true,
   };
-  const sys = {
-    ...ts.sys,
-    fileExists: (path: string) => files.has(path),
-    readFile: (path: string) => files.get(path),
-    directoryExists: () => true,
-  };
   const program = ts.createProgram([fileName], options, {
     ...ts.createCompilerHost(options),
-    fileExists: sys.fileExists,
-    readFile: sys.readFile,
-    directoryExists: sys.directoryExists,
+    fileExists: (path) => files.has(path),
+    readFile: (path) => files.get(path),
+    directoryExists: () => true,
     getSourceFile: (path) => {
       const text = files.get(path);
       return text === undefined
@@ -97,11 +94,18 @@ it('keeps runtime imports even when TypeScript sees a different file or no decla
   const results = program
     .getSourceFile(fileName)
     ?.statements.filter(ts.isExpressionStatement)
-    .map(({ expression }) => getValueSource(expression, checker, { ...ts, sys }).unwrapOr(null));
-  expect(results).toEqual([
-    { filePath: resolve(root, 'compiled.js'), exportName: 'Public' },
-    { filePath: resolve(root, 'generated.js'), exportName: 'Public' },
-    { filePath: 'untyped-pkg', exportName: 'Public' },
-    { filePath: resolve(root, 'source.ts'), exportName: 'Public' },
-  ]);
+    .map(({ expression }) => getValueReference(expression, checker, ts).unwrapOr(null));
+  expect(results).toEqual(
+    ['./compiled.js', './generated', 'untyped-pkg', './source.js'].map((specifier) => ({
+      kind: 'import',
+      importer: fileName,
+      specifier,
+      exportName: 'Public',
+    })),
+  );
+  const alias = program.getSourceFile(fileName)?.statements.find(ts.isTypeAliasDeclaration);
+  if (!alias || !ts.isTypeReferenceNode(alias.type) || !ts.isIdentifier(alias.type.typeName)) {
+    throw new Error('Missing type reference');
+  }
+  expect(getValueReference(alias.type.typeName, checker, ts).isErr()).toBe(true);
 });

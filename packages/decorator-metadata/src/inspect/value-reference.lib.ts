@@ -1,8 +1,7 @@
-import { dirname, resolve } from 'node:path';
 import type { Result } from 'neverthrow';
 import { err, ok } from 'neverthrow';
 import type { Expression, TypeChecker } from 'typescript';
-import type { InspectError, ValueSource } from './inspect.types';
+import type { InspectError, ValueReference } from './inspect.types';
 
 type TSSymbol = import('typescript').Symbol;
 type TypeScriptModule = typeof import('typescript');
@@ -11,7 +10,7 @@ const namedExport = (
   value: TSSymbol,
   checker: TypeChecker,
   ts: TypeScriptModule,
-): ValueSource | undefined => {
+): ValueReference | undefined => {
   const file = value.valueDeclaration?.getSourceFile();
   if (!file || file.isDeclarationFile) return undefined;
   const module = checker.getSymbolAtLocation(file);
@@ -27,42 +26,34 @@ const namedExport = (
         checker.getExportSpecifierLocalTargetSymbol(decl) === symbol,
     );
   });
-  return exported && { filePath: file.fileName, exportName: exported.name };
-};
-
-const importPath = (
-  path: import('typescript').StringLiteral,
-  checker: TypeChecker,
-  ts: TypeScriptModule,
-): string | undefined => {
-  if (!path.text.startsWith('.')) return path.text;
-  // TypeScript can substitute a source or declaration file for the emitted JavaScript.
-  const runtimePath = resolve(dirname(path.getSourceFile().fileName), path.text);
-  if (/\.[cm]?js$/.test(path.text) && ts.sys.fileExists(runtimePath)) return runtimePath;
-  const file = checker.getSymbolAtLocation(path)?.valueDeclaration?.getSourceFile();
-  return file && !file.isDeclarationFile ? file.fileName : undefined;
+  return exported && { kind: 'local', filePath: file.fileName, exportName: exported.name };
 };
 
 const resolveValue = (
   symbol: TSSymbol,
   checker: TypeChecker,
   ts: TypeScriptModule,
-): ValueSource | undefined => {
+): ValueReference | undefined => {
   const specifier = symbol.declarations?.find(ts.isImportSpecifier);
   if (!specifier) return namedExport(symbol, checker, ts);
   if (ts.isTypeOnlyImportDeclaration(specifier)) return undefined;
   const path = specifier.parent.parent.parent.moduleSpecifier;
   if (!ts.isStringLiteral(path)) return undefined;
-  const filePath = importPath(path, checker, ts);
-  const exportName = specifier.propertyName?.text ?? specifier.name.text;
-  return filePath ? { filePath, exportName } : undefined;
+  const target = checker.getAliasedSymbol(symbol);
+  if (!(target.flags & ts.SymbolFlags.Value)) return undefined;
+  return {
+    kind: 'import',
+    importer: path.getSourceFile().fileName,
+    specifier: path.text,
+    exportName: specifier.propertyName?.text ?? specifier.name.text,
+  };
 };
 
-export const getValueSource = (
+export const getValueReference = (
   expression: Expression,
   checker: TypeChecker,
   ts: TypeScriptModule,
-): Result<ValueSource, InspectError> => {
+): Result<ValueReference, InspectError> => {
   const symbol = ts.isIdentifier(expression) && checker.getSymbolAtLocation(expression);
   const source = symbol && resolveValue(symbol, checker, ts);
   return source

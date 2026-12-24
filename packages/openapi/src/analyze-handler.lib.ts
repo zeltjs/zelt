@@ -1,5 +1,5 @@
-import type { Position, ValueSource } from '@zeltjs/decorator-metadata/inspect';
-import { getValueSource } from '@zeltjs/decorator-metadata/inspect';
+import type { Position, ValueReference } from '@zeltjs/decorator-metadata/inspect';
+import { getValueReference } from '@zeltjs/decorator-metadata/inspect';
 
 type TypeScriptModule = typeof import('typescript');
 type TSProgram = import('typescript').Program;
@@ -11,7 +11,7 @@ export type ValidationTarget = 'json' | 'form';
 export type RequestSchemaRef =
   | {
       kind: 'named';
-      readonly source: ValueSource;
+      readonly source: ValueReference;
       readonly target: ValidationTarget;
     }
   | { kind: 'unresolved'; readonly reason: 'target' | 'schema' }
@@ -86,7 +86,7 @@ const analyzeInitializer = (
 
   const arg = directRequestArgument(init, brand, checker, ts);
   if (!arg) return { kind: 'unresolved', reason: 'schema' };
-  const source = getValueSource(unwrap(arg, ts), checker, ts);
+  const source = getValueReference(unwrap(arg, ts), checker, ts);
   return source.isOk()
     ? { kind: 'named', source: source.value, target: target.value }
     : { kind: 'unresolved', reason: 'schema' };

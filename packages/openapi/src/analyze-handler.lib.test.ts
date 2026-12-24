@@ -61,7 +61,7 @@ const analyze = (expressions: readonly string[], strictNullChecks = true) => {
 
 const named = (target: 'form' | 'json') => ({
   kind: 'named',
-  source: { filePath: fileName, exportName: 'Schema' },
+  source: { kind: 'local', filePath: fileName, exportName: 'Schema' },
   target,
 });
 
@@ -71,7 +71,9 @@ describe('analyzeParamFromPosition', () => {
       {
         ...named('json'),
         source: {
-          filePath: resolve(__dirname, 'test/fixtures/schemas/index.ts'),
+          kind: 'import',
+          importer: fileName,
+          specifier: './test/fixtures/schemas',
           exportName: 'RequestSchema',
         },
       },
@@ -81,7 +83,7 @@ describe('analyzeParamFromPosition', () => {
   it('resolves local schemas only through named value exports', () => {
     expect(analyze(['read(Local)', 'read(Renamed)', 'read(TypeOnly)'])).toEqual([
       { kind: 'unresolved', reason: 'schema' },
-      { ...named('json'), source: { filePath: fileName, exportName: 'Public' } },
+      { ...named('json'), source: { kind: 'local', filePath: fileName, exportName: 'Public' } },
       { kind: 'unresolved', reason: 'schema' },
     ]);
   });
