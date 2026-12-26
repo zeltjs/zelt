@@ -446,12 +446,27 @@ code:not(pre code)::after {
 }
 
 @media (max-width: 996px) {
-  .navbar__items--right > [class*='navbarSearchContainer']:not(:focus-within) {
+  .navbar__items--right > [class*='navbarSearchContainer'] {
     position: static;
   }
 }
 
-@media (max-width: 410px) {
+@media (max-width: 576px) {
+  .navbar__brand {
+    margin-right: 0;
+  }
+
+  .navbar__items--right .navbar__search {
+    margin-left: 0;
+  }
+
+  /* Keep the theme toggle stationary between pointer down and search blur. */
+  .navbar__items--right .navbar__search .navbar__search-input {
+    width: clamp(6rem, 30vw, 9rem);
+  }
+}
+
+@media (max-width: 520px) {
   .navbar__items--right > .navbar__github {
     display: none;
   }
@@ -459,6 +474,12 @@ code:not(pre code)::after {
   .navbar__items--right > .dropdown,
   .navbar__items--right > button[class*='colorModeToggle'] {
     padding-inline: 6px;
+  }
+}
+
+@media (max-width: 390px) {
+  .navbar__brand .navbar__title {
+    display: none;
   }
 }
 

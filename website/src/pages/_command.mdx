@@ -2,6 +2,8 @@
 import { args, cliSchema, Command, command, createApp, inject } from '@zeltjs/core';
 declare class Greeter { greet(name: string): string }
 // ---cut---
+import { onNode } from '@zeltjs/adapter-node';
+
 const schema = cliSchema({
   args: [
     { name: 'name', type: 'string' }
@@ -23,4 +25,10 @@ class GreetCommand {
 const app = createApp([
   command([GreetCommand])
 ]);
+
+const runtime = await onNode(app);
+const result = await runtime.command.execCommand([
+  ...runtime.args,
+]);
+process.exitCode = result.exitCode;
 ```
