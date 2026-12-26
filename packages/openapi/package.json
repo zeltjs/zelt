@@ -40,6 +40,7 @@
   },
   "dependencies": {
     "@zeltjs/decorator-metadata": "workspace:*",
+    "jiti": "2.7.0",
     "ts-pattern": "5.9.2"
   },
   "devDependencies": {

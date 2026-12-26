@@ -9,6 +9,7 @@ const fileName = resolve(__dirname, 'controller.ts');
 const analyze = (expressions: readonly string[], strictNullChecks = true) => {
   const source = `
     import { request as read } from '@zeltjs/core';
+    import { RequestSchema as Imported } from './test/fixtures/schemas';
     import * as core from '@zeltjs/core';
     export const Schema = {
       '~standard': { version: 1 as const, vendor: 'test', validate: (value: unknown) => ({ value }) },
@@ -59,17 +60,30 @@ const analyze = (expressions: readonly string[], strictNullChecks = true) => {
 };
 
 const named = (target: 'form' | 'json') => ({
-  kind: 'valibot-named',
-  modulePath: fileName,
-  exportName: 'Schema',
+  kind: 'named',
+  source: { kind: 'local', filePath: fileName, exportName: 'Schema' },
   target,
 });
 
 describe('analyzeParamFromPosition', () => {
+  it('keeps the public name of a re-export under an import alias', () => {
+    expect(analyze(['read(Imported)'])).toEqual([
+      {
+        ...named('json'),
+        source: {
+          kind: 'import',
+          importer: fileName,
+          specifier: './test/fixtures/schemas',
+          exportName: 'RequestSchema',
+        },
+      },
+    ]);
+  });
+
   it('resolves local schemas only through named value exports', () => {
     expect(analyze(['read(Local)', 'read(Renamed)', 'read(TypeOnly)'])).toEqual([
       { kind: 'unresolved', reason: 'schema' },
-      { ...named('json'), exportName: 'Public' },
+      { ...named('json'), source: { kind: 'local', filePath: fileName, exportName: 'Public' } },
       { kind: 'unresolved', reason: 'schema' },
     ]);
   });

@@ -705,6 +705,9 @@ importers:
       '@zeltjs/decorator-metadata':
         specifier: workspace:*
         version: link:../decorator-metadata
+      jiti:
+        specifier: 2.7.0
+        version: 2.7.0
       ts-pattern:
         specifier: 5.9.2
         version: 5.9.2

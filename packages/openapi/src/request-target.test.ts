@@ -4,11 +4,11 @@ import { createApp, http } from '@zeltjs/core';
 import { expect, it } from 'vitest';
 import { generateOpenApi } from './generate-openapi.lib';
 import {
-  Body,
   DynamicController,
   PrivateSchemaController,
   RequestController,
 } from './test/fixtures/request.controller';
+import { Body } from './test/fixtures/schemas/body';
 
 const generate = async (
   controller: typeof RequestController | typeof DynamicController | typeof PrivateSchemaController,
@@ -21,8 +21,12 @@ const generate = async (
     await generateOpenApi(app.http, {
       distDir,
       tsconfig: resolve(__dirname, '../tsconfig.json'),
-      schemaResolver: async () => ({ Body }),
-      schemaAdapter: { toJsonSchema: () => ({ type: 'string' }) },
+      schemaAdapter: {
+        toJsonSchema: (value) => {
+          expect(value).toBe(Body);
+          return { type: 'string' };
+        },
+      },
     });
     const doc: unknown = JSON.parse(await readFile(resolve(distDir, 'openapi.json'), 'utf8'));
     return doc;
