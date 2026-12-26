@@ -1,0 +1,19 @@
+```typescript twoslash
+import { type ID, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+declare function findName(id: ID): string;
+// ---cut---
+export type User = {
+  id: ID;
+  name: string;
+};
+
+@Resolver()
+export class UserResolver {
+  @ResolveMultiField()
+  name(
+    user: Pick<User, 'id'>
+  ): Pick<User, 'name'> {
+    return { name: findName(user.id) };
+  }
+}
+```
