@@ -9,13 +9,78 @@ import Controller from './_hero-code.mdx';
 import styles from './index.module.css';
 
 const adapters = [
-  ['Node.js', 'onNode', 'node'],
-  ['Bun', 'onBun', 'bun'],
-  ['Cloudflare Workers', 'onCloudflareWorkers', 'cloudflare-workers'],
-  ['AWS Lambda', 'onLambda', 'lambda'],
-  ['Electron', 'onElectron', 'electron'],
-  ['tinyjs', 'onTinyjs', 'tinyjs'],
-  ['txiki.js', 'onTxiki', 'txiki'],
+  {
+    name: 'Node.js',
+    fn: 'onNode',
+    to: '/docs/getting-started/node',
+    setup: (
+      <Translate id="home.onNode">
+        Call httpServer.listen() on the Node.js runtime to accept requests on a port.
+      </Translate>
+    ),
+  },
+  {
+    name: <Translate id="home.test">In-process tests</Translate>,
+    fn: 'onTest',
+    to: '/docs/testing/e2e',
+    setup: (
+      <Translate id="home.onTest">
+        Switch to a test database and call the handler without opening a port.
+      </Translate>
+    ),
+  },
+  {
+    name: 'Cloudflare Workers',
+    fn: 'onCloudflareWorkers',
+    to: '/docs/getting-started/cloudflare-workers',
+    setup: (
+      <Translate id="home.onCloudflareWorkers">
+        Export the app’s fetch handler for Workers to invoke.
+      </Translate>
+    ),
+  },
+  {
+    name: 'AWS Lambda',
+    fn: 'onLambda',
+    to: '/docs/getting-started/lambda',
+    setup: <Translate id="home.onLambda">Pass API Gateway events to the HTTP handler.</Translate>,
+  },
+  {
+    name: 'Electron',
+    fn: 'onElectron',
+    to: '/docs/getting-started/electron',
+    setup: (
+      <Translate id="home.onElectron">
+        Route renderer requests to the main process over IPC.
+      </Translate>
+    ),
+  },
+  {
+    name: 'tinyjs',
+    fn: 'onTinyjs',
+    to: '/docs/getting-started/tinyjs',
+    setup: (
+      <Translate id="home.onTinyjs">
+        Connect a native WebView to the controller without a local HTTP server.
+      </Translate>
+    ),
+  },
+  {
+    name: 'Bun',
+    fn: 'onBun',
+    to: '/docs/getting-started/bun',
+    setup: <Translate id="home.onBun">Serve requests with Bun’s built-in HTTP server.</Translate>,
+  },
+  {
+    name: 'txiki.js',
+    fn: 'onTxiki',
+    to: '/docs/getting-started/txiki',
+    setup: (
+      <Translate id="home.onTxiki">
+        Use sync context mode to run the backend without Node.js.
+      </Translate>
+    ),
+  },
 ] as const;
 
 function TentDrawing() {
@@ -121,8 +186,9 @@ function Blueprint({ route, onRename }: { route: string; onRename: () => void })
       </h2>
       <p>
         <Translate id="home.beforeText">
-          ZeltJS reads your controller before the server starts. The runtime, build plugins, and
-          Studio all use the same route definition.
+          ZeltJS reads the features, types, and dependencies declared in your code to build a
+          blueprint of your application. Before the app starts, you can use that blueprint to
+          generate API specs and see how the parts fit together.
         </Translate>
       </p>
       <div className={styles.blueprint}>
@@ -199,7 +265,10 @@ function Blueprint({ route, onRename }: { route: string; onRename: () => void })
         <div>
           <h3>Zelt Studio</h3>
           <p>
-            <Translate id="home.studio">Find the handler and its dependencies.</Translate>
+            <Translate id="home.studio">
+              Even in an unfamiliar app, use the architecture map to find the code you need to
+              change.
+            </Translate>
           </p>
           <code>
             GET {prefix}/:name
@@ -214,7 +283,91 @@ function Blueprint({ route, onRename }: { route: string; onRename: () => void })
   );
 }
 
-function Runtime() {
+function RuntimeMap() {
+  return (
+    <figure className={styles.runtimeMap}>
+      <svg
+        className={styles.connections}
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <g id="runtime-connection" fill="none" stroke="currentColor">
+            <path d="M29 25H32L38 44H41" vectorEffect="non-scaling-stroke" />
+            <path
+              d="M30.4 23.6L29 25l1.4 1.4M39.6 42.6L41 44l-1.4 1.4"
+              vectorEffect="non-scaling-stroke"
+              strokeWidth="1.5"
+            />
+          </g>
+        </defs>
+        <use href="#runtime-connection" />
+        <use href="#runtime-connection" transform="translate(100 0) scale(-1 1)" />
+        <use href="#runtime-connection" transform="translate(0 100) scale(1 -1)" />
+        <use href="#runtime-connection" transform="translate(100 100) scale(-1 -1)" />
+      </svg>
+      <div className={styles.app}>
+        <svg viewBox="-110 -34 220 207" aria-hidden="true">
+          <use href="#tent" fill="#ee5649" strokeLinecap="round" />
+        </svg>
+        app
+      </div>
+      <div>
+        <svg viewBox="0 0 80 60" aria-hidden="true">
+          <rect x="10" y="7" width="60" height="19" rx="3" />
+          <rect x="10" y="34" width="60" height="19" rx="3" />
+          <path d="M18 16h12M18 44h12M16 26v8m48-8v8" />
+          <path stroke="#ee5649" strokeWidth="4" d="M59 16h1M59 44h1" />
+        </svg>
+        <strong>
+          <Translate id="home.server">Server</Translate>
+        </strong>
+        <small>
+          Node.js · Bun<span>txiki.js</span>
+        </small>
+      </div>
+      <div>
+        <svg viewBox="0 0 80 60" aria-hidden="true">
+          <path d="M23 48a14 14 0 1 1 1-28a20 20 0 0 1 38 5a12 12 0 0 1-1 23Z" />
+          <path stroke="#ee5649" d="M35 25l-7 7 7 7m10-14 7 7-7 7" />
+        </svg>
+        <strong>
+          <Translate id="home.serverless">Serverless</Translate>
+        </strong>
+        <small>
+          Workers<span>Lambda</span>
+        </small>
+      </div>
+      <div>
+        <svg viewBox="0 0 80 60" aria-hidden="true">
+          <rect x="9" y="6" width="62" height="39" rx="3" />
+          <path d="M34 45l-2 9m14-9 2 9m-23 0h30M9 36h62" />
+          <path stroke="#ee5649" d="M31 28l9-15 9 15Z" />
+        </svg>
+        <strong>
+          <Translate id="home.desktop">Desktop</Translate>
+        </strong>
+        <small>
+          Electron<span>tinyjs</span>
+        </small>
+      </div>
+      <div>
+        <svg viewBox="0 0 80 60" aria-hidden="true">
+          <rect x="10" y="7" width="60" height="46" rx="3" />
+          <path d="M10 18h60M17 12.5h1m4 0h1m4 0h1M21 28l7 6-7 6m11 1h8" />
+          <path stroke="#ee5649" strokeWidth="3" d="M46 34l5 5 10-11" />
+        </svg>
+        <strong>
+          <Translate id="home.tests">Tests</Translate>
+        </strong>
+        <small>onTest</small>
+      </div>
+    </figure>
+  );
+}
+
+function Runtime({ route }: { route: string }) {
   return (
     <section>
       <div className={styles.label}>
@@ -225,26 +378,32 @@ function Runtime() {
       </h2>
       <p>
         <Translate id="home.runtimeText">
-          Keep the controller and service unchanged. Each entry point picks an adapter and the
-          configuration its platform needs.
+          Switch adapters to run the same request handler and service in each environment.
         </Translate>
       </p>
+      <RuntimeMap />
+      <div className={styles.appFlow}>
+        <strong>
+          <Translate id="home.appFlow">Defined by your app</Translate>
+        </strong>
+        <code>
+          GET /{route}/:name <span>→</span> HelloController.greet <span>→</span> Greeter.greet
+        </code>
+      </div>
+      <h3 className={styles.setup}>
+        <Translate id="home.setup">Connecting the app to each runtime</Translate>
+      </h3>
       <div className={styles.adapters}>
-        {adapters.map(([name, fn, slug]) => (
-          <Link key={fn} to={`/docs/getting-started/${slug}`}>
-            {name}
+        {adapters.map(({ name, fn, to, setup }) => (
+          <Link key={fn} to={to}>
+            <strong>{name}</strong>
             <code>
               {fn}
               <span>(app)</span>
             </code>
+            <span>{setup}</span>
           </Link>
         ))}
-        <Link to="/docs/testing/e2e">
-          <Translate id="home.test">In-process tests</Translate>
-          <code>
-            onTest<span>(app)</span>
-          </code>
-        </Link>
       </div>
     </section>
   );
@@ -338,7 +497,7 @@ export default function Home() {
           route={route}
           onRename={() => setRoute(route === 'hello' ? 'welcome' : 'hello')}
         />
-        <Runtime />
+        <Runtime route={route} />
         <Install />
         <footer>
           <b>ZeltJS</b>

@@ -118,10 +118,36 @@
 .uses > div:nth-child(even) { border-left: 1px solid var(--line); padding: 26px 0 18px 6%; }
 .uses p { margin-bottom: 16px; }
 .page .uses code { background: var(--panel); padding: 14px; margin-top: auto; min-height: calc(4.65em + 28px); }
-.adapters { column-gap: 5%; margin-top: 28px; }
-.adapters a { display: flex; flex-direction: column; font-weight: 700; border-top: 1px solid var(--line); padding: 16px 0; gap: 5px; }
-.page .adapters code { color: var(--accent); }
-.adapters span { color: var(--ink); }
+.appFlow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 32px;
+  padding: 20px;
+  margin: 28px 0 36px;
+  background: var(--panel);
+  border-left: 3px solid #ee5649;
+}
+.appFlow span, .page .adapters code { color: var(--accent); }
+.page .setup { font-size: 1.2em; letter-spacing: -.02em; }
+.adapters { column-gap: 5%; margin-top: 18px; }
+.adapters a {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  border-top: 1px solid var(--line);
+  padding: 22px 0 26px;
+}
+.adapters a:hover { text-decoration: none; }
+.adapters a:hover strong { text-decoration: underline; }
+.adapters code span { color: var(--ink); }
+.adapters a > span { margin-top: 5px; color: var(--ifm-font-color-base); font-size: .92em; }
+@media (max-width: 480px) {
+  .appFlow code { display: grid; justify-items: center; width: 100%; }
+  .appFlow span { transform: rotate(90deg); }
+  .appFlow { justify-content: center; }
+}
 .install { justify-content: space-between; }
 .install > div { min-width: 0; }
 .install svg { width: 23%; }
@@ -138,9 +164,49 @@
   .uses, .adapters { display: block; }
   .uses > div, .uses > div:nth-child(even) { border-left: 0; padding: 18px 0; }
   .page .uses code { min-height: 0; }
-  .adapters a { flex-direction: row; justify-content: space-between; align-items: center; flex-wrap: wrap; font-size: 14px; }
   .install svg { display: none; }
   .page footer { gap: 12px; font-size: 12px; }
   .page footer b { width: 100%; }
   .source pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+}
+
+.runtimeMap {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28% 44% 28%;
+  grid-template-rows: 1fr 1fr;
+  align-items: center;
+  margin: 24px auto 0;
+  max-width: 960px;
+  min-height: clamp(340px, 40vw, 430px);
+  text-align: center;
+}
+.runtimeMap > div { display: grid; justify-items: center; gap: 5px; }
+.runtimeMap .app {
+  grid-area: 1 / 2 / 3 / 3;
+  font: 600 clamp(19px, 2.6vw, 30px) var(--ifm-font-family-monospace);
+  padding: 22px 0;
+  background-image: linear-gradient(#a4885b1a 1px,transparent 1px), linear-gradient(90deg,#a4885b1a 1px,transparent 1px);
+  background-size: 16px 16px;
+  width: 48%;
+  justify-self: center;
+}
+.app svg { width: 66%; }
+.runtimeMap > div:not(.app) svg {
+  width: clamp(52px, 7vw, 80px);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.runtimeMap small { font-size: clamp(12px, 1.5vw, 16px); text-wrap: balance; }
+.connections { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.runtimeMap small span::before { content: ' · '; }
+@media (max-width: 600px) {
+  .runtimeMap { font-size: 14px; margin: 0 -2%; }
+  .runtimeMap small span { display: block; }
+  .runtimeMap small span::before { content: none; }
+  .runtimeMap > div:not(.app) { min-height: 110px; align-content: start; }
+  .runtimeMap .app { width: 52%; }
 }
