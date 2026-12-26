@@ -210,3 +210,39 @@
   .runtimeMap > div:not(.app) { min-height: 110px; align-content: start; }
   .runtimeMap .app { width: 52%; }
 }
+
+.graphDemo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 4%;
+  margin: 32px 0 22px;
+}
+.graphDemo .source { margin: 0; padding: 20px; min-width: 0; }
+.graphDemo pre { white-space: pre-wrap; margin-top: 16px; font-size: clamp(12px, 1.42vw, 16px); }
+.queries { display: flex; gap: 8px; margin-bottom: 12px; }
+.queries button { font-family: var(--ifm-font-family-monospace); padding: 8px 16px; }
+.queries button[aria-pressed="true"] { color: var(--ifm-background-color); background: var(--ink); border-color: var(--ink); }
+.page .plan > code { display: block; background: var(--panel); padding: 12px; font-size: clamp(12px, 1.43vw, 16px); }
+.graph {
+  width: 100%;
+  display: block;
+  margin: 14px 0;
+  background-image: linear-gradient(#a4885b19 1px,transparent 1px),linear-gradient(90deg,#a4885b19 1px,transparent 1px);
+  background-size: 17px 17px;
+}
+.graph g { fill: var(--ifm-background-color); stroke: var(--line); stroke-dasharray: 4 4; }
+.graph g[data-active="true"] { stroke: #ee5649; stroke-width: 1.7; stroke-dasharray: none; }
+.graph path { fill: none; }
+.graph text { font-size: 16px; font-family: var(--ifm-font-family-monospace); fill: var(--ifm-font-color-base); stroke: none; }
+.graph g[data-active="true"] text { fill: var(--accent); }
+.ref { border-top: 1px solid var(--line); padding-top: 12px; }
+.page .ref code { font-size: clamp(12px, 1.28vw, 15px); }
+.ref span { color: var(--accent); }
+.graphLink { font-size: 1rem; font-weight: 600; border-bottom: 1px solid; }
+@media (max-width: 900px) {
+  .graphDemo { grid-template-columns: 100%; gap: 24px; }
+  .graphDemo pre { font-size: clamp(11px, 3.2vw, 15px); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .graphDemo .source { padding: 14px; }
+  .graph { max-width: 520px; margin-inline: auto; }
+}

@@ -116,6 +116,15 @@
   "home.test": {
     "message": "プロセス内テスト"
   },
+  "home.graphTitle": {
+    "message": "モデルを中心に組み立てるGraphQL"
+  },
+  "home.graphText": {
+    "message": "ログイン中のユーザーも、記事の著者も、同じ User モデルです。Query や Relation は対象の ID を返すだけ。名前の取得方法は UserResolver に一度だけ書きます"
+  },
+  "home.graphLink": {
+    "message": "GraphQLの仕組みを見る"
+  },
   "home.node": {
     "message": "Node.jsで始める"
   },

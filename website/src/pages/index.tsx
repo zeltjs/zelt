@@ -4,6 +4,7 @@ import Layout from '@theme/Layout';
 import MDXContent from '@theme/MDXContent';
 import { useState } from 'react';
 import Command from './_command.mdx';
+import GraphCode from './_graphql.mdx';
 import Greeter from './_greeter.mdx';
 import Controller from './_hero-code.mdx';
 import styles from './index.module.css';
@@ -409,6 +410,94 @@ function Runtime({ route }: { route: string }) {
   );
 }
 
+function GraphQLSection() {
+  const [viaPost, setViaPost] = useState(true);
+
+  return (
+    <section>
+      <div className={styles.label}>04 / GraphQL</div>
+      <h2>
+        <Translate id="home.graphTitle">Model-based GraphQL.</Translate>
+      </h2>
+      <p>
+        <Translate id="home.graphText">
+          Define how to resolve User fields once. Whether you ask for the signed-in user or the
+          author of a post, the query or relation returns a user ID. The same UserResolver takes it
+          from there.
+        </Translate>
+      </p>
+      <div className={styles.graphDemo}>
+        <div className={styles.plan}>
+          <div className={styles.queries}>
+            <button type="button" aria-pressed={!viaPost} onClick={() => setViaPost(false)}>
+              me
+            </button>
+            <button type="button" aria-pressed={viaPost} onClick={() => setViaPost(true)}>
+              post.author
+            </button>
+          </div>
+          <code aria-live="polite">
+            {viaPost ? '{ post(id: "p1") { author { name } } }' : '{ me { name } }'}
+          </code>
+          <svg className={styles.graph} viewBox="0 0 400 224" aria-hidden="true">
+            <g data-active={!viaPost}>
+              <text x="18" y="50">
+                me
+              </text>
+              <path d="M63 45H220L267 92H288m-7-5 7 5-7 5" />
+            </g>
+            <g data-active={viaPost}>
+              <text x="18" y="176">
+                post
+              </text>
+              <path d="M63 171H108m-7-5 7 5-7 5" />
+              <rect x="109" y="113" width="108" height="98" />
+              <path d="M109 145H217M217 193H250V131H288m-7-5 7 5-7 5" />
+              <text x="122" y="135" fontWeight="700">
+                Post
+              </text>
+              <text x="122" y="166">
+                id
+              </text>
+              <text x="122" y="198">
+                author
+              </text>
+            </g>
+            <g data-active="true">
+              <rect x="289" y="60" width="102" height="104" />
+              <path d="M289 94H391" />
+              <text x="302" y="83" fontWeight="700">
+                User
+              </text>
+              <text x="302" y="117">
+                id
+              </text>
+              <text x="302" y="148">
+                name
+              </text>
+            </g>
+          </svg>
+          <div className={styles.ref} role="status">
+            <code>
+              {viaPost ? 'Post.author' : 'Query.me'} <span>→</span> ModelRef&lt;User&gt;{' '}
+              <span>→</span> UserResolver.name
+            </code>
+          </div>
+        </div>
+        <div className={styles.source}>
+          <div className={styles.file}>user.resolver.ts</div>
+          <MDXContent>
+            <GraphCode />
+          </MDXContent>
+        </div>
+      </div>
+      <Link className={styles.graphLink} to="/docs/graphql#code-first">
+        <Translate id="home.graphLink">Explore GraphQL</Translate> →
+      </Link>
+    </section>
+  );
+}
+
 const install = 'pnpm add @zeltjs/core @zeltjs/adapter-node';
 
 function Install() {
@@ -498,6 +587,7 @@ export default function Home() {
           onRename={() => setRoute(route === 'hello' ? 'welcome' : 'hello')}
         />
         <Runtime route={route} />
+        <GraphQLSection />
         <Install />
         <footer>
           <b>ZeltJS</b>
