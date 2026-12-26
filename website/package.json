@@ -29,7 +29,6 @@
     "@docusaurus/theme-mermaid": "3.10.2",
     "@easyops-cn/docusaurus-search-local": "0.55.3",
     "@floating-ui/react": "0.27.20",
-    "@heroicons/react": "2.2.0",
     "@mdx-js/react": "3.1.1",
     "@shikijs/rehype": "4.5.0",
     "@shikijs/twoslash": "4.5.0",
@@ -39,7 +38,6 @@
     "prism-react-renderer": "2.4.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "recharts": "3.10.1",
     "shiki": "4.5.0",
     "unist-util-visit": "5.2.0"
   },

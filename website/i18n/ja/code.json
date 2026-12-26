@@ -1,4 +1,154 @@
 {
+  "home.description": {
+    "message": "ZeltJSは、Web APIやバックグラウンドジョブ、CLIを作るためのTypeScriptフレームワークです。コードに宣言した依存関係をもとに、アプリを組み立てます"
+  },
+  "home.plan": {
+    "message": "Blueprint"
+  },
+  "home.runtime": {
+    "message": "Runtime"
+  },
+  "home.structure": {
+    "message": "構造"
+  },
+  "home.familiar": {
+    "message": "いつものTypeScriptで"
+  },
+  "home.structureText": {
+    "message": "HTTPのリクエストはコントローラーが受け取り、挨拶の文面はサービスが決めます。必要なサービスを inject() で宣言すると、ZeltJSがインスタンスを渡します"
+  },
+  "home.service": {
+    "message": "Greeter サービスの実装"
+  },
+  "home.cli": {
+    "message": "同じ Greeter でCLIアプリを作る"
+  },
+  "home.commands": {
+    "message": "CLIの作り方"
+  },
+  "home.before": {
+    "message": "起動する前に、アプリの構造がわかる"
+  },
+  "home.beforeText": {
+    "message": "ZeltJSはコードに宣言された機能や型、依存関係を読み取り、アプリ全体の構造を Blueprint としてまとめます。アプリを起動する前に、この Blueprint を使ってAPI仕様書を生成したり、機能同士のつながりを可視化したりできます"
+  },
+  "home.meta": {
+    "message": "HTTPルートのメタデータ"
+  },
+  "home.rename": {
+    "message": "パスを変更"
+  },
+  "home.restore": {
+    "message": "元に戻す"
+  },
+  "home.live": {
+    "message": "リクエストと応答"
+  },
+  "home.liveText": {
+    "message": "起動したアプリにリクエストを送ります"
+  },
+  "home.spec": {
+    "message": "OpenAPI仕様書"
+  },
+  "home.specText": {
+    "message": "パスやパラメータを仕様書に反映します"
+  },
+  "home.client": {
+    "message": "型付きクライアント"
+  },
+  "home.clientText": {
+    "message": "パス変更後も古い呼び出しが残っていれば、型チェックで気づけます"
+  },
+  "home.studio": {
+    "message": "初めて触るアプリでも、変更したい機能のコードを構造図から見つけられます"
+  },
+  "home.runtimeLabel": {
+    "message": "Runtime"
+  },
+  "home.anywhere": {
+    "message": "ひとつの Blueprint で、どこでも動く"
+  },
+  "home.runtimeText": {
+    "message": "アダプターを切り替えれば、同じハンドラーとサービスをそれぞれの環境で使えます"
+  },
+  "home.onNode": {
+    "message": "onNode が返す Runtime の httpServer.listen() で指定ポートを開く"
+  },
+  "home.onTest": {
+    "message": "テスト用DBに切り替え、ポートを開かずにハンドラーを呼ぶ"
+  },
+  "home.onCloudflareWorkers": {
+    "message": "リクエストを受け取る fetch ハンドラーを公開する"
+  },
+  "home.onLambda": {
+    "message": "API GatewayのイベントをHTTPハンドラーに渡す"
+  },
+  "home.onElectron": {
+    "message": "レンダラーからIPC経由でメインプロセスを呼び出す"
+  },
+  "home.onTinyjs": {
+    "message": "サーバーを立てずにWebViewからコントローラーを呼ぶ"
+  },
+  "home.onBun": {
+    "message": "Bun内蔵のHTTPサーバーでリクエストを受け付ける"
+  },
+  "home.onTxiki": {
+    "message": "コンテキストを sync に設定し、Node.jsなしで動かす"
+  },
+  "home.server": {
+    "message": "サーバー"
+  },
+  "home.serverless": {
+    "message": "サーバーレス"
+  },
+  "home.desktop": {
+    "message": "デスクトップ"
+  },
+  "home.tests": {
+    "message": "テスト"
+  },
+  "home.appFlow": {
+    "message": "app で定義する処理"
+  },
+  "home.setup": {
+    "message": "実行環境へのつなぎ方"
+  },
+  "home.test": {
+    "message": "プロセス内テスト"
+  },
+  "home.node": {
+    "message": "Node.jsで始める"
+  },
+  "home.copied": {
+    "message": "コピーしました"
+  },
+  "home.copy": {
+    "message": "コピー"
+  },
+  "home.failed": {
+    "message": "コマンドを選択して手動でコピーしてください"
+  },
+  "home.first": {
+    "message": "最初のアプリを作る"
+  },
+  "home.headline": {
+    "message": "ひとつの Blueprint で、"
+  },
+  "home.headlineEnd": {
+    "message": "どこでも動く"
+  },
+  "home.start": {
+    "message": "はじめる"
+  },
+  "home.how": {
+    "message": "仕組みを見る"
+  },
+  "home.docs": {
+    "message": "ドキュメント"
+  },
+  "home.bench": {
+    "message": "ベンチマーク"
+  },
   "theme.navbar.mobileLanguageDropdown.label": {
     "message": "他の言語",
     "description": "The label for the mobile language switcher dropdown"
