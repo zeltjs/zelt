@@ -1,0 +1,146 @@
+.page {
+  --ink: #191815;
+  --line: #b9afa1;
+  --panel: #efe6d8;
+  --accent: #aa3021;
+  --pad: clamp(28px, 5vw, 64px);
+  width: min(90%, 1080px);
+  margin: 0 auto;
+  color: var(--ink);
+  font-family: Arial, 'Zen Kaku Gothic New', sans-serif;
+  font-size: clamp(16px, 1.6vw, 19px);
+  line-height: 1.5;
+}
+
+:global([data-theme='dark']) .page {
+  --ink: #fbf6ec;
+  --line: #75695f;
+  --panel: #312822;
+  --accent: #ff9684;
+}
+
+.page header, .page section { padding: var(--pad) 0; }
+.page section, .page footer { border-top: 1px solid var(--ink); }
+.page h1, .page h2, .page h3 {
+  color: inherit;
+  font-family: inherit;
+  line-height: 1.1;
+  letter-spacing: -.055em;
+  margin: 0 0 16px;
+  text-wrap: balance;
+}
+.page h1 { font-size: clamp(36px, 6.5vw, 78px); letter-spacing: -.067em; }
+.page h1 span { white-space: nowrap; }
+.page h2 { font-size: clamp(28px, 4.6vw, 54px); }
+.page h3 { font-size: clamp(21px, 2.8vw, 32px); margin-bottom: 8px; }
+:global(html[lang='ja']) .page :is(h1,h2,h3) { letter-spacing: -.035em; line-height: 1.3; word-break: auto-phrase; }
+:global(html[lang='ja']) .page h1 { font-size: clamp(29px, 5.35vw, 62px); }
+.page p { max-width: 61ch; margin: 0; color: var(--ifm-font-color-base); }
+.page a { color: inherit; }
+.actions, .page footer, .terminal, .install { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.actions, .install a { font-weight: 600; font-size: 1rem; }
+.actions { margin: 24px 0 0; }
+.actions a:first-child { padding: 12px 20px; background: var(--ink); color: var(--ifm-background-color); border-radius: 4px; }
+.actions a:last-child, .install a { border-bottom: 1px solid; }
+.drawing { margin: 0; }
+.drawing svg { width: 100%; display: block; }
+.drawing figcaption { display: grid; grid-template-columns: 51% 45%; text-align: center; }
+.label, .drawing figcaption, .file { font: clamp(13px, 1.6vw, 17px)/1.6 var(--ifm-font-family-monospace); }
+.label { margin-bottom: 16px; display: flex; align-items: center; gap: 12px; }
+.label::after { content: ''; width: 32px; height: 10px; background: repeating-linear-gradient(135deg,transparent 0 4px,#ee5649 4px 5px); }
+
+.page code:not(pre code) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: clamp(12px, 1.8vw, 17px)/1.55 var(--ifm-font-family-monospace);
+  letter-spacing: -.025em;
+}
+.page mark { background: transparent; color: var(--accent); font-weight: 700; }
+.source, .terminal { margin-top: 25px; background: var(--zelt-code-background); color: #fbf6ec; border-radius: 6px; }
+.source { padding: 16px 4%; --accent: #ff9684; }
+.file { color: #ded3c6; border-bottom: 1px solid #594f47; padding-bottom: 10px; }
+.controller { margin: 16px 0; color: #f7be88; }
+.source pre, .source .controller > code {
+  font: clamp(12px, 1.9vw, 17px)/1.5 var(--ifm-font-family-monospace);
+  letter-spacing: -.035em;
+  padding: 0;
+  margin: 0;
+  tab-size: 2;
+}
+.source pre { color: #eee5dc; }
+.source details { padding: 12px 0; border-top: 1px solid #594f47; }
+.source summary { color: #ffbeab; font: 0.92rem/1.5 var(--ifm-font-family-monospace); cursor: pointer; }
+.source details pre, .source details a { display: block; margin-top: 14px; }
+.source details a { font-size: 1rem; text-decoration: underline; }
+.page button {
+  font-family: inherit;
+  font-size: 14px;
+  padding: 7px 12px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+}
+.page button:hover { color: #fbf6ec; background: #49382d; }
+.blueprint {
+  margin-top: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 14px;
+  padding: 24px 14px;
+  border: 1px solid var(--line);
+  background-color: var(--ifm-background-surface-color);
+  background-image: linear-gradient(#a4885b19 1px,transparent 1px),linear-gradient(90deg,#a4885b19 1px,transparent 1px);
+  background-size: 17px 17px;
+  position: relative;
+}
+.blueprint::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  background: #ee5649;
+  transform: translate(-50%,-50%) rotate(45deg);
+}
+.blueprint h3 { font-size: clamp(28px, 4vw, 44px); margin: 0; }
+.blueprint button { display: block; background: var(--ifm-background-color); margin-top: 12px; }
+.blueprint code, .uses code { white-space: pre-wrap; }
+.stem { width: 1px; height: 30px; background: var(--line); margin: auto; }
+.uses, .adapters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.uses > div { display: flex; flex-direction: column; border-top: 1px solid var(--line); padding: 26px 6% 18px 0; }
+.uses > div:nth-child(even) { border-left: 1px solid var(--line); padding: 26px 0 18px 6%; }
+.uses p { margin-bottom: 16px; }
+.page .uses code { background: var(--panel); padding: 14px; margin-top: auto; min-height: calc(4.65em + 28px); }
+.adapters { column-gap: 5%; margin-top: 28px; }
+.adapters a { display: flex; flex-direction: column; font-weight: 700; border-top: 1px solid var(--line); padding: 16px 0; gap: 5px; }
+.page .adapters code { color: var(--accent); }
+.adapters span { color: var(--ink); }
+.install { justify-content: space-between; }
+.install > div { min-width: 0; }
+.install svg { width: 23%; }
+.terminal { padding: 14px; margin: 20px 0; gap: 10px; --line: #998f83; }
+.terminal code { user-select: all; overflow-wrap: anywhere; }
+.terminal code::before { content: '$ '; color: #ff9184; }
+.page footer { padding: 24px 0; font-size: 14px; }
+.page footer b { margin-right: auto; }
+
+@media (max-width: 700px) {
+  .page { width: 91%; }
+  .drawing { margin-top: 18px; }
+  .blueprint { flex-direction: column; align-items: start; padding: 18px; }
+  .uses, .adapters { display: block; }
+  .uses > div, .uses > div:nth-child(even) { border-left: 0; padding: 18px 0; }
+  .page .uses code { min-height: 0; }
+  .adapters a { flex-direction: row; justify-content: space-between; align-items: center; flex-wrap: wrap; font-size: 14px; }
+  .install svg { display: none; }
+  .page footer { gap: 12px; font-size: 12px; }
+  .page footer b { width: 100%; }
+  .source pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+}

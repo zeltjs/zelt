@@ -1,257 +1,355 @@
 import Link from '@docusaurus/Link';
-import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
-import {
-  ArrowsPointingInIcon,
-  BeakerIcon,
-  BoltIcon,
-  CubeTransparentIcon,
-  GlobeAltIcon,
-  SparklesIcon,
-} from '@heroicons/react/24/outline';
+import Translate, { translate } from '@docusaurus/Translate';
 import Layout from '@theme/Layout';
 import MDXContent from '@theme/MDXContent';
-import type { ComponentType, SVGProps } from 'react';
-import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import HeroCode from './_hero-code.mdx';
+import { useState } from 'react';
+import Command from './_command.mdx';
+import Greeter from './_greeter.mdx';
+import Controller from './_hero-code.mdx';
+import styles from './index.module.css';
 
-type FeatureItem = {
-  title: string;
-  description: string;
-  Icon: ComponentType<SVGProps<SVGSVGElement>>;
-};
+const adapters = [
+  ['Node.js', 'onNode', 'node'],
+  ['Bun', 'onBun', 'bun'],
+  ['Cloudflare Workers', 'onCloudflareWorkers', 'cloudflare-workers'],
+  ['AWS Lambda', 'onLambda', 'lambda'],
+  ['Electron', 'onElectron', 'electron'],
+  ['tinyjs', 'onTinyjs', 'tinyjs'],
+  ['txiki.js', 'onTxiki', 'txiki'],
+] as const;
 
-const features: FeatureItem[] = [
-  {
-    title: 'Run Anywhere',
-    description: 'Node, Bun, Workers, Lambda — portable across runtimes.',
-    Icon: GlobeAltIcon,
-  },
-  {
-    title: 'DI Built-in',
-    description: 'First-class dependency injection, type-safe.',
-    Icon: CubeTransparentIcon,
-  },
-  {
-    title: 'Fast Startup',
-    description: 'Minimal wake-up time, serverless-ready.',
-    Icon: BoltIcon,
-  },
-  {
-    title: 'Future-proof Decorators',
-    description: 'TC39 & reflect-metadata dual support.',
-    Icon: SparklesIcon,
-  },
-  {
-    title: 'Test-friendly',
-    description: 'DI-based testing, easy mock injection, Testcontainers integration.',
-    Icon: BeakerIcon,
-  },
-  {
-    title: 'Minimal Size',
-    description: 'Tree-shakable, loads only what you need — no unused dependencies.',
-    Icon: ArrowsPointingInIcon,
-  },
-];
-
-function HeroSection() {
-  const { siteConfig } = useDocusaurusContext();
-
+function TentDrawing() {
   return (
-    <section className="hero">
-      <div className="hero__container">
-        <h1 className="hero__title">{siteConfig.title}</h1>
-        <p className="hero__tagline">{siteConfig.tagline}</p>
-        <div className="hero__buttons">
-          <Link className="hero__button hero__button--primary" to="/docs">
-            Documentation
-          </Link>
-          <Link
-            className="hero__button hero__button--secondary"
-            to="https://github.com/zeltjs/zelt"
+    <figure className={styles.drawing}>
+      <svg viewBox="0 0 700 287" aria-hidden="true" strokeLinecap="round">
+        <defs>
+          <pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse">
+            <path d="M18 0H0V18" stroke="currentColor" opacity=".22" fill="none" />
+          </pattern>
+          <pattern
+            id="hatch"
+            width="9"
+            height="9"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
           >
-            Star on GitHub
-          </Link>
-        </div>
-      </div>
-    </section>
+            <path d="M0 0V9" stroke="#ee5649" strokeWidth="2" />
+          </pattern>
+          <g id="tent">
+            <path
+              d="M-13 -24L0 0L13 -24M-90 164L-101 151M90 164L101 151"
+              stroke="currentColor"
+              strokeWidth="6"
+              fill="none"
+            />
+            <path d="M-90 164L-6 4Q0 -6 6 4L90 164H42L3 82Q0 76 -3 82L-42 164Z" />
+            <path d="M-36 164L0 88L36 164Z" fill="currentColor" stroke="none" />
+          </g>
+        </defs>
+        <rect x="64" y="49" width="234" height="222" fill="url(#grid)" />
+        <g stroke="currentColor" opacity=".7" fill="none" strokeWidth=".9">
+          <path d="M11 253H690M170 89H54V253M89 253V275M269 253V275M89 269H269M50 96L54 89L58 96M50 246L54 253L58 246M96 265L89 269L96 273M262 265L269 269L262 273" />
+          <path d="M188 88L506 41" strokeDasharray="3 3" />
+        </g>
+        <use href="#tent" transform="translate(179 89)" fill="url(#hatch)" stroke="currentColor" />
+        <use href="#tent" transform="translate(515 40) scale(1.3)" fill="#ee5649" />
+      </svg>
+      <figcaption>
+        <span>
+          <Translate id="home.plan">Blueprint</Translate>
+        </span>
+        <span>
+          <Translate id="home.runtime">Runtime</Translate>
+        </span>
+      </figcaption>
+    </figure>
   );
 }
 
-function CodeShowcase() {
+function Structure({ route }: { route: string }) {
   return (
-    <section className="code-showcase">
-      <div className="code-showcase__container">
-        <h2 className="code-showcase__title">Simple, Intuitive API</h2>
-        {/* MDXContent supplies the MDXComponents mapping (twoslashblock → TwoslashBlock);
-            rendering the MDX partial bare leaves an unrendered <twoslashblock> element */}
+    <section>
+      <div className={styles.label}>
+        01 / <Translate id="home.structure">Structure</Translate>
+      </div>
+      <h2>
+        <Translate id="home.familiar">Familiar TypeScript.</Translate>
+      </h2>
+      <p>
+        <Translate id="home.structureText">
+          The controller handles HTTP. The service decides what to say. Declare the dependency with
+          inject() and ZeltJS supplies the service.
+        </Translate>
+      </p>
+      <div className={styles.source}>
+        <div className={styles.file}>hello.controller.ts</div>
         <MDXContent>
-          <HeroCode />
+          <div className={styles.controller}>
+            <code>
+              @Controller('<mark>/{route}</mark>')
+            </code>
+            <Controller />
+          </div>
+          <details>
+            <summary>
+              <Translate id="home.service">Greeter service</Translate>
+            </summary>
+            <Greeter />
+          </details>
+          <details>
+            <summary>
+              <Translate id="home.cli">Use Greeter in a standalone CLI</Translate>
+            </summary>
+            <Command />
+            <Link to="/docs/command">
+              <Translate id="home.commands">Build a CLI</Translate> →
+            </Link>
+          </details>
         </MDXContent>
       </div>
     </section>
   );
 }
 
-function FeaturesSection() {
+function Blueprint({ route, onRename }: { route: string; onRename: () => void }) {
+  const prefix = <mark>/{route}</mark>;
   return (
-    <section className="features">
-      <div className="features__container">
-        <h2 className="features__title">Why Zelt?</h2>
-        <div className="features__grid">
-          {features.map((feature) => (
-            <div key={feature.title} className="feature-card">
-              <feature.Icon className="feature-card__icon" />
-              <h3 className="feature-card__title">{feature.title}</h3>
-              <p className="feature-card__description">{feature.description}</p>
-            </div>
-          ))}
+    <section>
+      <div className={styles.label}>02 / Blueprint</div>
+      <h2>
+        <Translate id="home.before">Your application, before it runs.</Translate>
+      </h2>
+      <p>
+        <Translate id="home.beforeText">
+          ZeltJS reads your controller before the server starts. The runtime, build plugins, and
+          Studio all use the same route definition.
+        </Translate>
+      </p>
+      <div className={styles.blueprint}>
+        <div>
+          <h3>Blueprint</h3>
+          <small>
+            <Translate id="home.meta">HTTP route metadata</Translate>
+          </small>
+          <button type="button" onClick={onRename}>
+            {route === 'hello' ? (
+              <Translate id="home.rename">Rename route</Translate>
+            ) : (
+              <Translate id="home.restore">Restore route</Translate>
+            )}
+          </button>
+        </div>
+        <code aria-live="polite">
+          method: 'GET'
+          <br />
+          fullPath: '{prefix}/:name'
+          <br />
+          methodName: 'greet'
+        </code>
+      </div>
+      <div className={styles.uses}>
+        <div>
+          <h3>
+            <Translate id="home.live">Live request</Translate>
+          </h3>
+          <p>
+            <Translate id="home.liveText">Call the route on a running app.</Translate>
+          </p>
+          <code>
+            GET {prefix}/Ada
+            <br />
+            {'{ "message": "Hi, Ada!" }'}
+          </code>
+        </div>
+        <div>
+          <h3>
+            <Link to="/docs/openapi">
+              <Translate id="home.spec">OpenAPI spec</Translate> ↗
+            </Link>
+          </h3>
+          <p>
+            <Translate id="home.specText">Publish the path and its parameters.</Translate>
+          </p>
+          <code>
+            paths:
+            <br />
+            {'  '}
+            {prefix}/{'{name}:'}
+            <br />
+            {'    get: …'}
+          </code>
+        </div>
+        <div>
+          <h3>
+            <Link to="/docs/hono-client">
+              <Translate id="home.client">Typed client</Translate> ↗
+            </Link>
+          </h3>
+          <p>
+            <Translate id="home.clientText">Catch outdated calls in TypeScript.</Translate>
+          </p>
+          <code>
+            client.<mark>{route}</mark>[':name'].$get({'{'}
+            <br />
+            {"  param: { name: 'Ada' }"}
+            <br />
+            {'})'}
+          </code>
+        </div>
+        <div>
+          <h3>Zelt Studio</h3>
+          <p>
+            <Translate id="home.studio">Find the handler and its dependencies.</Translate>
+          </p>
+          <code>
+            GET {prefix}/:name
+            <br />
+            {'  ↳ HelloController.greet'}
+            <br />
+            {'    ↳ Greeter'}
+          </code>
         </div>
       </div>
     </section>
   );
 }
 
-const benchmarkData = [
-  { name: 'Fastify', value: 44033, color: '#6b7280' },
-  { name: 'Zelt', value: 37331, color: '#ea580c' },
-  { name: 'Hono', value: 37262, color: '#6b7280' },
-  { name: 'AdonisJS', value: 33548, color: '#6b7280' },
-  { name: 'NestJS', value: 23597, color: '#6b7280' },
-];
-
-const coldStartData = [
-  { name: 'Hono', value: 37, color: '#6b7280' },
-  { name: 'Zelt', value: 68, color: '#ea580c' },
-  { name: 'Fastify', value: 101, color: '#6b7280' },
-  { name: 'AdonisJS', value: 149, color: '#6b7280' },
-  { name: 'NestJS', value: 268, color: '#6b7280' },
-];
-
-const benchmarkJson = JSON.stringify({
-  requestsPerSecond: {
-    description: 'Higher is better',
-    unit: 'req/s',
-    data: benchmarkData.map(({ name, value }) => ({ name, value })),
-  },
-  coldStart: {
-    description: 'Lower is better',
-    unit: 'ms',
-    data: coldStartData.map(({ name, value }) => ({ name, value })),
-  },
-});
-
-function BenchmarkSection() {
+function Runtime() {
   return (
-    <section className="benchmark">
-      <script id="zelt-benchmark-data" type="application/json">
-        {benchmarkJson}
-      </script>
-      <div className="benchmark__container">
-        <h2 className="benchmark__title">Benchmark</h2>
-        <p className="benchmark__subtitle">
-          Performance comparison with popular TypeScript frameworks
-        </p>
-        <div className="benchmark__grid">
-          <div className="benchmark__card">
-            <h3 className="benchmark__card-title">Requests/sec</h3>
-            <p className="benchmark__card-description">Higher is better</p>
-            <div className="benchmark__chart">
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={benchmarkData} layout="vertical" margin={{ left: 0, right: 20 }}>
-                  <XAxis type="number" hide />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={70}
-                    tick={{ fontSize: 12, fill: 'var(--ifm-font-color-base)' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    formatter={(value: number) => [value.toLocaleString(), 'req/s']}
-                    contentStyle={{
-                      backgroundColor: 'var(--ifm-background-surface-color)',
-                      border: '1px solid var(--ifm-color-emphasis-200)',
-                      borderRadius: '0.375rem',
-                    }}
-                  />
-                  <Bar dataKey="value" radius={[0, 4, 4, 0]}>
-                    {benchmarkData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-          <div className="benchmark__card">
-            <h3 className="benchmark__card-title">Cold Start (ms)</h3>
-            <p className="benchmark__card-description">Lower is better</p>
-            <div className="benchmark__chart">
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={coldStartData} layout="vertical" margin={{ left: 0, right: 20 }}>
-                  <XAxis type="number" hide />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={70}
-                    tick={{ fontSize: 12, fill: 'var(--ifm-font-color-base)' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    formatter={(value: number) => [`${value} ms`, 'listen']}
-                    contentStyle={{
-                      backgroundColor: 'var(--ifm-background-surface-color)',
-                      border: '1px solid var(--ifm-color-emphasis-200)',
-                      borderRadius: '0.375rem',
-                    }}
-                  />
-                  <Bar dataKey="value" radius={[0, 4, 4, 0]}>
-                    {coldStartData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-        <p className="benchmark__footer">
-          <Link to="https://github.com/zeltjs/benchmarks">View full benchmark details →</Link>
-        </p>
+    <section>
+      <div className={styles.label}>
+        03 / <Translate id="home.runtimeLabel">Runtime</Translate>
       </div>
-    </section>
-  );
-}
-
-function InstallSection() {
-  return (
-    <section className="install">
-      <div className="install__container">
-        <h2 className="install__title">Get Started in Seconds</h2>
-        <div className="install__commands">
-          <code className="install__command">npm install @zeltjs/core</code>
-        </div>
-        <Link className="install__link" to="/docs">
-          Read the Documentation →
+      <h2>
+        <Translate id="home.anywhere">One blueprint. Run anywhere.</Translate>
+      </h2>
+      <p>
+        <Translate id="home.runtimeText">
+          Keep the controller and service unchanged. Each entry point picks an adapter and the
+          configuration its platform needs.
+        </Translate>
+      </p>
+      <div className={styles.adapters}>
+        {adapters.map(([name, fn, slug]) => (
+          <Link key={fn} to={`/docs/getting-started/${slug}`}>
+            {name}
+            <code>
+              {fn}
+              <span>(app)</span>
+            </code>
+          </Link>
+        ))}
+        <Link to="/docs/testing/e2e">
+          <Translate id="home.test">In-process tests</Translate>
+          <code>
+            onTest<span>(app)</span>
+          </code>
         </Link>
       </div>
     </section>
   );
 }
 
-export default function Home(): React.ReactNode {
-  const { siteConfig } = useDocusaurusContext();
+const install = 'pnpm add @zeltjs/core @zeltjs/adapter-node';
 
+function Install() {
+  const [status, setStatus] = useState<'ready' | 'copied' | 'failed'>('ready');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(install);
+      setStatus('copied');
+    } catch {
+      setStatus('failed');
+    }
+  }
   return (
-    <Layout title={siteConfig.title} description={siteConfig.tagline}>
-      <main className="landing">
-        <HeroSection />
-        <CodeShowcase />
-        <FeaturesSection />
-        <BenchmarkSection />
-        <InstallSection />
+    <section className={styles.install}>
+      <div>
+        <h2>
+          <Translate id="home.node">Start with Node.js.</Translate>
+        </h2>
+        <div className={styles.terminal}>
+          <code>{install}</code>
+          <button type="button" onClick={copy} onBlur={() => setStatus('ready')} aria-live="polite">
+            {status === 'copied' ? (
+              <Translate id="home.copied">Copied</Translate>
+            ) : (
+              <Translate id="home.copy">Copy</Translate>
+            )}
+          </button>
+        </div>
+        {status === 'failed' && (
+          <p role="alert">
+            <Translate id="home.failed">Select the command and copy it manually.</Translate>
+          </p>
+        )}
+        <Link to="/docs/getting-started/node">
+          <Translate id="home.first">Build your first app</Translate> →
+        </Link>
+      </div>
+      <svg viewBox="0 0 180 138" aria-hidden="true">
+        <path
+          d="M1 119H179M90 0V133M5 21H175"
+          fill="none"
+          stroke="currentColor"
+          opacity=".4"
+          strokeDasharray="3 4"
+        />
+        <path d="M35 119L90 21L145 119Z" fill="url(#hatch)" stroke="currentColor" />
+        <path d="M35 119L90 21L90 119Z" fill="#ee5649" />
+        <path d="M63 119L90 59L117 119Z" fill="var(--ifm-background-color)" />
+        <path d="M69 119L90 72L111 119Z" fill="currentColor" />
+        <path d="M81 5L90 21L99 5M2 119H178" fill="none" stroke="currentColor" strokeWidth="2" />
+      </svg>
+    </section>
+  );
+}
+
+export default function Home() {
+  const [route, setRoute] = useState('hello');
+  const description = translate({
+    id: 'home.description',
+    message:
+      'A TypeScript application framework for web APIs, background jobs, and CLI tools. Declare what your app needs. ZeltJS wires it together.',
+  });
+  return (
+    <Layout description={description}>
+      <main className={styles.page}>
+        <header>
+          <h1>
+            <Translate id="home.headline">One blueprint.</Translate>{' '}
+            <span>
+              <Translate id="home.headlineEnd">Run anywhere.</Translate>
+            </span>
+          </h1>
+          <p>{description}</p>
+          <div className={styles.actions}>
+            <Link to="/docs/getting-started/node">
+              <Translate id="home.start">Get started</Translate> ↗
+            </Link>
+            <Link to="/docs/big-picture">
+              <Translate id="home.how">How it works</Translate>
+            </Link>
+          </div>
+          <TentDrawing />
+        </header>
+        <Structure route={route} />
+        <Blueprint
+          route={route}
+          onRename={() => setRoute(route === 'hello' ? 'welcome' : 'hello')}
+        />
+        <Runtime />
+        <Install />
+        <footer>
+          <b>ZeltJS</b>
+          <Link to="/docs">
+            <Translate id="home.docs">Documentation</Translate>
+          </Link>
+          <Link to="https://github.com/zeltjs/benchmarks">
+            <Translate id="home.bench">Benchmarks</Translate> ↗
+          </Link>
+          <Link to="https://github.com/zeltjs/zelt">GitHub ↗</Link>
+        </footer>
       </main>
     </Layout>
   );

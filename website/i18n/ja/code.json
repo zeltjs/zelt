@@ -1,4 +1,112 @@
 {
+  "home.description": {
+    "message": "ZeltJSは、Web APIやバックグラウンドジョブ、CLIを作るためのTypeScriptフレームワークです。コードに宣言した依存関係をもとに、アプリを組み立てます。"
+  },
+  "home.plan": {
+    "message": "設計図"
+  },
+  "home.runtime": {
+    "message": "実行時"
+  },
+  "home.structure": {
+    "message": "構造"
+  },
+  "home.familiar": {
+    "message": "いつものTypeScriptで。"
+  },
+  "home.structureText": {
+    "message": "HTTPのリクエストはコントローラーが受け取り、挨拶の文面はサービスが決めます。必要なサービスを inject() で宣言すると、ZeltJSがインスタンスを渡します。"
+  },
+  "home.service": {
+    "message": "Greeter サービスの実装"
+  },
+  "home.cli": {
+    "message": "同じ Greeter でCLIアプリを作る"
+  },
+  "home.commands": {
+    "message": "CLIの作り方"
+  },
+  "home.before": {
+    "message": "起動する前に、アプリの構造がわかる。"
+  },
+  "home.beforeText": {
+    "message": "ZeltJSはサーバーを起動せずに、コントローラーからルートの定義を読み取ります。アプリの実行にも、ビルド時の生成処理にも、Studioでの可視化にも、同じ定義を使います。"
+  },
+  "home.meta": {
+    "message": "HTTPルートのメタデータ"
+  },
+  "home.rename": {
+    "message": "パスを変更"
+  },
+  "home.restore": {
+    "message": "元に戻す"
+  },
+  "home.live": {
+    "message": "リクエストと応答"
+  },
+  "home.liveText": {
+    "message": "起動したアプリにリクエストを送ります。"
+  },
+  "home.spec": {
+    "message": "OpenAPI仕様書"
+  },
+  "home.specText": {
+    "message": "パスやパラメータを仕様書に反映します。"
+  },
+  "home.client": {
+    "message": "型付きクライアント"
+  },
+  "home.clientText": {
+    "message": "パス変更後も古い呼び出しが残っていれば、型チェックで気づけます。"
+  },
+  "home.studio": {
+    "message": "ルートからハンドラーと依存先をたどれます。"
+  },
+  "home.runtimeLabel": {
+    "message": "実行環境"
+  },
+  "home.anywhere": {
+    "message": "ひとつの設計図で、どこでも動く。"
+  },
+  "home.runtimeText": {
+    "message": "コントローラーとサービスはそのまま。起動コードでアダプターを選び、実行環境に必要な設定を渡します。"
+  },
+  "home.test": {
+    "message": "プロセス内テスト"
+  },
+  "home.node": {
+    "message": "Node.jsで始める。"
+  },
+  "home.copied": {
+    "message": "コピーしました"
+  },
+  "home.copy": {
+    "message": "コピー"
+  },
+  "home.failed": {
+    "message": "コマンドを選択して手動でコピーしてください。"
+  },
+  "home.first": {
+    "message": "最初のアプリを作る"
+  },
+  "home.headline": {
+    "message": "ひとつの設計図で、"
+  },
+  "home.headlineEnd": {
+    "message": "どこでも動く。"
+  },
+  "home.start": {
+    "message": "はじめる"
+  },
+  "home.how": {
+    "message": "仕組みを見る"
+  },
+  "home.docs": {
+    "message": "ドキュメント"
+  },
+  "home.bench": {
+    "message": "ベンチマーク"
+  },
   "theme.navbar.mobileLanguageDropdown.label": {
     "message": "他の言語",
     "description": "The label for the mobile language switcher dropdown"

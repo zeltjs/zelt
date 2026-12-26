@@ -1,0 +1,26 @@
+```typescript twoslash
+import { args, cliSchema, Command, command, createApp, inject } from '@zeltjs/core';
+declare class Greeter { greet(name: string): string }
+// ---cut---
+const schema = cliSchema({
+  args: [
+    { name: 'name', type: 'string' }
+  ]
+});
+
+@Command({ name: 'greet' })
+class GreetCommand {
+  constructor(
+    private greeter = inject(Greeter)
+  ) {}
+
+  run(ctx = args(schema)) {
+    const { name } = ctx;
+    console.log(this.greeter.greet(name));
+  }
+}
+
+const app = createApp([
+  command([GreetCommand])
+]);
+```
