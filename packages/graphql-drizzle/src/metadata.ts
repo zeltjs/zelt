@@ -8,6 +8,11 @@ declare module 'drizzle-metadata' {
     graphqlHidden?: boolean;
   }
 
+  interface RelationMetadata {
+    /** Skips GraphQL generation for this direction while preserving Drizzle relation inference. */
+    graphqlHidden?: boolean;
+  }
+
   interface ColumnMetadata {
     /** Keeps the column out of the GraphQL type. */
     graphqlHidden?: boolean;

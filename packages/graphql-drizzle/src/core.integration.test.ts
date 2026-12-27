@@ -40,7 +40,7 @@ beforeAll(async () => {
     resolversFile,
     `
 import { inject } from '@zeltjs/core';
-import { gqlScalar, type GqlOutput, type ModelRef, Query, ResolveMultiField, Resolver } from '@zeltjs/graphql';
+import { gqlScalar, type GqlOutput, type ModelRef, Query, Relation, ResolveMultiField, Resolver } from '@zeltjs/graphql';
 import { asc } from 'drizzle-orm';
 import * as v from 'valibot';
 import { DrizzleService } from '${relative(directory, resolve(__dirname, 'test/fixtures/database.service'))}';
@@ -51,6 +51,7 @@ export const instant = gqlScalar('Instant', { serialize: (date: Date) => date.to
 
 declare module './generated' {
   interface User {
+    readonly reviewedPosts: readonly Post[];
     readonly displayName: string;
     readonly hasPassword: boolean;
   }
@@ -66,6 +67,8 @@ export class UserResolver extends GeneratedUserResolver {
   async users(): Promise<readonly ModelRef<User>[]> { return this.#db.client.select({ id: users.id }).from(users).orderBy(asc(users.id)); }
   @Query()
   missing(): ModelRef<User> { return { id: v.parse(v.pipe(v.string(), v.brand('UserId')), 'missing') }; }
+  @Relation('reviewedPosts')
+  reviewedPosts(_user: Pick<User, 'id'>): readonly ModelRef<Post>[] { return []; }
   @ResolveMultiField()
   displayName(user: Pick<User, 'firstName' | 'lastName'>): Pick<User, 'displayName'> { return { displayName: user.firstName + ' ' + user.lastName }; }
   @ResolveMultiField()
@@ -194,6 +197,11 @@ describe('core integration (requires the parallel GraphQL core change)', () => {
         ],
       });
       expect(queries).toHaveLength(6);
+      const custom = await executor({ query: '{ users { reviewedPosts { id } } }' });
+      expect(custom.errors).toBeUndefined();
+      expect(custom.data).toEqual({
+        users: [{ reviewedPosts: [] }, { reviewedPosts: [] }, { reviewedPosts: [] }],
+      });
       queries.length = 0;
       await executor({ query: '{ users { firstName } }' });
       expect(queries).toHaveLength(2);

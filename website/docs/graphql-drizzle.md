@@ -117,21 +117,22 @@ export const postsRelations = relations(posts, ({ one }) => ({
 
 ### Controlling Exposure with `.meta()` {#gql-meta}
 
-GraphQL-specific options are written with the `.meta()` method of [drizzle-metadata](https://www.npmjs.com/package/drizzle-metadata), right next to the table or column definition. `.meta()` returns the table or column as is. Neither its Drizzle type nor its behavior changes.
+GraphQL-specific options are written with the `.meta()` method of [drizzle-metadata](https://www.npmjs.com/package/drizzle-metadata), right next to the table, column, or relation definition. `.meta()` returns the table, column, or relation as is. Neither its Drizzle type nor its behavior changes.
 
-Import two modules at the top of the schema file. `drizzle-metadata/register` adds `.meta()` to Drizzle tables and columns, and `@zeltjs/graphql-drizzle/metadata` adds the keys below to the type of `.meta()`. Import them in the schema file itself rather than in the app entry, because generation loads only the schema module.
+Import two modules at the top of the schema file. `drizzle-metadata/register` adds `.meta()` to Drizzle tables, columns, and relations, and `@zeltjs/graphql-drizzle/metadata` adds the keys below to the type of `.meta()`. Import them in the schema file itself rather than in the app entry, because generation loads only the schema module.
 
 | Target | Metadata | Meaning |
 | --- | --- | --- |
 | Table | `graphqlName: 'User'` | GraphQL type name. Defaults to the export name in PascalCase (`users` → `Users`) |
 | Table | `graphqlHidden: true` | No model is generated. Relations to this table are not generated either |
 | Column | `graphqlHidden: true` | Not exposed in GraphQL. Resolvers can refer to it by a `$`-prefixed name (see below) |
+| Relation | `graphqlHidden: true` | Skip the model property and `@Relation` for this direction only |
 
-Other libraries built on drizzle-metadata add their own keys to the same `.meta()`. A later `.meta()` call replaces an earlier one on the same table or column, so write all keys in one call.
+Other libraries built on drizzle-metadata add their own keys to the same `.meta()`. A later `.meta()` call replaces an earlier one on the same table, column, or relation, so write all keys in one call.
 
 This example uses brand types for IDs and foreign keys, but brand types are not required. When you use them, specify them with Drizzle's `$type<>()`, and the type carries over to the generated model type unchanged ([Primary Keys and IDs](#primary-key)).
 
-Tables without `graphqlHidden` are exposed. When you add a new table or column to the DB, it appears in GraphQL on the next build. Mark anything you do not want to expose with `graphqlHidden`.
+Tables without `graphqlHidden` are exposed. When you add a new table, column, or relation to the Drizzle schema, it appears in GraphQL on the next build. Mark anything you do not want to expose with `graphqlHidden`.
 
 ## What Gets Generated {#generated}
 
@@ -378,7 +379,9 @@ Exposing a column of any other type (`Date`, `bigint`, JSON, a union of string l
 - `many` returns targets in ascending order of their primary key. With no targets, it is an empty array.
 - `one` whose `fields` are all `notNull()` assumes the target always exists. Keep referential integrity with foreign key constraints. A row whose target does not exist causes a GraphQL error.
 - Relations are fetched by grouping the parents within the same GraphQL operation, with one query per relation. Columns are also fetched with one query per model, grouping the IDs.
-- Relations cannot take arguments (limit, ordering, filtering). If you need them, remove the relation from `relations()` and write the `@Relation` yourself.
+- Generated relations do not accept arguments.
+
+To skip generation for `User.posts`, write `posts: many(posts).meta({ graphqlHidden: true })` inside `relations()`. The same option works on `one()`. Drizzle keeps the relation, and Zelt still generates the reverse `Post.author`. For custom authorization or filtering, [add the field to the model](#add-field) and implement your own `@Relation('posts')`.
 
 ## When the Schema Changes {#schema-changes}
 

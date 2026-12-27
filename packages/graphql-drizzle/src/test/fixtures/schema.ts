@@ -34,6 +34,7 @@ export const sessions = sqliteTable('sessions', {
 
 export const usersRelations = relations(users, ({ many }) => ({
   posts: many(posts, { relationName: 'author' }),
+  reviewedPosts: many(posts, { relationName: 'reviewer' }).meta({ graphqlHidden: true }),
   sessions: many(sessions),
 }));
 export const postsRelations = relations(posts, ({ one }) => ({

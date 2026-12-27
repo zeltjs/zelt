@@ -117,21 +117,22 @@ export const postsRelations = relations(posts, ({ one }) => ({
 
 ### `.meta()` で公開範囲を指定する {#gql-meta}
 
-GraphQL 向けの指定は、[drizzle-metadata](https://www.npmjs.com/package/drizzle-metadata) の `.meta()` で、テーブルやカラムの定義と同じ場所に書きます。`.meta()` はテーブルまたはカラムをそのまま返します。Drizzle から見た型も動作も変わりません。
+GraphQL 向けの指定は、[drizzle-metadata](https://www.npmjs.com/package/drizzle-metadata) の `.meta()` で、テーブル、カラム、リレーションの定義と同じ場所に書きます。`.meta()` は呼び出し元のオブジェクトをそのまま返します。Drizzle から見た型も動作も変わりません。
 
-スキーマファイルの先頭で 2 つのモジュールを import します。`drizzle-metadata/register` は Drizzle のテーブルとカラムに `.meta()` を加え、`@zeltjs/graphql-drizzle/metadata` は下の key を `.meta()` の型に加えます。生成はスキーマのモジュールだけを読み込むため、アプリの入口ではなくスキーマファイル自身で import してください。
+スキーマファイルの先頭で 2 つのモジュールを import します。`drizzle-metadata/register` は Drizzle のテーブル、カラム、リレーションに `.meta()` を加え、`@zeltjs/graphql-drizzle/metadata` は下の key を `.meta()` の型に加えます。生成はスキーマのモジュールだけを読み込むため、アプリの入口ではなくスキーマファイル自身で import してください。
 
 | 対象 | metadata | 意味 |
 | --- | --- | --- |
 | テーブル | `graphqlName: 'User'` | GraphQL の型名。省略すると export 名を PascalCase にしたもの（`users` → `Users`） |
 | テーブル | `graphqlHidden: true` | モデルを生成しない。このテーブルへのリレーションも生成しない |
 | カラム | `graphqlHidden: true` | GraphQL に公開しない。resolver からは `$` 付きの名前で参照できる（後述） |
+| リレーション | `graphqlHidden: true` | この向きのモデルプロパティと `@Relation` の生成を省く |
 
-drizzle-metadata を使う他のライブラリも、同じ `.meta()` に自分の key を加えます。同じテーブルやカラムで `.meta()` を複数回呼ぶと後の呼び出しで置き換わるため、key はまとめて 1 回で書いてください。
+drizzle-metadata を使う他のライブラリも、同じ `.meta()` に自分の key を加えます。同じテーブル、カラム、リレーションで `.meta()` を複数回呼ぶと後の呼び出しで置き換わるため、key はまとめて 1 回で書いてください。
 
 この例では ID と外部キーを brand 型にしていますが、brand 型は必須ではありません。使う場合は Drizzle の `$type<>()` で指定すると、その型が生成されるモデル型にそのまま引き継がれます（[主キーと ID](#primary-key)）。
 
-`graphqlHidden` を付けないテーブルは公開されます。DB に新しいテーブルやカラムを追加すると、次のビルドで GraphQL にも現れます。公開したくないものには `graphqlHidden` を付けてください。
+`graphqlHidden` を付けないテーブルは公開されます。Drizzle スキーマに新しいテーブル、カラム、リレーションを追加すると、次のビルドで GraphQL にも現れます。公開したくないものには `graphqlHidden` を付けてください。
 
 ## 生成されるもの {#generated}
 
@@ -378,7 +379,9 @@ export class PostResolver extends GeneratedPostResolver {
 - `many` は関連先の主キーの昇順で返します。関連先がなければ空配列です。
 - `one` で `fields` がすべて `notNull()` の場合は、参照先が必ず存在することを前提とします。外部キー制約で参照整合性を保ってください。参照先が存在しない行があると GraphQL エラーになります。
 - リレーションの取得は、同じ GraphQL operation 内の親をまとめて、リレーションごとに 1 回のクエリで行います。カラムの取得も、モデルごとに ID をまとめて 1 回のクエリで行います。
-- リレーションに引数（件数制限・並び順・絞り込み）は付けられません。必要な場合は `relations()` から外し、`@Relation` を自分で書いてください。
+- 自動生成されるリレーションに引数は付けられません。
+
+`User.posts` の自動生成を止めるには、`relations()` の中で `posts: many(posts).meta({ graphqlHidden: true })` と書きます。`one()` にも同じ指定ができます。Drizzle の関連定義は残り、逆向きの `Post.author` の生成にも影響しません。独自の認可や絞り込みが必要なら、[モデルにフィールドを追加](#add-field)して同名の `@Relation('posts')` を実装できます。
 
 ## スキーマを変更したとき {#schema-changes}
 
