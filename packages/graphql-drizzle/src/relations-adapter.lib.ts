@@ -7,6 +7,7 @@ import {
   normalizeRelation,
   One,
 } from 'drizzle-orm';
+import { readRelationHidden } from './metadata.lib';
 import type { ReadResult } from './schema.types';
 import { readDrizzle } from './schema-result.lib';
 
@@ -67,9 +68,13 @@ export const createRelationsReader = (schema: DrizzleSchema): ReadResult<Relatio
   const { tables, tableNamesMap } = extracted.value;
   const readRelations: RelationsReader = (exportName, visible) => {
     const config: TableRelationalConfig | undefined = tables[exportName];
+    if (!config) return { kind: 'success', value: [] };
     const relations: ReadRelation[] = [];
-    for (const [key, relation] of Object.entries(config?.relations ?? {})) {
+    for (const [key, relation] of Object.entries(config.relations)) {
       if (!visible(relation.referencedTable)) continue;
+      const hidden = readRelationHidden(relation);
+      if (hidden.kind === 'error') return hidden;
+      if (hidden.value) continue;
       const result = readDrizzle(() => normalizeRelation(tables, tableNamesMap, relation));
       if (result.kind === 'error') return result;
       const normalized = result.value;

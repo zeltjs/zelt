@@ -1,5 +1,5 @@
 import { getMeta } from 'drizzle-metadata';
-import type { Column, Table } from 'drizzle-orm';
+import type { Column, Relation, Table } from 'drizzle-orm';
 import type { ReadResult } from './schema.types';
 import { readDrizzle } from './schema-result.lib';
 
@@ -43,4 +43,9 @@ export const readColumnGraphqlMeta = <C extends Column>(
   if (meta.kind === 'error') return meta;
   const hidden = readHidden(meta.value?.graphqlHidden);
   return hidden.kind === 'error' ? hidden : { kind: 'success', value: { hidden: hidden.value } };
+};
+
+export const readRelationHidden = (relation: Relation): ReadResult<boolean> => {
+  const meta = readDrizzle(() => getMeta(relation));
+  return meta.kind === 'error' ? meta : readHidden(meta.value?.graphqlHidden);
 };

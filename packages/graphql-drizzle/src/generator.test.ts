@@ -70,11 +70,32 @@ describe('schema generation', () => {
     expect(code).toContain('async $drizzleRelation_posts(');
     expect(code).toContain('async $drizzleRelation_author(');
     expect(code).toContain('async $drizzleRelation_reviewer(');
+    expect(code).not.toContain('reviewedPosts');
     expect(code).not.toContain('$drizzleRelation0');
     expect(code).toContain('export abstract class GeneratedUserResolver');
     expect(code).toContain('readonly #database = $inject($Database)');
     expect(code).not.toContain('@Resolver');
     expect(code).not.toMatch(/interface Sessions|Relation\("sessions"\)|@Query|@Mutation/);
+  });
+
+  it('omits only the hidden direction while keeping it available for reverse join inference', () => {
+    const users = sqliteTable('users', { id: text().primaryKey() });
+    const posts = sqliteTable('posts', { id: text().primaryKey(), authorId: text().notNull() });
+    const result = readSchema({
+      users,
+      posts,
+      usersRelations: relations(users, ({ many }) => ({ posts: many(posts) })),
+      postsRelations: relations(posts, ({ one }) => ({
+        author: one(users, { fields: [posts.authorId], references: [users.id] }).meta({
+          graphqlHidden: true,
+        }),
+      })),
+    });
+    if (result.kind !== 'success') throw new Error(result.message);
+    const code = renderModels(result.models, options);
+    expect(code).toContain('readonly posts: readonly Posts[]');
+    expect(code).toContain('async $drizzleRelation_posts(');
+    expect(code).not.toMatch(/readonly author:|\$drizzleRelation_author\(/);
   });
 
   it.each([
