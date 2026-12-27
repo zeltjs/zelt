@@ -1,25 +1,37 @@
 name: Release
 
 on:
-  release:
-    types: [published]
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Canary version to publish, e.g. 0.1.0-canary.0"
-        required: true
-        type: string
+  push:
+    branches: [main]
+  pull_request:
+    types: [closed]
+    branches: [release]
+
+permissions:
+  contents: write # to tag staging versions and record the release
+  id-token: write # npm trusted publishing
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   publish:
-    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    if: ${{ github.event_name == 'push' || github.event.pull_request.merged == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - id: release
+        uses: 9wick/release-flow/resolve@068cdf82d8673008a7eb2e89b72709cfa14a41de # v1
+        with:
+          production-branch: release
+          staging-branch: main
+          staging-prerelease: beta
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.release.outputs.sha }}
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-node-pnpm
         with:
@@ -28,25 +40,25 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Validate canary version
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          PACKAGE_VERSION: ${{ inputs.version }}
-        run: |
-          node -e "const version = process.env.PACKAGE_VERSION?.replace(/^v/, '') ?? ''; if (!/^[0-9]+\\.[0-9]+\\.[0-9]+-canary(?:\\.[0-9A-Za-z-]+)*$/.test(version)) { console.error('Canary version must look like 0.1.0-canary.0'); process.exit(1); }"
-
       - name: Update versions
         env:
-          PACKAGE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.event.release.tag_name }}
+          PACKAGE_VERSION: ${{ steps.release.outputs.version }}
         run: pnpm -r exec npm version "$PACKAGE_VERSION" --no-git-tag-version --allow-same-version
 
       - name: Build
-        run: pnpm build
+        run: pnpm build --projects='@zeltjs/*'
 
       - name: Publish packages
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            pnpm -r publish --access public --no-git-checks --provenance --tag canary
-          else
-            pnpm -r publish --access public --no-git-checks --provenance
-          fi
+        env:
+          DIST_TAG: ${{ steps.release.outputs.environment == 'prod' && 'latest' || 'beta' }}
+        run: pnpm -r publish --access public --no-git-checks --provenance --tag "$DIST_TAG"
+
+      - name: Record the release
+        if: ${{ steps.release.outputs.environment == 'prod' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag }}
+          SHA: ${{ steps.release.outputs.sha }}
+          NOTES: ${{ steps.release.outputs.notes }}
+        run: gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --target "$SHA" --title "$TAG" --notes="$NOTES"
