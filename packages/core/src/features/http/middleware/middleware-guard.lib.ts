@@ -1,3 +1,7 @@
+import type { Context } from 'hono';
+import { matchedRoutes } from 'hono/route';
+import { findTargetHandler } from 'hono/utils/handler';
+
 import type { ResolverHandle } from '../../../kernel';
 import {
   captureContext,
@@ -18,10 +22,12 @@ import type {
   RequestContext,
 } from './middleware.types';
 
-import type { SkippedMiddlewareSets } from './middleware-match.lib';
-import { asMiddleware, getMiddlewareMatch } from './middleware-match.lib';
+export type SkippedMiddlewareSets = {
+  readonly classLevel: ReadonlySet<MiddlewareIdentifier>;
+  readonly methodLevel: ReadonlySet<MiddlewareIdentifier>;
+};
 
-export { attachSkippedMiddlewares } from './middleware-match.lib';
+const skippedByHandler = new WeakMap<object, SkippedMiddlewareSets>();
 
 type MiddlewareSkipScope = 'default' | 'method';
 
@@ -143,6 +149,30 @@ export const resolveNativeMiddleware = (
     });
 };
 
+export const attachSkippedMiddlewares = (handler: object, skipped: SkippedMiddlewareSets): void => {
+  skippedByHandler.set(handler, skipped);
+};
+
+const skippedByContext = new WeakMap<Context, SkippedMiddlewareSets | false>();
+
+const findSkippedMiddlewares = (c: Context): SkippedMiddlewareSets | undefined => {
+  for (const route of matchedRoutes(c)) {
+    // route() mounting may wrap handlers for error-handler scoping;
+    // findTargetHandler unwraps to the function the skip set was attached to.
+    const skipped = skippedByHandler.get(findTargetHandler(route.handler));
+    if (skipped) return skipped;
+  }
+  return undefined;
+};
+
+const getSkippedMiddlewares = (c: Context): SkippedMiddlewareSets | undefined => {
+  const cached = skippedByContext.get(c);
+  if (cached !== undefined) return cached === false ? undefined : cached;
+  const skipped = findSkippedMiddlewares(c);
+  skippedByContext.set(c, skipped ?? false);
+  return skipped;
+};
+
 const shouldSkipMiddleware = (
   skipped: SkippedMiddlewareSets | undefined,
   identifier: MiddlewareIdentifier,
@@ -161,13 +191,11 @@ export const guardMiddleware = (
   middleware: HonoMiddleware,
   options?: {
     readonly skipScope?: MiddlewareSkipScope;
-    readonly moduleEnd?: HonoMiddleware;
   },
 ): HonoMiddleware => {
-  const scope = options?.skipScope ?? 'default';
-  return asMiddleware(async (c, next) => {
-    const match = getMiddlewareMatch(c);
-    if (match.outside || shouldSkipMiddleware(match.skipped, identifier, scope)) return next();
+  return async (c, next) => {
+    const skipped = getSkippedMiddlewares(c);
+    if (shouldSkipMiddleware(skipped, identifier, options?.skipScope ?? 'default')) return next();
     const result = await middleware(c, next);
     if (
       result &&
@@ -175,18 +203,33 @@ export const guardMiddleware = (
     ) {
       c.res = result;
     }
-  }, options?.moduleEnd);
+  };
 };
 
-const APPLIED_MIDDLEWARES = /* @__PURE__ */ createContextKey<Set<MiddlewareIdentifier>>(
-  'zelt:applied-middlewares',
-);
+// A matched controller may never run if an earlier handler responds.
+// Only a response from the exempt endpoint can opt out of default headers.
+export const guardSecurityHeaders =
+  (identifier: MiddlewareIdentifier, middleware: HonoMiddleware): HonoMiddleware =>
+  async (c, next) => {
+    if (!shouldSkipMiddleware(getSkippedMiddlewares(c), identifier, 'default'))
+      return middleware(c, next);
+    await next();
+    const route = matchedRoutes(c)[c.req.routeIndex];
+    const skipped = route && skippedByHandler.get(findTargetHandler(route.handler));
+    if (!shouldSkipMiddleware(skipped, identifier, 'default')) {
+      await middleware(c, async () => {});
+    }
+  };
 
-// Every router level registers the built-in security middlewares; this guard
-// keeps one identity to one run per request regardless of nesting depth.
+const APPLIED_MIDDLEWARES = /* @__PURE__ */ createContextKey<
+  Set<MiddlewareIdentifier | HonoMiddleware>
+>('zelt:applied-middlewares');
+
+// Security defaults are shared across routers. Module registrations instead
+// share one identity across their targets, even if several patterns match.
 /** @throws {ZeltContextNotAvailableError | TypeError} */
-export const applySecurityOnce = (
-  identifier: MiddlewareIdentifier,
+export const oncePerRequest = (
+  identifier: MiddlewareIdentifier | HonoMiddleware,
   middleware: HonoMiddleware,
 ): HonoMiddleware => {
   return (c, next) => {
@@ -197,15 +240,6 @@ export const applySecurityOnce = (
         existing.add(identifier);
       } else {
         setInternal(APPLIED_MIDDLEWARES, new Set([identifier]));
-      }
-      const match = getMiddlewareMatch(c);
-      // When a foreign handler can answer first, only the response tells
-      // us whether the controller's header exclusion was reached.
-      if (!match.skipped && shouldSkipMiddleware(match.controller, identifier, 'default')) {
-        return next().then(async () => {
-          if (shouldSkipMiddleware(getMiddlewareMatch(c).skipped, identifier, 'default')) return;
-          await middleware(c, async () => {});
-        });
       }
       return middleware(c, next);
     });

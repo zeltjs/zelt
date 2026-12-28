@@ -10,6 +10,7 @@ import { Middleware } from './middleware/middleware.decorator';
 import type { Next } from './middleware/middleware.types';
 import { SecureHeadersMiddleware } from './middleware/secure-headers/secure-headers.middleware';
 import { SkipMiddleware } from './middleware/skip-middleware.decorator';
+import { request } from './request/injection';
 import { response } from './response';
 import { Controller } from './routing/controller.decorator';
 import { Get } from './routing/http-method.decorator';
@@ -78,6 +79,110 @@ describe('http feature', () => {
       }
     },
   );
+
+  describe('module middleware targets', () => {
+    @Middleware
+    class Deny {
+      use() {
+        return response().status(403).json({ code: 'DENIED' });
+      }
+    }
+    @Controller('/')
+    class Pages {
+      @Get('/profile')
+      profile() {
+        return { page: 'profile' };
+      }
+      @Get('/orders/:id')
+      order(req = request()) {
+        return { page: 'order', id: req.pathParam('id') };
+      }
+    }
+    @Controller('/')
+    class CatchAll {
+      @Get('/*')
+      missing() {
+        return response().status(404).json({ code: 'MISSING' });
+      }
+    }
+
+    it('only protects declared methods and paths, including when fetched standalone', async () => {
+      const feature = http({ path: '/mypage', middlewares: [Deny], controllers: [Pages] });
+      const runtime = await createApp([feature]).createRuntime();
+      onTestFinished(() => runtime.shutdown());
+      expect((await runtime.http.request('/mypage/profile')).status).toBe(403);
+      expect((await runtime.http.request('/mypage/orders/1')).status).toBe(403);
+      expect((await runtime.http.request('/mypage/missing')).status).toBe(404);
+      expect((await runtime.http.request('/mypage/profile', { method: 'POST' })).status).toBe(404);
+      expect((await runtime.http.request('/mypage/profile', { method: 'OPTIONS' })).status).toBe(
+        404,
+      );
+    });
+
+    it('runs each ancestor registration once across overlapping patterns and preserves params', async () => {
+      const events: string[] = [];
+      @Middleware
+      class Audit {
+        async use(next: Next) {
+          events.push('before');
+          await next();
+          events.push('after');
+          return undefined;
+        }
+      }
+      const leaf = http({ path: '/pages', controllers: [Pages, CatchAll] });
+      const middle = http({ path: '/v1', middlewares: [Audit], children: [leaf] });
+      const runtime = await createApp([
+        http({ middlewares: [Audit], children: [middle] }),
+      ]).createRuntime();
+      onTestFinished(() => runtime.shutdown());
+      const result = await runtime.http.request('/v1/pages/orders/42');
+      expect(await result.json()).toEqual({ page: 'order', id: '42' });
+      expect(events).toEqual(['before', 'before', 'after', 'after']);
+      events.length = 0;
+      expect((await runtime.http.request('/v1/unknown')).status).toBe(404);
+      expect(events).toEqual([]);
+    });
+
+    it('keeps built-in CORS preflight outside route authentication', async () => {
+      class Cors extends CorsConfig {
+        override readonly origin = '*';
+      }
+      const runtime = await createApp(
+        [http({ middlewares: [Deny], children: [http({ controllers: [Pages] })] })],
+        { configs: [Cors] },
+      ).createRuntime();
+      onTestFinished(() => runtime.shutdown());
+      const res = await runtime.http.request('/profile', {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://example.com', 'Access-Control-Request-Method': 'GET' },
+      });
+      expect(res.status).toBe(204);
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect((await runtime.http.request('/profile')).status).toBe(403);
+    });
+
+    it.each([true, false])(
+      'preserves explicit wildcard registration order (first: %s)',
+      async (first) => {
+        const protectedPages = http({
+          path: '/mypage',
+          middlewares: [Deny],
+          controllers: [CatchAll],
+        });
+        const open = http({ path: '/mypage', controllers: [Pages] });
+        const runtime = await createApp([
+          http({ children: first ? [protectedPages, open] : [open, protectedPages] }),
+        ]).createRuntime();
+        onTestFinished(() => runtime.shutdown());
+        expect((await runtime.http.request('/mypage/profile')).status).toBe(first ? 403 : 200);
+        expect((await runtime.http.request('/mypage/missing')).status).toBe(403);
+        expect((await runtime.http.request('/mypage/missing', { method: 'POST' })).status).toBe(
+          404,
+        );
+      },
+    );
+  });
 
   describe('raw Hono mounts', () => {
     @Middleware
@@ -179,13 +284,13 @@ describe('http feature', () => {
       expect(await (await runtime.http.request('/')).json()).toEqual({ source: 'raw' });
     });
 
-    it('preserves fallback middleware when only ALL handlers match', async () => {
+    it('leaves unrelated ALL handlers and missing paths outside the module', async () => {
       const router = new Hono();
       router.all('/', (c) => c.json({ source: 'raw' }));
       const runtime = await setup([http({ middlewares: [Limit] }), raw(router)]);
       onTestFinished(() => runtime.shutdown());
-      expect((await runtime.http.request('/')).status).toBe(429);
-      expect((await runtime.http.request('/missing')).status).toBe(429);
+      expect(await (await runtime.http.request('/')).json()).toEqual({ source: 'raw' });
+      expect((await runtime.http.request('/missing')).status).toBe(404);
     });
 
     it('runs a shared ancestor once when a raw handler delegates to another child', async () => {

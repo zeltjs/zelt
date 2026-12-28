@@ -81,17 +81,17 @@ export class HttpFeature<TName extends string = string>
     const service = await resolver.get(HttpService);
     const requests = await resolver.get(HttpRequestConfig);
     const context = await resolver.get(ContextRuntimeService);
-    const local = await service.createLocalRouter(this.opts, async (router) => {
-      for (const child of this.children) {
-        const childCaps = await child.realize(resolver);
-        Reflect.apply(router.route, router, ['/', childCaps.router]);
-      }
-    });
+    const local = await service.createLocalRouter(this.opts);
 
-    if (this.path === '/') return this.toCapabilities(local, requests, context);
+    for (const child of this.children) {
+      const childCaps = await child.realize(resolver);
+      local.mount(childCaps.router, child.blueprint().getMetadata());
+    }
 
-    const rootRouter = await service.createLocalRouter({ controllers: [] });
-    Reflect.apply(rootRouter.route, rootRouter, [this.path, local]);
+    if (this.path === '/') return this.toCapabilities(local.router, requests, context);
+
+    const { router: rootRouter } = await service.createLocalRouter({ controllers: [] });
+    Reflect.apply(rootRouter.route, rootRouter, [this.path, local.router]);
     return this.toCapabilities(rootRouter, requests, context);
   };
 

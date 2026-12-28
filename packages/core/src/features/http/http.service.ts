@@ -13,13 +13,14 @@ import {
 import { DefaultErrorHandler } from './error/default.error-handler';
 import type { HttpOptions } from './http.types';
 import { createBootstrapMiddleware, createRequestRootChecker } from './http-bootstrap.lib';
+import type { LocalRouter } from './http-children.lib';
+import { moduleRouter } from './http-children.lib';
 import { createRouterErrorHandler, resolveErrorHandlers } from './http-error-handlers.lib';
 import {
-  applySecurityOnce,
-  asMiddleware,
-  createModuleEnd,
   guardMiddleware,
+  guardSecurityHeaders,
   middlewareIdentity,
+  oncePerRequest,
   resolveIsolatedMiddleware,
   resolveNativeMiddleware,
 } from './middleware';
@@ -74,27 +75,16 @@ export class HttpService {
   ) {}
 
   /** @throws {ZeltInternalError} */
-  async createLocalRouter(
-    options: HttpOptions,
-    mountChildren?: (router: HttpRouter) => Promise<void>,
-  ): Promise<HttpRouter> {
-    const end = options.middlewares?.length ? createModuleEnd() : undefined;
-    let router: HttpRouter;
+  async createLocalRouter(options: HttpOptions): Promise<LocalRouter> {
     try {
-      router = await this.initializeHono(options, end);
+      return await this.initializeHono(options);
     } catch (cause) {
       throw new ZeltInternalError({ reason: 'http_router_init_failed' }, cause);
     }
-    await mountChildren?.(router);
-    if (end) router.use(end);
-    return router;
   }
 
   /** @throws {unknown} */
-  private async initializeHono(
-    options: HttpOptions,
-    moduleEnd?: HonoMiddleware,
-  ): Promise<HonoInstance> {
+  private async initializeHono(options: HttpOptions): Promise<LocalRouter> {
     const Hono = await this.loadHonoConstructor();
     const fallbackHandler = resolve(this.container, DefaultErrorHandler);
     const resolver = {
@@ -104,23 +94,21 @@ export class HttpService {
     const routerToken = Symbol('zelt:http-router');
     const hono = new Hono({ strict: false });
     hono.use(
-      asMiddleware(
-        createBootstrapMiddleware(
-          this.lifecycleManager,
-          routerToken,
-          (error) => {
-            // Sink for both after-response callback rejections and waitUntil
-            // registration failures — keep the message generic enough for both.
-            this.logger.error('After-response execution failed', { error });
-          },
-          (promise) => this.waitUntilAdaptor.waitUntil(promise),
-          this.contextRuntime,
-        ),
+      createBootstrapMiddleware(
+        this.lifecycleManager,
+        routerToken,
+        (error) => {
+          // Sink for both after-response callback rejections and waitUntil
+          // registration failures — keep the message generic enough for both.
+          this.logger.error('After-response execution failed', { error });
+        },
+        (promise) => this.waitUntilAdaptor.waitUntil(promise),
+        this.contextRuntime,
       ),
     );
     // Request helpers (body() etc.) must work inside the security and user
     // middlewares below, so injection happens before they run.
-    hono.use(asMiddleware(createRequestInjectionMiddleware()));
+    hono.use(createRequestInjectionMiddleware());
 
     const errorHandlers = resolveErrorHandlers(options.errorHandlers ?? [], this.container);
     const routerErrorHandler = createRouterErrorHandler(
@@ -131,24 +119,20 @@ export class HttpService {
     hono.onError(routerErrorHandler);
 
     this.registerSecurityMiddlewares(hono, resolver);
-    for (const input of options.middlewares ?? []) {
-      hono.use(
-        guardMiddleware(
-          middlewareIdentity(input),
-          resolveIsolatedMiddleware(input, resolver),
-          moduleEnd ? { moduleEnd } : undefined,
-        ),
-      );
-    }
-
+    const registrations = (options.middlewares ?? []).map((input) => {
+      const middleware = resolveIsolatedMiddleware(input, resolver);
+      const run = oncePerRequest(middleware, middleware);
+      return { run, guarded: guardMiddleware(middlewareIdentity(input), run) };
+    });
     buildRoutes({
       hono,
       controllers: options.controllers ?? [],
+      middlewares: registrations.map(({ guarded }) => guarded),
       resolver,
       lifecycle: this.lifecycleManager,
     });
 
-    return hono;
+    return moduleRouter(Hono, hono, registrations);
   }
 
   /** @throws {ZeltContextNotAvailableError | TypeError} */
@@ -160,9 +144,9 @@ export class HttpService {
     for (const input of securityMiddlewares) {
       const identity = middlewareIdentity(input);
       hono.use(
-        guardMiddleware(
+        oncePerRequest(
           identity,
-          applySecurityOnce(identity, resolveNativeMiddleware(input, resolver)),
+          guardSecurityHeaders(identity, resolveNativeMiddleware(input, resolver)),
         ),
       );
     }

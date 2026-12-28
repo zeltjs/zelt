@@ -30,9 +30,11 @@ Zelt supports middleware at three levels, executed in order: **global → contro
 
 ### Global Middleware
 
-Register shared middleware on the nearest common `http()` parent. Each registration applies to that module's routes and its descendants. A sibling's matching path alone does not apply its middleware to a controller.
+Register shared middleware on the nearest common `http()` parent. Each registration applies once to matching routes in that module and its descendants. Sharing a path prefix with a sibling does not share middleware.
 
-When a custom Hono handler calls `next()`, the next route runs its own middleware. Shared ancestors run once per request. If no method-specific route matches, path-level middleware still runs, including for preflight, missing routes and requests matching only Hono `all()` or `use()` registrations.
+**Behavior change:** If no route matches the path and HTTP method, module middleware no longer runs. For example, an unauthenticated request to an unregistered URL under `/mypage` now returns 404 even if the module's authentication middleware would return 403. Built-in CORS can still answer preflight requests.
+
+To require authentication for unmatched GET paths too, declare a fallback handler with `@Get('/*')` in the protected module and return 404 from it. Register it after more specific routes, including those in siblings. A wildcard or `:id` route can match before a later literal route.
 
 ```typescript
 import { createApp, Controller, Get, Middleware, request, type Next, http } from '@zeltjs/core';
