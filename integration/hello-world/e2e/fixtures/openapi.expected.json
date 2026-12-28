@@ -17,6 +17,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
@@ -33,6 +43,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
@@ -46,6 +66,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HelloController_streamGreeting_Response"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
                 }
               }
             }
@@ -75,33 +105,67 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
     },
     "/errors/sync": {
       "get": {
+        "x-zelt-unknown-responses": ["ErrorsController.synchronous"],
         "responses": {
-          "200": {
-            "description": "OK"
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
     },
     "/errors/async": {
       "get": {
+        "x-zelt-unknown-responses": ["ErrorsController.asynchronous"],
         "responses": {
-          "200": {
-            "description": "OK"
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
     },
     "/errors/unexpected": {
       "get": {
+        "x-zelt-unknown-responses": ["ErrorsController.unexpected"],
         "responses": {
-          "200": {
-            "description": "OK"
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
@@ -115,6 +179,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MiddlewareController_withLogging_Response"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
                 }
               }
             }
@@ -134,6 +208,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
@@ -147,6 +231,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MiddlewareController_withHeader_Response"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
                 }
               }
             }
@@ -176,6 +270,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
@@ -202,12 +306,23 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
     },
     "/interceptors/override": {
       "get": {
+        "x-zelt-unknown-responses": ["OverrideMiddleware.use"],
         "responses": {
           "200": {
             "description": "OK",
@@ -218,12 +333,23 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
     },
     "/interceptors/transform": {
       "get": {
+        "x-zelt-unknown-responses": ["TransformMiddleware.use"],
         "responses": {
           "200": {
             "description": "OK",
@@ -234,12 +360,23 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
     },
     "/interceptors/transform/async": {
       "get": {
+        "x-zelt-unknown-responses": ["TransformMiddleware.use"],
         "responses": {
           "200": {
             "description": "OK",
@@ -250,12 +387,23 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
     },
     "/interceptors/transform/stream": {
       "get": {
+        "x-zelt-unknown-responses": ["TransformMiddleware.use"],
         "responses": {
           "200": {
             "description": "OK",
@@ -266,12 +414,23 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
     },
     "/interceptors/status": {
       "get": {
+        "x-zelt-unknown-responses": ["StatusMiddleware.use"],
         "responses": {
           "200": {
             "description": "OK",
@@ -279,6 +438,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InterceptorsController_status_Response"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
                 }
               }
             }
@@ -295,6 +464,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InterceptorsController_header_Response"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
                 }
               }
             }
@@ -326,11 +505,38 @@
             }
           },
           "400": {
-            "description": "Validation failed",
+            "description": "Error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Zelt_BAD_REQUEST"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_UNSUPPORTED_MEDIA_TYPE"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
                 }
               }
             }
@@ -349,6 +555,18 @@
           }
         },
         "required": ["message"]
+      },
+      "Zelt_INTERNAL_ERROR": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "INTERNAL_ERROR"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"]
       },
       "HelloController_asyncGreeting_Response": {
         "type": "object",
@@ -521,6 +739,30 @@
           }
         },
         "required": ["code", "issues"]
+      },
+      "Zelt_BAD_REQUEST": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "BAD_REQUEST"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"]
+      },
+      "Zelt_UNSUPPORTED_MEDIA_TYPE": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "UNSUPPORTED_MEDIA_TYPE"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"]
       }
     }
   }

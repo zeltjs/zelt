@@ -221,3 +221,31 @@ export const getTypeMetadata = <T extends object>(
     });
   });
 };
+
+/** @throws {UnsupportedTypeScriptVersionError} */
+export const getMethodReturnType = (
+  cls: new (...args: never[]) => object,
+  name: string,
+  options?: InspectOptions,
+): ResultAsync<TypeInfo, InspectError | ProgramCacheError> => {
+  const resolved = resolveStoredMeta(cls);
+  if (!resolved.ok) return errAsync(resolved.error);
+  return getOrCreateProgram(resolve(options?.tsconfig ?? DEFAULT_TSCONFIG)).andThen((cached) => {
+    const declaration = resolveClassDeclaration(cls, resolved.value.storedMeta.trace, cached);
+    if (declaration.isErr()) return errAsync<TypeInfo, InspectError>(declaration.error);
+    const { checker, ts } = cached;
+    const member = findMemberSymbol(declaration.value.node, name, false, checker);
+    if (!member) return okAsync<TypeInfo, InspectError>({ kind: 'unknown' });
+    const signatures = checker.getTypeOfSymbol(member).getCallSignatures();
+    const signature = signatures[0];
+    if (!signature || signatures.length !== 1)
+      return okAsync<TypeInfo, InspectError>({ kind: 'unknown' });
+    const type = signature.getReturnType();
+    const { extractType } = createTypeExtractor(
+      ts,
+      checker,
+      options?.expandStrategy ?? DEFAULT_EXPAND_STRATEGY,
+    );
+    return okAsync<TypeInfo, InspectError>(extractType(checker.getAwaitedType(type) ?? type));
+  });
+};

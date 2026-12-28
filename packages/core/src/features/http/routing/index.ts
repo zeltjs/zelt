@@ -15,5 +15,6 @@ export {
   getControllerSkipMiddlewareMetadata,
   getMethodMiddlewareMetadata,
   getRouteMetadata,
+  getRouteResponseSources,
   getSkipMiddlewareMetadata,
 } from './routing-metadata.lib';

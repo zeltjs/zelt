@@ -304,3 +304,13 @@ export const collectControllerRouteInfo = (cls: ControllerClass): ControllerRout
     routes,
   };
 };
+
+export const getRouteResponseSources = (
+  route: Partial<Pick<RouteInfo, 'middlewares' | 'errorHandlers'>>,
+) => [
+  ...(route.middlewares ?? []).map((input) => ({
+    cls: typeof input === 'function' ? input : input.middleware,
+    method: 'use' as const,
+  })),
+  ...(route.errorHandlers ?? []).map((cls) => ({ cls, method: 'onError' as const })),
+];

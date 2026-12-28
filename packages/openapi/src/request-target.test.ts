@@ -47,6 +47,28 @@ it('publishes the media type selected by request()', async () => {
       },
       '/body/json': {
         post: {
+          responses: {
+            400: {
+              content: {
+                'application/json': {
+                  schema: {
+                    anyOf: [
+                      { $ref: expect.stringContaining('RequestController_json_Response_400_') },
+                      { $ref: '#/components/schemas/ValidationErrorBody' },
+                      { $ref: '#/components/schemas/Zelt_BAD_REQUEST' },
+                    ],
+                  },
+                },
+              },
+            },
+            415: {
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Zelt_UNSUPPORTED_MEDIA_TYPE' },
+                },
+              },
+            },
+          },
           requestBody: {
             content: {
               'application/json': {

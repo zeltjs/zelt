@@ -1,3 +1,4 @@
+import { getRouteResponseSources } from '@zeltjs/core';
 import type { ClassSource, InspectError, SourceContext } from '@zeltjs/decorator-metadata/inspect';
 import { getClassSource } from '@zeltjs/decorator-metadata/inspect';
 
@@ -43,13 +44,8 @@ export const resolveControllerSources = async (
   };
   const resolveRouteSources = async (route: RouteInfo) => {
     const responseSources: ResponseSource[] = [];
-    for (const input of route.middlewares ?? []) {
-      responseSources.push(
-        await resolveResponseSource(typeof input === 'function' ? input : input.middleware, 'use'),
-      );
-    }
-    for (const cls of route.errorHandlers ?? []) {
-      responseSources.push(await resolveResponseSource(cls, 'onError'));
+    for (const { cls, method } of getRouteResponseSources(route)) {
+      responseSources.push(await resolveResponseSource(cls, method));
     }
     return responseSources;
   };

@@ -27,6 +27,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
+                }
+              }
+            }
           }
         }
       }
@@ -55,11 +65,38 @@
             }
           },
           "400": {
-            "description": "Validation failed",
+            "description": "Error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Zelt_BAD_REQUEST"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_UNSUPPORTED_MEDIA_TYPE"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zelt_INTERNAL_ERROR"
                 }
               }
             }
@@ -78,6 +115,21 @@
           }
         },
         "required": [
+          "message"
+        ]
+      },
+      "Zelt_INTERNAL_ERROR": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "INTERNAL_ERROR"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
           "message"
         ]
       },
@@ -141,6 +193,36 @@
         "required": [
           "code",
           "issues"
+        ]
+      },
+      "Zelt_BAD_REQUEST": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "BAD_REQUEST"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "Zelt_UNSUPPORTED_MEDIA_TYPE": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "UNSUPPORTED_MEDIA_TYPE"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
         ]
       }
     }

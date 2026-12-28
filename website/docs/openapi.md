@@ -60,63 +60,31 @@ If you're generating schemas from Valibot, use `@zeltjs/validator-valibot/openap
 
 ## Configuration
 
-Create a `zelt.config.ts` file in your project root:
+Add the following plugin to the `plugins` array in `zelt.config.ts`. Include the adapter shown here when validating request bodies with Valibot.
 
 ```typescript
-type OpenApiConfig = {
-  controllers: string[];
-  dist: string;
-  tsconfig: string;
-};
-declare function defineConfig(config: OpenApiConfig): OpenApiConfig;
-// ---cut---
-export default defineConfig({
-  controllers: ['./src/**/*.controller.ts'],
-  dist: './generated',
+import { openapiPlugin } from '@zeltjs/openapi';
+import { valibotAdapter } from '@zeltjs/validator-valibot/openapi';
+
+openapiPlugin({
+  outDir: './generated',
   tsconfig: './tsconfig.json',
+  schemaAdapter: valibotAdapter,
+  strict: true,
 });
 ```
 
-### Configuration Options
-
-| Option | Type | Description |
-|--------|------|-------------|
-| `controllers` | `string[]` | Glob patterns to find controller files |
-| `dist` | `string` | Output directory for generated files |
-| `tsconfig` | `string` | Path to tsconfig.json (required for OpenAPI generation) |
-
-Controllers are automatically discovered by scanning files matching the glob patterns and detecting classes with `@Controller` decorator.
-
 ## Generating OpenAPI Spec
 
-### One-time Build
+Run `pnpm exec zelt build` to generate `generated/openapi.json`. For direct calls to `generateOpenApi`, use `distDir` in place of `outDir`.
 
-```bash
-pnpm zelt-openapi build
-```
+### Response checks {#configuration-options}
 
-This generates `<dist>/openapi.json`.
+Each operation includes applicable middleware and error handler replies, authorization and request body errors, and the default 500 response. Multiple bodies for the same status and media type use `anyOf`.
 
-### Watch Mode
+With `strict: true`, a raw `Response` or unresolved body type stops generation before the existing document is overwritten. The error identifies the route and source. By default generation continues and the operation lists these sources under `x-zelt-unknown-responses`.
 
-```bash
-pnpm zelt-openapi watch
-```
-
-Continuously regenerates when controllers change.
-
-### npm Scripts
-
-Add to your `package.json`:
-
-```json
-{
-  "scripts": {
-    "generate": "zelt-openapi build",
-    "generate:watch": "zelt-openapi watch"
-  }
-}
-```
+These checks cover declared return types. They cannot detect arbitrary thrown exceptions or enforce an application-specific `code` field.
 
 ## Generated openapi.json
 

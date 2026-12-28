@@ -4,7 +4,7 @@ import type { MethodInfo, TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
 import type { ControllerRouteInfo, RouteInfo } from './generate-openapi.lib';
-import { buildResponseSchemaFromTypeInfo } from './generate-openapi.lib';
+import { buildResponses } from './responses.lib';
 import { ReplyController } from './test/fixtures/reply.controller';
 
 const controller: ControllerRouteInfo = { basePath: '/items', name: 'Items', routes: [] };
@@ -41,11 +41,12 @@ describe('OpenAPI response contracts', () => {
     expect(metadata.isOk()).toBe(true);
     if (metadata.isErr()) throw metadata.error;
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
+    const { responses } = buildResponses(
       controller,
       route,
       metadata.value.methods.find((item) => item.name === 'show'),
       schemas,
+      [],
     );
     expect(Object.keys(responses)).toEqual(['200', '404', '500']);
     expect(JSON.stringify(schemas)).not.toContain('headerOperations');
@@ -55,18 +56,19 @@ describe('OpenAPI response contracts', () => {
       properties: { code: { type: 'string' } },
       required: ['code'],
     });
-    const empty = buildResponseSchemaFromTypeInfo(
+    const { responses: empty } = buildResponses(
       controller,
       route,
       metadata.value.methods.find((item) => item.name === 'empty'),
       {},
+      [],
     );
     expect(empty).toEqual({ '204': { description: 'OK' } });
   });
 
   it('reads a branded HTTP reply without publishing its wrapper fields', () => {
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
+    const { responses } = buildResponses(
       controller,
       route,
       method({
@@ -83,6 +85,7 @@ describe('OpenAPI response contracts', () => {
         ],
       }),
       schemas,
+      [],
     );
     expect(Object.keys(responses)).toEqual(['400']);
     expect(schemas).toEqual({ Items_find_Response: { type: 'string' } });
@@ -90,7 +93,7 @@ describe('OpenAPI response contracts', () => {
 
   it('does not mistake a business DTO with status/body fields for an HTTP reply', () => {
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
+    const { responses } = buildResponses(
       controller,
       route,
       method({
@@ -102,17 +105,19 @@ describe('OpenAPI response contracts', () => {
         ],
       }),
       schemas,
+      [],
     );
     expect(Object.keys(responses)).toEqual(['200']);
   });
 
   it('uses the status carried by TypedResponse', () => {
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
+    const { responses } = buildResponses(
       controller,
       route,
       method(typedResponse({ kind: 'primitive', type: 'string' }, 201)),
       schemas,
+      [],
     );
 
     expect(responses).toEqual({
@@ -130,7 +135,7 @@ describe('OpenAPI response contracts', () => {
 
   it('emits each status from a union response', () => {
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
+    const { responses } = buildResponses(
       controller,
       route,
       method({
@@ -141,6 +146,7 @@ describe('OpenAPI response contracts', () => {
         ],
       }),
       schemas,
+      [],
     );
 
     expect(Object.keys(responses)).toEqual(['200', '404']);
@@ -152,7 +158,7 @@ describe('OpenAPI response contracts', () => {
 
   it('treats a plain object return as a 200 JSON response', () => {
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
+    const { responses } = buildResponses(
       controller,
       route,
       method({
@@ -160,6 +166,7 @@ describe('OpenAPI response contracts', () => {
         properties: [{ name: 'id', type: { kind: 'primitive', type: 'number' }, optional: false }],
       }),
       schemas,
+      [],
     );
 
     expect(Object.keys(responses)).toEqual(['200']);
@@ -171,4 +178,50 @@ describe('OpenAPI response contracts', () => {
       },
     });
   });
+});
+
+it('reports an unknown nested JSON field without losing other response bodies', () => {
+  const source = method({
+    kind: 'union',
+    types: [
+      typedResponse(
+        {
+          kind: 'object',
+          properties: [{ name: 'detail', type: { kind: 'unknown' }, optional: false }],
+        },
+        422,
+      ),
+      typedResponse({ kind: 'primitive', type: 'string' }, 200),
+    ],
+  });
+  const result = buildResponses(controller, route, source, {}, []);
+  expect(result.unknown).toEqual(['Items.find']);
+  expect(result.responses[200]?.content).toHaveProperty(['application/json']);
+  expect(result.responses[422]).not.toHaveProperty('content');
+});
+
+it('keeps JSON and text alternatives for the same status separate', () => {
+  const { responses } = buildResponses(
+    controller,
+    route,
+    method(typedResponse({ kind: 'primitive', type: 'number' }, 400)),
+    {},
+    [
+      {
+        name: 'Session.use',
+        type: {
+          kind: 'object',
+          properties: [
+            { name: '_status', type: { kind: 'literal', value: 400 }, optional: false },
+            { name: '_data', type: { kind: 'primitive', type: 'string' }, optional: false },
+            { name: '_format', type: { kind: 'literal', value: 'text' }, optional: false },
+          ],
+        },
+      },
+    ],
+  );
+  expect(Object.keys(responses[400]?.content ?? {}).sort()).toEqual([
+    'application/json',
+    'text/plain',
+  ]);
 });

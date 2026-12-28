@@ -60,63 +60,31 @@ Valibotからschemaを生成する場合は、`@zeltjs/validator-valibot/openapi
 
 ## 設定 {#configuration}
 
-プロジェクトルートに `zelt.config.ts` ファイルを作成します:
+`zelt.config.ts` の `plugins` に次のプラグインを追加します。Valibotでリクエスト本文を検証する場合は、例のようにアダプターを指定します。
 
 ```typescript
-type OpenApiConfig = {
-  controllers: string[];
-  dist: string;
-  tsconfig: string;
-};
-declare function defineConfig(config: OpenApiConfig): OpenApiConfig;
-// ---cut---
-export default defineConfig({
-  controllers: ['./src/**/*.controller.ts'],
-  dist: './generated',
+import { openapiPlugin } from '@zeltjs/openapi';
+import { valibotAdapter } from '@zeltjs/validator-valibot/openapi';
+
+openapiPlugin({
+  outDir: './generated',
   tsconfig: './tsconfig.json',
+  schemaAdapter: valibotAdapter,
+  strict: true,
 });
 ```
 
-### 設定オプション {#configuration-options}
-
-| オプション | 型 | 説明 |
-|--------|------|-------------|
-| `controllers` | `string[]` | controllerファイルを見つけるためのglobパターン |
-| `dist` | `string` | 生成されたファイルの出力ディレクトリ |
-| `tsconfig` | `string` | tsconfig.jsonへのパス(OpenAPI生成に必須) |
-
-Controllerは、globパターンに一致するファイルをスキャンし、`@Controller` デコレータを持つクラスを検出することで自動的に発見されます。
-
 ## OpenAPI仕様の生成 {#generating-openapi-spec}
 
-### 単発ビルド {#one-time-build}
+`pnpm exec zelt build` で `generated/openapi.json` を生成します。直接 `generateOpenApi` を呼ぶ場合は `outDir` の代わりに `distDir` を指定します。
 
-```bash
-pnpm zelt-openapi build
-```
+### 応答の検証 {#configuration-options}
 
-これにより `<dist>/openapi.json` が生成されます。
+ルートに適用されるMiddlewareとErrorHandlerの戻り値、認可・本文検証のエラー、既定の500をControllerの応答とまとめます。同じステータスとメディア型に複数の本文がある場合は `anyOf` で表します。
 
-### Watchモード {#watch-mode}
+`strict: true` では、生の `Response` や型を特定できない本文があると、ルートと発生元を示して生成を停止します。既存の仕様書は上書きしません。既定では生成を続け、該当操作の `x-zelt-unknown-responses` に発生元を記録します。
 
-```bash
-pnpm zelt-openapi watch
-```
-
-controllerが変更されるたびに継続的に再生成します。
-
-### npmスクリプト {#npm-scripts}
-
-`package.json` に追加します:
-
-```json
-{
-  "scripts": {
-    "generate": "zelt-openapi build",
-    "generate:watch": "zelt-openapi watch"
-  }
-}
-```
+この検査は宣言された戻り値を対象とします。任意の `throw` の検出や、エラー本文への `code` の強制は行いません。
 
 ## 生成されるopenapi.json {#generated-openapijson}
 

@@ -187,7 +187,7 @@ export type {
 } from './features/http/response';
 export { response, responseHeaders } from './features/http/response';
 export type { ControllerRouteInfo, HttpMethod, RouteInfo } from './features/http/routing';
-export { getControllerMetadata } from './features/http/routing';
+export { getControllerMetadata, getRouteResponseSources } from './features/http/routing';
 export { Controller } from './features/http/routing/controller.decorator';
 export { Delete, Get, Patch, Post, Put } from './features/http/routing/http-method.decorator';
 export type { HttpServerCapabilities } from './features/http-server/http-server.feature';

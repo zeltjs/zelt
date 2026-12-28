@@ -10,7 +10,7 @@ export type { DecoratorApplicationTarget } from './get-decorator-application-pos
 export { getDecoratorApplicationPosition } from './get-decorator-application-position.lib';
 export { getDependencies, getDependenciesFromSource } from './get-dependencies.lib';
 export { getDependencySources } from './get-dependency-sources.lib';
-export { getTypeMetadata } from './get-type-metadata.lib';
+export { getMethodReturnType, getTypeMetadata } from './get-type-metadata.lib';
 export type {
   ClassMetadata,
   ClassSource,

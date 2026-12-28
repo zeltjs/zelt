@@ -1,4 +1,4 @@
-import { Controller, Post, request } from '@zeltjs/core';
+import { Controller, Post, request, response } from '@zeltjs/core';
 
 export const Body = {
   '~standard': {
@@ -17,8 +17,13 @@ export class RequestController {
     return req.method();
   }
 
+  /** @throws {TypeError} */
   @Post('/json')
   json(req = request(Body, { ...options, target: 'json' })) {
+    if (req.method() === 'POST')
+      return response()
+        .status(400)
+        .json({ code: 'CUSTOM' } as const);
     return req.method();
   }
 }

@@ -7,6 +7,7 @@ export default defineConfig({
   app: () => import('./src/app').then((m) => m.app),
   plugins: [
     openapiPlugin({
+      strict: true,
       outDir: './generated',
       tsconfig: './tsconfig.json',
       schemaAdapter: valibotAdapter,
