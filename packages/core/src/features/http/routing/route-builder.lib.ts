@@ -218,12 +218,14 @@ const registerRoute = (hono: HonoRouter, ctx: RouteBuilderContext, route: Route)
     return renderControllerResult(c, result);
   };
 
+  // The first route-specific handler identifies the chain before any middleware runs.
+  const injection = createInjectionMiddleware();
   attachSkippedMiddlewares(
-    handler,
+    injection,
     collectSkippedMiddlewares(route.controllerClass, route.methodName),
   );
 
-  const chain = [createInjectionMiddleware(), ...middlewares];
+  const chain = [injection, ...middlewares];
   const methods = {
     GET: () => hono.get(route.fullPath, ...chain, handler),
     POST: () => hono.post(route.fullPath, ...chain, handler),

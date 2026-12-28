@@ -1,8 +1,9 @@
 import { Container } from '@needle-di/core';
+import { Hono } from 'hono';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { createApp } from '../../app';
 import { HttpFeature, http } from './http.feature';
-import type { HttpModuleOptions } from './http.types';
+import type { HttpModuleOptions, HttpMountableFeatureModule } from './http.types';
 import { Middleware } from './middleware/middleware.decorator';
 import type { Next } from './middleware/middleware.types';
 import { response } from './response';
@@ -68,6 +69,45 @@ describe('http feature', () => {
         expect(
           (await runtime.http.request(`${firstPath === '/' ? '' : firstPath}/private`)).status,
         ).toBe(429);
+      } finally {
+        await runtime.shutdown();
+      }
+    },
+  );
+
+  it.each([true, false])(
+    'scopes middleware to the first matching raw Hono child (protected: %s)',
+    async (protectedChild) => {
+      @Middleware
+      class Limit {
+        use() {
+          return response().status(429).json({ code: 'LIMIT' });
+        }
+      }
+
+      const raw: HttpMountableFeatureModule = {
+        path: '/',
+        featureClasses: () => [],
+        blueprint: () => ({ getControllers: () => [], getMetadata: () => ({ controllers: [] }) }),
+        realize: async () => {
+          const router = new Hono();
+          router.get('/', (c) => c.json({ source: 'raw' }));
+          return {
+            router,
+            fetch: async (req: Request) => router.fetch(req),
+            request: async (input: string | Request, init?: RequestInit) =>
+              router.request(input, init),
+          };
+        },
+      };
+      const restricted = http({ middlewares: [Limit], children: protectedChild ? [raw] : [] });
+      const sibling = http({ controllers: [TestController] });
+      const children = protectedChild ? [restricted, sibling] : [restricted, raw];
+      const runtime = await createApp([http({ children })]).createRuntime();
+      try {
+        const res = await runtime.http.request('/');
+        expect(res.status).toBe(protectedChild ? 429 : 200);
+        expect(await res.json()).toEqual(protectedChild ? { code: 'LIMIT' } : { source: 'raw' });
       } finally {
         await runtime.shutdown();
       }

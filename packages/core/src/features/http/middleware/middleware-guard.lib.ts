@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { matchedRoutes } from 'hono/route';
-import { findTargetHandler } from 'hono/utils/handler';
+import { findTargetHandler, isMiddleware } from 'hono/utils/handler';
 
 import type { ResolverHandle } from '../../../kernel';
 import {
@@ -153,21 +153,19 @@ export const attachSkippedMiddlewares = (handler: object, skipped: SkippedMiddle
   skippedByHandler.set(handler, skipped);
 };
 
-type MatchedEndpoint = { readonly handler: object; readonly skipped: SkippedMiddlewareSets };
-const endpointByContext = new WeakMap<Context, MatchedEndpoint | false>();
+const endpointByContext = new WeakMap<Context, object | false>();
 
-const findEndpoint = (c: Context): MatchedEndpoint | undefined => {
+const findEndpoint = (c: Context): object | undefined => {
   for (const route of matchedRoutes(c)) {
-    // route() mounting may wrap handlers for error-handler scoping;
-    // findTargetHandler unwraps to the function the skip set was attached to.
+    // Hono wraps mounted handlers. An undecorated child may handle the request
+    // before a later Zelt route, so skip metadata cannot identify the endpoint.
     const handler = findTargetHandler(route.handler);
-    const skipped = skippedByHandler.get(handler);
-    if (skipped) return { handler, skipped };
+    if (route.method !== 'ALL' || !isMiddleware(handler)) return handler;
   }
   return undefined;
 };
 
-const getEndpoint = (c: Context): MatchedEndpoint | undefined => {
+const getEndpoint = (c: Context): object | undefined => {
   const cached = endpointByContext.get(c);
   if (cached !== undefined) return cached === false ? undefined : cached;
   const endpoint = findEndpoint(c);
@@ -197,8 +195,8 @@ const skipForEndpoint = (
 ): boolean => {
   const endpoint = getEndpoint(c);
   if (!endpoint) return false;
-  if (endpoints && !endpoints.has(endpoint.handler)) return true;
-  return shouldSkipMiddleware(endpoint.skipped, identifier, skipScope);
+  if (endpoints && !endpoints.has(endpoint)) return true;
+  return shouldSkipMiddleware(skippedByHandler.get(endpoint), identifier, skipScope);
 };
 
 // Skip is decided here, at execution time, against the matched endpoint's
