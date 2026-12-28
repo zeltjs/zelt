@@ -1,10 +1,16 @@
 import { Container } from '@needle-di/core';
-import { describe, expect, expectTypeOf, it, vi } from 'vitest';
-
+import { Hono } from 'hono';
+import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest';
 import { createApp } from '../../app';
 import { HttpFeature, http } from './http.feature';
-import type { HttpModuleOptions } from './http.types';
+import type { HttpModuleOptions, HttpMountableFeatureModule } from './http.types';
+import { CorsConfig } from './middleware/cors/cors.config';
+import { CorsMiddleware } from './middleware/cors/cors.middleware';
+import { Middleware } from './middleware/middleware.decorator';
 import type { Next } from './middleware/middleware.types';
+import { SecureHeadersMiddleware } from './middleware/secure-headers/secure-headers.middleware';
+import { SkipMiddleware } from './middleware/skip-middleware.decorator';
+import { response } from './response';
 import { Controller } from './routing/controller.decorator';
 import { Get } from './routing/http-method.decorator';
 
@@ -22,6 +28,251 @@ class TestController {
 }
 
 describe('http feature', () => {
+  it.each([
+    ['/', '/', false],
+    ['/', '/', true],
+    ['/api', '/api', false],
+    ['/api', '/api/v1', false],
+  ] as const)(
+    'isolates middleware between siblings at %s and %s (reversed: %s)',
+    async (firstPath, secondPath, reversed) => {
+      @Middleware
+      class Limit {
+        use() {
+          return response().status(429).json({ code: 'LIMIT' });
+        }
+      }
+      @Controller('/private')
+      class Private {
+        @Get('/')
+        get() {
+          return { private: true };
+        }
+      }
+      @Controller('/public')
+      class Public {
+        @Get('/')
+        get() {
+          return { public: true };
+        }
+      }
+      const restricted = http({
+        path: firstPath,
+        middlewares: [Limit],
+        children: [http({ controllers: [Private] })],
+      });
+      const open = http({ path: secondPath, controllers: [Public] });
+      const app = createApp([
+        http({ children: reversed ? [open, restricted] : [restricted, open] }),
+      ]);
+      const runtime = await app.createRuntime();
+      try {
+        const res = await runtime.http.request(`${secondPath === '/' ? '' : secondPath}/public`);
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ public: true });
+        expect(
+          (await runtime.http.request(`${firstPath === '/' ? '' : firstPath}/private`)).status,
+        ).toBe(429);
+      } finally {
+        await runtime.shutdown();
+      }
+    },
+  );
+
+  describe('raw Hono mounts', () => {
+    @Middleware
+    class Limit {
+      use() {
+        return response().status(429).json({ code: 'LIMIT' });
+      }
+    }
+    const raw = (router: Hono): HttpMountableFeatureModule => ({
+      path: '/',
+      featureClasses: () => [],
+      blueprint: () => ({ getControllers: () => [], getMetadata: () => ({ controllers: [] }) }),
+      realize: async () => ({
+        router,
+        fetch: async (req) => router.fetch(req),
+        request: async (input, init) => router.request(input, init),
+      }),
+    });
+    const setup = async (children: HttpMountableFeatureModule[]) =>
+      createApp([http({ children })]).createRuntime();
+    const open = http({ controllers: [TestController] });
+    const limited = http({ controllers: [TestController], middlewares: [Limit] });
+
+    @Controller('/')
+    class Exempt {
+      @SkipMiddleware(Limit, CorsMiddleware, SecureHeadersMiddleware)
+      @Get('/')
+      get() {
+        return { exempt: true };
+      }
+
+      @Get('/protected')
+      protectedRoute() {
+        return { exempt: false };
+      }
+    }
+
+    it.each([false, true])('honors endpoint skips through route() wrapping: %s', async (wrap) => {
+      const child = http({ path: '/nested', controllers: [Exempt] });
+      const mounted: HttpMountableFeatureModule = {
+        ...child,
+        realize: async (resolver) => {
+          const caps = await child.realize(resolver);
+          const router = new Hono();
+          Reflect.apply(router.route, router, ['/', caps.router]);
+          return { ...caps, router };
+        },
+      };
+      const runtime = await setup([
+        http({ middlewares: [Limit], children: [wrap ? mounted : child] }),
+      ]);
+      onTestFinished(() => runtime.shutdown());
+      expect(await (await runtime.http.request('/nested')).json()).toEqual({ exempt: true });
+      expect((await runtime.http.request('/nested/protected')).status).toBe(429);
+    });
+
+    it('applies security headers according to the route that answers after delegation', async () => {
+      class Cors extends CorsConfig {
+        override readonly origin = '*';
+      }
+      const router = new Hono();
+      router.get('/', async (c, next) => {
+        if (c.req.header('delegate')) return next();
+        return c.json({ source: 'raw' });
+      });
+      const runtime = await createApp(
+        [http({ children: [raw(router), http({ middlewares: [Limit], controllers: [Exempt] })] })],
+        { configs: [Cors] },
+      ).createRuntime();
+      onTestFinished(() => runtime.shutdown());
+      const direct = await runtime.http.request('/');
+      expect(direct.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(direct.headers.has('X-Content-Type-Options')).toBe(true);
+      const delegated = await runtime.http.request('/', { headers: { delegate: 'yes' } });
+      expect(await delegated.json()).toEqual({ exempt: true });
+      expect(delegated.headers.has('Access-Control-Allow-Origin')).toBe(false);
+      expect(delegated.headers.has('X-Content-Type-Options')).toBe(false);
+    });
+
+    it.each(['GET', 'ALL'] as const)(
+      'protects the first raw %s route even when a sibling matches',
+      async (method) => {
+        const router = new Hono();
+        router.on(method, '/', (c, _next) => c.json({ source: 'raw' }));
+        const runtime = await setup([
+          http({ middlewares: [Limit], children: [raw(router)] }),
+          open,
+        ]);
+        onTestFinished(() => runtime.shutdown());
+        expect((await runtime.http.request('/')).status).toBe(429);
+      },
+    );
+
+    it('keeps a raw GET public after an unrelated middleware-only sibling', async () => {
+      const router = new Hono();
+      router.get('/', (c) => c.json({ source: 'raw' }));
+      const runtime = await setup([http({ middlewares: [Limit] }), raw(router)]);
+      onTestFinished(() => runtime.shutdown());
+      expect(await (await runtime.http.request('/')).json()).toEqual({ source: 'raw' });
+    });
+
+    it('preserves fallback middleware when only ALL handlers match', async () => {
+      const router = new Hono();
+      router.all('/', (c) => c.json({ source: 'raw' }));
+      const runtime = await setup([http({ middlewares: [Limit] }), raw(router)]);
+      onTestFinished(() => runtime.shutdown());
+      expect((await runtime.http.request('/')).status).toBe(429);
+      expect((await runtime.http.request('/missing')).status).toBe(429);
+    });
+
+    it('runs a shared ancestor once when a raw handler delegates to another child', async () => {
+      const events: string[] = [];
+      @Middleware
+      class Shared {
+        async use(next: Next) {
+          events.push('before');
+          await next();
+          events.push('after');
+          return undefined;
+        }
+      }
+      const router = new Hono();
+      router.get('/', async (_c, next) => {
+        events.push('raw');
+        await next();
+      });
+      const runtime = await setup([
+        http({ middlewares: [Shared], children: [raw(router), limited] }),
+      ]);
+      onTestFinished(() => runtime.shutdown());
+      expect((await runtime.http.request('/')).status).toBe(429);
+      expect(events).toEqual(['before', 'raw', 'after']);
+    });
+
+    it('does not borrow the skip policy of a later route for an earlier raw handler', async () => {
+      @Controller('/')
+      class Public {
+        @SkipMiddleware(Limit)
+        @Get('/')
+        get() {
+          return { ok: true };
+        }
+      }
+      const router = new Hono();
+      router.get('/', (c) => c.json({ source: 'raw' }));
+      const runtime = await setup([
+        http({ middlewares: [Limit], children: [raw(router), http({ controllers: [Public] })] }),
+      ]);
+      onTestFinished(() => runtime.shutdown());
+      expect((await runtime.http.request('/')).status).toBe(429);
+    });
+
+    it('isolates overlapping mounts of the same completed router', async () => {
+      const child = http({ middlewares: [Limit], controllers: [TestController] });
+      const mounted: HttpMountableFeatureModule = {
+        ...child,
+        realize: async (resolver) => {
+          const caps = await child.realize(resolver);
+          const router = new Hono();
+          Reflect.apply(router.route, router, ['/', caps.router]);
+          Reflect.apply(router.route, router, ['/other', caps.router]);
+          return { ...caps, router };
+        },
+      };
+      const runtime = await setup([mounted]);
+      onTestFinished(() => runtime.shutdown());
+      expect((await runtime.http.request('/other')).status).toBe(429);
+    });
+
+    it('keeps separate registrations of the same raw handler independent', async () => {
+      const router = new Hono();
+      router.get('/', (c) => c.json({ source: 'raw' }));
+      const child = raw(router);
+      const runtime = await setup([
+        http({ path: '/private', middlewares: [Limit], children: [child] }),
+        http({ path: '/public', children: [child] }),
+      ]);
+      onTestFinished(() => runtime.shutdown());
+      expect((await runtime.http.request('/private')).status).toBe(429);
+      expect(await (await runtime.http.request('/public')).json()).toEqual({ source: 'raw' });
+    });
+
+    it('enters the protected sibling only when the raw route delegates', async () => {
+      const router = new Hono();
+      router.get('/', async (c, next) => {
+        if (c.req.header('delegate')) return next();
+        return c.json({ source: 'raw' });
+      });
+      const runtime = await setup([raw(router), limited]);
+      onTestFinished(() => runtime.shutdown());
+      expect(await (await runtime.http.request('/')).json()).toEqual({ source: 'raw' });
+      expect((await runtime.http.request('/', { headers: { delegate: 'yes' } })).status).toBe(429);
+    });
+  });
+
   it('http() returns HttpFeature instance', () => {
     const feature = http({ controllers: [TestController] });
 

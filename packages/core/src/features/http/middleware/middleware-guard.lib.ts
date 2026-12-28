@@ -1,7 +1,3 @@
-import type { Context } from 'hono';
-import { matchedRoutes } from 'hono/route';
-import { findTargetHandler } from 'hono/utils/handler';
-
 import type { ResolverHandle } from '../../../kernel';
 import {
   captureContext,
@@ -22,12 +18,10 @@ import type {
   RequestContext,
 } from './middleware.types';
 
-export type SkippedMiddlewareSets = {
-  readonly classLevel: ReadonlySet<MiddlewareIdentifier>;
-  readonly methodLevel: ReadonlySet<MiddlewareIdentifier>;
-};
+import type { SkippedMiddlewareSets } from './middleware-match.lib';
+import { asMiddleware, getMiddlewareMatch } from './middleware-match.lib';
 
-const skippedByHandler = new WeakMap<object, SkippedMiddlewareSets>();
+export { attachSkippedMiddlewares } from './middleware-match.lib';
 
 type MiddlewareSkipScope = 'default' | 'method';
 
@@ -149,30 +143,6 @@ export const resolveNativeMiddleware = (
     });
 };
 
-export const attachSkippedMiddlewares = (handler: object, skipped: SkippedMiddlewareSets): void => {
-  skippedByHandler.set(handler, skipped);
-};
-
-const skippedByContext = new WeakMap<Context, SkippedMiddlewareSets | false>();
-
-const findSkippedMiddlewares = (c: Context): SkippedMiddlewareSets | undefined => {
-  for (const route of matchedRoutes(c)) {
-    // route() mounting may wrap handlers for error-handler scoping;
-    // findTargetHandler unwraps to the function the skip set was attached to.
-    const skipped = skippedByHandler.get(findTargetHandler(route.handler));
-    if (skipped) return skipped;
-  }
-  return undefined;
-};
-
-const getSkippedMiddlewares = (c: Context): SkippedMiddlewareSets | undefined => {
-  const cached = skippedByContext.get(c);
-  if (cached !== undefined) return cached === false ? undefined : cached;
-  const skipped = findSkippedMiddlewares(c);
-  skippedByContext.set(c, skipped ?? false);
-  return skipped;
-};
-
 const shouldSkipMiddleware = (
   skipped: SkippedMiddlewareSets | undefined,
   identifier: MiddlewareIdentifier,
@@ -191,11 +161,13 @@ export const guardMiddleware = (
   middleware: HonoMiddleware,
   options?: {
     readonly skipScope?: MiddlewareSkipScope;
+    readonly moduleEnd?: HonoMiddleware;
   },
 ): HonoMiddleware => {
-  return async (c, next) => {
-    const skipped = getSkippedMiddlewares(c);
-    if (shouldSkipMiddleware(skipped, identifier, options?.skipScope ?? 'default')) return next();
+  const scope = options?.skipScope ?? 'default';
+  return asMiddleware(async (c, next) => {
+    const match = getMiddlewareMatch(c);
+    if (match.outside || shouldSkipMiddleware(match.skipped, identifier, scope)) return next();
     const result = await middleware(c, next);
     if (
       result &&
@@ -203,7 +175,7 @@ export const guardMiddleware = (
     ) {
       c.res = result;
     }
-  };
+  }, options?.moduleEnd);
 };
 
 const APPLIED_MIDDLEWARES = /* @__PURE__ */ createContextKey<Set<MiddlewareIdentifier>>(
@@ -213,7 +185,7 @@ const APPLIED_MIDDLEWARES = /* @__PURE__ */ createContextKey<Set<MiddlewareIdent
 // Every router level registers the built-in security middlewares; this guard
 // keeps one identity to one run per request regardless of nesting depth.
 /** @throws {ZeltContextNotAvailableError | TypeError} */
-export const oncePerRequest = (
+export const applySecurityOnce = (
   identifier: MiddlewareIdentifier,
   middleware: HonoMiddleware,
 ): HonoMiddleware => {
@@ -225,6 +197,15 @@ export const oncePerRequest = (
         existing.add(identifier);
       } else {
         setInternal(APPLIED_MIDDLEWARES, new Set([identifier]));
+      }
+      const match = getMiddlewareMatch(c);
+      // When a foreign handler can answer first, only the response tells
+      // us whether the controller's header exclusion was reached.
+      if (!match.skipped && shouldSkipMiddleware(match.controller, identifier, 'default')) {
+        return next().then(async () => {
+          if (shouldSkipMiddleware(getMiddlewareMatch(c).skipped, identifier, 'default')) return;
+          await middleware(c, async () => {});
+        });
       }
       return middleware(c, next);
     });

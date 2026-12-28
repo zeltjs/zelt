@@ -81,12 +81,12 @@ export class HttpFeature<TName extends string = string>
     const service = await resolver.get(HttpService);
     const requests = await resolver.get(HttpRequestConfig);
     const context = await resolver.get(ContextRuntimeService);
-    const local = await service.createLocalRouter(this.opts);
-
-    for (const child of this.children) {
-      const childCaps = await child.realize(resolver);
-      Reflect.apply(local.route, local, ['/', childCaps.router]);
-    }
+    const local = await service.createLocalRouter(this.opts, async (router) => {
+      for (const child of this.children) {
+        const childCaps = await child.realize(resolver);
+        Reflect.apply(router.route, router, ['/', childCaps.router]);
+      }
+    });
 
     if (this.path === '/') return this.toCapabilities(local, requests, context);
 

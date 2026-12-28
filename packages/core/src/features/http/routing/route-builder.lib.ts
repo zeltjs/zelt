@@ -3,6 +3,7 @@ import type { LifecycleManager, ResolverHandle } from '../../../kernel';
 import { ZeltDecoratorUsageError, ZeltRouteConfigurationError } from '../../../kernel';
 import type { SkippedMiddlewareSets } from '../middleware';
 import {
+  asMiddleware,
   attachSkippedMiddlewares,
   guardMiddleware,
   middlewareIdentity,
@@ -136,7 +137,7 @@ const collectRouteMiddlewares = (
   );
 
   if (authorizedMeta) {
-    guarded.push(createAuthorizationMiddleware(authorizedMeta.roles));
+    guarded.push(asMiddleware(createAuthorizationMiddleware(authorizedMeta.roles)));
   }
 
   return guarded;
@@ -223,7 +224,7 @@ const registerRoute = (hono: HonoRouter, ctx: RouteBuilderContext, route: Route)
     collectSkippedMiddlewares(route.controllerClass, route.methodName),
   );
 
-  const chain = [createInjectionMiddleware(), ...middlewares];
+  const chain = [asMiddleware(createInjectionMiddleware()), ...middlewares];
   const methods = {
     GET: () => hono.get(route.fullPath, ...chain, handler),
     POST: () => hono.post(route.fullPath, ...chain, handler),

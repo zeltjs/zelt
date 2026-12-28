@@ -30,7 +30,9 @@ Zelt supports middleware at three levels, executed in order: **global → contro
 
 ### Global Middleware
 
-Apply to all routes via `createApp()`:
+Register shared middleware on the nearest common `http()` parent. Each registration applies to that module's routes and its descendants. A sibling's matching path alone does not apply its middleware to a controller.
+
+When a custom Hono handler calls `next()`, the next route runs its own middleware. Shared ancestors run once per request. If no method-specific route matches, path-level middleware still runs, including for preflight, missing routes and requests matching only Hono `all()` or `use()` registrations.
 
 ```typescript
 import { createApp, Controller, Get, Middleware, request, type Next, http } from '@zeltjs/core';
