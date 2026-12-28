@@ -55,13 +55,19 @@ export const formatZeltAppConfigurationError = (
   return `Duplicate command name: ${ctx.details}`;
 };
 
-export const formatZeltRouteConfigurationError = (ctx: {
-  reason: 'missing_path_param' | 'invalid_route';
-  paramName?: string;
-}) =>
-  ctx.reason === 'missing_path_param'
+export const formatZeltRouteConfigurationError = (
+  ctx:
+    | { reason: 'missing_path_param' | 'invalid_route'; paramName?: string }
+    | { reason: 'undeclared_route' | 'missing_route'; route: string },
+) => {
+  if (ctx.reason === 'undeclared_route')
+    return `Undeclared HTTP route in child router: ${ctx.route}`;
+  if (ctx.reason === 'missing_route')
+    return `Declared HTTP route missing from child router: ${ctx.route}`;
+  return ctx.reason === 'missing_path_param'
     ? `path parameter "${ctx.paramName}" is not defined`
     : 'Invalid route configuration';
+};
 
 export const formatZeltMiddlewareExecutionError = (ctx: {
   reason: 'next_called_multiple_times';

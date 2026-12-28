@@ -1,5 +1,5 @@
 import type { ZeltPrebuilt } from '@zeltjs/core';
-import { createApp, http } from '@zeltjs/core';
+import { Controller, createApp, http, Middleware, Post, response } from '@zeltjs/core';
 import { describe, expect, it } from 'vitest';
 import type { GeneratedGraphqlRuntime } from '../../index';
 import {
@@ -30,6 +30,57 @@ const toGraphqlPrebuilt = async (
 };
 
 describe('graphql HTTP runtime', () => {
+  it('applies a parent restriction to GraphQL but not its HTTP sibling', async () => {
+    @Resolver()
+    class Viewer {
+      @Query()
+      name() {
+        return 'Ada';
+      }
+    }
+    @Middleware
+    class Deny {
+      use() {
+        return response().status(403).json({ code: 'DENIED' });
+      }
+    }
+    @Controller('/graphql')
+    class Health {
+      @Post('/health')
+      check() {
+        return { ok: true };
+      }
+    }
+    const prebuilt = await toGraphqlPrebuilt('/graphql', [Viewer], {
+      schemaSdl: 'type Query { name: String! }',
+      bindings: { Query: { name: { resolver: 'Viewer', method: 'name' } } },
+    });
+    const running = await createApp([
+      http({
+        children: [
+          http({
+            middlewares: [Deny],
+            children: [graphql({ path: '/graphql', resolvers: [Viewer] })],
+          }),
+          http({ controllers: [Health] }),
+        ],
+      }),
+    ]).createRuntime({ prebuilt });
+    try {
+      const health = await running.http.request('/graphql/health', { method: 'POST' });
+      expect(await health.json()).toEqual({ ok: true });
+      const result = await running.http.request('/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: '{ name }' }),
+      });
+      expect(result.status).toBe(403);
+      expect(await result.json()).toEqual({ code: 'DENIED' });
+    } finally {
+      await running.shutdown();
+    }
+  });
+
   it('resolves the generated runtime from the prebuilt module during HTTP runtime creation, then handles requests', async () => {
     const events: string[] = [];
     type ViewerPublic = {

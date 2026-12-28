@@ -5,7 +5,6 @@ export type { SkippedMiddlewareSets } from './middleware-guard.lib';
 export {
   attachSkippedMiddlewares,
   guardMiddleware,
-  guardSecurityHeaders,
   middlewareIdentity,
   oncePerRequest,
   resolveMiddleware,

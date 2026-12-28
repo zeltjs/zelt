@@ -34,7 +34,9 @@ Register shared middleware on the nearest common `http()` parent. Each registrat
 
 **Behavior change:** If no route matches the path and HTTP method, module middleware no longer runs. For example, an unauthenticated request to an unregistered URL under `/mypage` now returns 404 even if the module's authentication middleware would return 403. Built-in CORS can still answer preflight requests.
 
-To require authentication for unmatched GET paths too, declare a fallback handler with `@Get('/*')` in the protected module and return 404 from it. Register it after more specific routes, including those in siblings. A wildcard or `:id` route can match before a later literal route.
+To require authentication for unmatched GET paths too, put `@Get('/*')` on a handler that returns 404 in a dedicated child module with no children of its own. Mount it last under the protected parent, after all specific routes. Controllers on the parent run before its children, so a wildcard on the parent can hide valid child routes.
+
+For custom HTTP child modules, the methods and paths on the completed router must match the controller declarations in the blueprint. A missing or extra route fails runtime creation. Declare catch-all routes explicitly, including the method.
 
 ```typescript
 import { createApp, Controller, Get, Middleware, request, type Next, http } from '@zeltjs/core';

@@ -224,7 +224,7 @@ const registerRoute = (hono: HonoRouter, ctx: RouteBuilderContext, route: Route)
     collectSkippedMiddlewares(route.controllerClass, route.methodName),
   );
 
-  const chain = [createInjectionMiddleware(), ...ctx.middlewares, ...middlewares];
+  const chain = [...ctx.middlewares, createInjectionMiddleware(), ...middlewares];
   const methods = {
     GET: () => hono.get(route.fullPath, ...chain, handler),
     POST: () => hono.post(route.fullPath, ...chain, handler),

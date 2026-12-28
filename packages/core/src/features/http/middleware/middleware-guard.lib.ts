@@ -206,21 +206,6 @@ export const guardMiddleware = (
   };
 };
 
-// A matched controller may never run if an earlier handler responds.
-// Only a response from the exempt endpoint can opt out of default headers.
-export const guardSecurityHeaders =
-  (identifier: MiddlewareIdentifier, middleware: HonoMiddleware): HonoMiddleware =>
-  async (c, next) => {
-    if (!shouldSkipMiddleware(getSkippedMiddlewares(c), identifier, 'default'))
-      return middleware(c, next);
-    await next();
-    const route = matchedRoutes(c)[c.req.routeIndex];
-    const skipped = route && skippedByHandler.get(findTargetHandler(route.handler));
-    if (!shouldSkipMiddleware(skipped, identifier, 'default')) {
-      await middleware(c, async () => {});
-    }
-  };
-
 const APPLIED_MIDDLEWARES = /* @__PURE__ */ createContextKey<
   Set<MiddlewareIdentifier | HonoMiddleware>
 >('zelt:applied-middlewares');
