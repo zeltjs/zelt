@@ -36,8 +36,6 @@ import { buildRoutes } from './routing';
 
 export type { HttpChildOptions, HttpMetadata, HttpModuleOptions, HttpOptions } from './http.types';
 
-export type HttpRouter = Hono;
-
 type RouteHandler = (c: RequestContext) => Promise<Response>;
 
 type HonoInstance = Hono;
