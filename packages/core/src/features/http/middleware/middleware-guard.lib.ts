@@ -153,24 +153,26 @@ export const attachSkippedMiddlewares = (handler: object, skipped: SkippedMiddle
   skippedByHandler.set(handler, skipped);
 };
 
-const skippedByContext = new WeakMap<Context, SkippedMiddlewareSets | false>();
+type MatchedEndpoint = { readonly handler: object; readonly skipped: SkippedMiddlewareSets };
+const endpointByContext = new WeakMap<Context, MatchedEndpoint | false>();
 
-const findSkippedMiddlewares = (c: Context): SkippedMiddlewareSets | undefined => {
+const findEndpoint = (c: Context): MatchedEndpoint | undefined => {
   for (const route of matchedRoutes(c)) {
     // route() mounting may wrap handlers for error-handler scoping;
     // findTargetHandler unwraps to the function the skip set was attached to.
-    const skipped = skippedByHandler.get(findTargetHandler(route.handler));
-    if (skipped) return skipped;
+    const handler = findTargetHandler(route.handler);
+    const skipped = skippedByHandler.get(handler);
+    if (skipped) return { handler, skipped };
   }
   return undefined;
 };
 
-const getSkippedMiddlewares = (c: Context): SkippedMiddlewareSets | undefined => {
-  const cached = skippedByContext.get(c);
+const getEndpoint = (c: Context): MatchedEndpoint | undefined => {
+  const cached = endpointByContext.get(c);
   if (cached !== undefined) return cached === false ? undefined : cached;
-  const skipped = findSkippedMiddlewares(c);
-  skippedByContext.set(c, skipped ?? false);
-  return skipped;
+  const endpoint = findEndpoint(c);
+  endpointByContext.set(c, endpoint ?? false);
+  return endpoint;
 };
 
 const shouldSkipMiddleware = (
@@ -183,19 +185,32 @@ const shouldSkipMiddleware = (
   return skipped.classLevel.has(identifier) || skipped.methodLevel.has(identifier);
 };
 
+type GuardOptions = {
+  readonly endpoints?: ReadonlySet<object>;
+  readonly skipScope?: MiddlewareSkipScope;
+};
+
+const skipForEndpoint = (
+  c: Context,
+  identifier: MiddlewareIdentifier,
+  { endpoints, skipScope = 'default' }: GuardOptions,
+): boolean => {
+  const endpoint = getEndpoint(c);
+  if (!endpoint) return false;
+  if (endpoints && !endpoints.has(endpoint.handler)) return true;
+  return shouldSkipMiddleware(endpoint.skipped, identifier, skipScope);
+};
+
 // Skip is decided here, at execution time, against the matched endpoint's
 // declaration — registration never filters middlewares, so inherited (use)
 // and route-chained middlewares share a single skip semantics.
 export const guardMiddleware = (
   identifier: MiddlewareIdentifier,
   middleware: HonoMiddleware,
-  options?: {
-    readonly skipScope?: MiddlewareSkipScope;
-  },
+  options: GuardOptions = {},
 ): HonoMiddleware => {
   return async (c, next) => {
-    const skipped = getSkippedMiddlewares(c);
-    if (shouldSkipMiddleware(skipped, identifier, options?.skipScope ?? 'default')) return next();
+    if (skipForEndpoint(c, identifier, options)) return next();
     const result = await middleware(c, next);
     if (
       result &&

@@ -72,16 +72,22 @@ export class HttpService {
   ) {}
 
   /** @throws {ZeltInternalError} */
-  async createLocalRouter(options: HttpOptions): Promise<HttpRouter> {
+  async createLocalRouter(
+    options: HttpOptions,
+    endpoints?: ReadonlySet<object>,
+  ): Promise<HttpRouter> {
     try {
-      return await this.initializeHono(options);
+      return await this.initializeHono(options, endpoints);
     } catch (cause) {
       throw new ZeltInternalError({ reason: 'http_router_init_failed' }, cause);
     }
   }
 
   /** @throws {unknown} */
-  private async initializeHono(options: HttpOptions): Promise<HonoInstance> {
+  private async initializeHono(
+    options: HttpOptions,
+    endpoints?: ReadonlySet<object>,
+  ): Promise<HonoInstance> {
     const Hono = await this.loadHonoConstructor();
     const fallbackHandler = resolve(this.container, DefaultErrorHandler);
     const resolver = {
@@ -118,7 +124,11 @@ export class HttpService {
     this.registerSecurityMiddlewares(hono, resolver);
     for (const input of options.middlewares ?? []) {
       hono.use(
-        guardMiddleware(middlewareIdentity(input), resolveIsolatedMiddleware(input, resolver)),
+        guardMiddleware(
+          middlewareIdentity(input),
+          resolveIsolatedMiddleware(input, resolver),
+          endpoints ? { endpoints } : undefined,
+        ),
       );
     }
 

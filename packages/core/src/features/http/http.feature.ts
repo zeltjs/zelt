@@ -1,3 +1,4 @@
+import { findTargetHandler } from 'hono/utils/handler';
 import type { FeatureName, ServiceResolver } from '../../app';
 import { Feature } from '../../app';
 import { HttpRequestConfig } from '../../built-in-service';
@@ -81,11 +82,17 @@ export class HttpFeature<TName extends string = string>
     const service = await resolver.get(HttpService);
     const requests = await resolver.get(HttpRequestConfig);
     const context = await resolver.get(ContextRuntimeService);
-    const local = await service.createLocalRouter(this.opts);
+    const endpoints = this.opts.middlewares?.length ? new Set<object>() : undefined;
+    const local = await service.createLocalRouter(this.opts, endpoints);
 
     for (const child of this.children) {
       const childCaps = await child.realize(resolver);
       Reflect.apply(local.route, local, ['/', childCaps.router]);
+    }
+
+    // Hono flattens route() mounts. Capture this subtree before the parent adds siblings.
+    if (endpoints) {
+      for (const route of local.routes) endpoints.add(findTargetHandler(route.handler));
     }
 
     if (this.path === '/') return this.toCapabilities(local, requests, context);

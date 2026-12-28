@@ -1,10 +1,11 @@
 import { Container } from '@needle-di/core';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
-
 import { createApp } from '../../app';
 import { HttpFeature, http } from './http.feature';
 import type { HttpModuleOptions } from './http.types';
+import { Middleware } from './middleware/middleware.decorator';
 import type { Next } from './middleware/middleware.types';
+import { response } from './response';
 import { Controller } from './routing/controller.decorator';
 import { Get } from './routing/http-method.decorator';
 
@@ -22,6 +23,57 @@ class TestController {
 }
 
 describe('http feature', () => {
+  it.each([
+    ['/', '/', false],
+    ['/', '/', true],
+    ['/api', '/api', false],
+    ['/api', '/api/v1', false],
+  ] as const)(
+    'isolates middleware between siblings at %s and %s (reversed: %s)',
+    async (firstPath, secondPath, reversed) => {
+      @Middleware
+      class Limit {
+        use() {
+          return response().status(429).json({ code: 'LIMIT' });
+        }
+      }
+      @Controller('/private')
+      class Private {
+        @Get('/')
+        get() {
+          return { private: true };
+        }
+      }
+      @Controller('/public')
+      class Public {
+        @Get('/')
+        get() {
+          return { public: true };
+        }
+      }
+      const restricted = http({
+        path: firstPath,
+        middlewares: [Limit],
+        children: [http({ controllers: [Private] })],
+      });
+      const open = http({ path: secondPath, controllers: [Public] });
+      const app = createApp([
+        http({ children: reversed ? [open, restricted] : [restricted, open] }),
+      ]);
+      const runtime = await app.createRuntime();
+      try {
+        const res = await runtime.http.request(`${secondPath === '/' ? '' : secondPath}/public`);
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ public: true });
+        expect(
+          (await runtime.http.request(`${firstPath === '/' ? '' : firstPath}/private`)).status,
+        ).toBe(429);
+      } finally {
+        await runtime.shutdown();
+      }
+    },
+  );
+
   it('http() returns HttpFeature instance', () => {
     const feature = http({ controllers: [TestController] });
 
