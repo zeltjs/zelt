@@ -10,4 +10,5 @@ export {
   resolveMiddleware,
   resolveNativeMiddleware,
 } from './middleware-guard.lib';
+export { shouldSkipMiddleware } from './middleware-skip.lib';
 export { MiddlewareWithOptions } from './middleware-with-options.lib';

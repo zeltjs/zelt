@@ -1,3 +1,8 @@
+import type { MiddlewareSkipScope, SkippedMiddlewareSets } from './middleware-skip.lib';
+import { shouldSkipMiddleware } from './middleware-skip.lib';
+
+export { middlewareIdentity, type SkippedMiddlewareSets } from './middleware-skip.lib';
+
 import type { Context } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import { findTargetHandler } from 'hono/utils/handler';
@@ -22,14 +27,7 @@ import type {
   RequestContext,
 } from './middleware.types';
 
-export type SkippedMiddlewareSets = {
-  readonly classLevel: ReadonlySet<MiddlewareIdentifier>;
-  readonly methodLevel: ReadonlySet<MiddlewareIdentifier>;
-};
-
 const skippedByHandler = new WeakMap<object, SkippedMiddlewareSets>();
-
-type MiddlewareSkipScope = 'default' | 'method';
 
 const hasUseMethod = (proto: unknown): boolean => {
   if (proto === null || proto === undefined) return false;
@@ -47,11 +45,6 @@ const renderMiddlewareResult = (
   ctx: RequestContext,
   result: Response | AnyHttpReply | undefined,
 ): Response | undefined => renderReplyResult(ctx, result);
-
-export const middlewareIdentity = (input: MiddlewareInput): MiddlewareIdentifier => {
-  if (typeof input === 'function') return input;
-  return input.middleware;
-};
 
 // Wraps Hono's zero-arg next() so middleware can pass a value through
 // next(value); arguments.length distinguishes an explicit next(undefined) — a
@@ -171,16 +164,6 @@ const getSkippedMiddlewares = (c: Context): SkippedMiddlewareSets | undefined =>
   const skipped = findSkippedMiddlewares(c);
   skippedByContext.set(c, skipped ?? false);
   return skipped;
-};
-
-const shouldSkipMiddleware = (
-  skipped: SkippedMiddlewareSets | undefined,
-  identifier: MiddlewareIdentifier,
-  scope: MiddlewareSkipScope,
-): boolean => {
-  if (!skipped) return false;
-  if (scope === 'method') return skipped.methodLevel.has(identifier);
-  return skipped.classLevel.has(identifier) || skipped.methodLevel.has(identifier);
 };
 
 // Skip is decided here, at execution time, against the matched endpoint's

@@ -48,7 +48,6 @@ describe('/hello', () => {
     expectStatus(res, 400);
 
     const body = await res.json();
-    expect(body.code).toBe('VALIDATION_FAILED');
-    expect(Array.isArray(body.issues)).toBe(true);
+    expect(body).toMatchObject({ code: 'VALIDATION_FAILED', issues: expect.any(Array) });
   });
 });

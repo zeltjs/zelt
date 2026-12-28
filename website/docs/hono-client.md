@@ -229,6 +229,23 @@ function findUser(found: boolean, res = response()) {
 }
 ```
 
-A generated client sees status `200 | 404` and narrows `res.json()` to the matching body. JSON serialization is reflected in the client type, including `Date` values becoming strings. Redirects and empty replies do not declare a JSON body.
+A generated client sees status `200 | 404 | 500` and narrows `res.json()` to the matching body. JSON serialization is reflected in the client type, including `Date` values becoming strings. Redirects and empty replies do not declare a JSON body.
 
-Unexpected exceptions and responses introduced by global middleware/error handlers are separate contracts; they are not inferred from the handler's return type.
+The generated union includes the default 500 response, applicable middleware and error handlers, and the 401 or 403 responses of authorization checks. A validated JSON body can also produce 400 (`BAD_REQUEST` or `VALIDATION_FAILED`) or 415. Check the error code before reading validation issues.
+
+## Finding unknown responses
+
+A raw `Response` from middleware or an error handler can overlap any known status. In that case, validate the result of `res.json()` before using it. An unknown JSON body from `response().status(401).json(value)` only affects status 401. Export the middleware and error handler classes so the generator can resolve their types. Unresolvable classes also produce `UnknownResponse`.
+
+`UnknownResponses<AppType>` lists the path, method and source of each unknown response. To reject them, include this check in the application's type check after generation.
+
+```ts
+type AppType = import('@zeltjs/hono-client').BuildAppType<[import('@zeltjs/hono-client').Route<'GET', '/users', () => { id: string }>]>;
+// ---cut---
+import type { UnknownResponses } from '@zeltjs/hono-client';
+
+type AssertNever<T extends never> = T;
+export type CheckResponses = AssertNever<UnknownResponses<AppType>>;
+```
+
+Return types cannot detect arbitrary thrown exceptions or responses rewritten outside the application.

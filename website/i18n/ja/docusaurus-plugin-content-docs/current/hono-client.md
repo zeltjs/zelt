@@ -229,6 +229,23 @@ function findUser(found: boolean, res = response()) {
 }
 ```
 
-生成したクライアントではstatusが `200 | 404` となり、`res.json()` の型を対応する本文へ絞れます。Dateが文字列になることなど、JSONのシリアライズもクライアントの型へ反映します。リダイレクトと空応答はJSON本文を宣言しません。
+生成したクライアントではstatusが `200 | 404 | 500` となり、`res.json()` の型を対応する本文へ絞れます。Dateが文字列になることなど、JSONのシリアライズもクライアントの型へ反映します。リダイレクトと空応答はJSON本文を宣言しません。
 
-予期しない例外やグローバルなミドルウェア・エラーハンドラーの応答は別の契約であり、ハンドラーの戻り値からは推論されません。
+既定の500に加え、ルートに適用されるMiddlewareとErrorHandlerの応答、認可チェックの401や403が型に含まれます。JSON本文を検証するルートでは400（`BAD_REQUEST` または `VALIDATION_FAILED`）と415も返り得ます。400のときは `code` で絞ってから `issues` を参照してください。
+
+## 型が不明な応答を検出する
+
+MiddlewareやErrorHandlerが生の `Response` を返すと、どのステータスでも既知の応答と重なるため、`res.json()` の結果を検証してから使います。`response().status(401).json(value)` で本文だけが不明なら、影響するのは401だけです。生成時にクラスの型を参照できない場合も `UnknownResponse` になるので、MiddlewareとErrorHandlerのクラスはexportしてください。
+
+`UnknownResponses<AppType>` で不明な応答のパス、メソッド、発生元を取得できます。禁止したい場合は、生成後の型チェックに次のコードを含めます。
+
+```ts
+type AppType = import('@zeltjs/hono-client').BuildAppType<[import('@zeltjs/hono-client').Route<'GET', '/users', () => { id: string }>]>;
+// ---cut---
+import type { UnknownResponses } from '@zeltjs/hono-client';
+
+type AssertNever<T extends never> = T;
+export type CheckResponses = AssertNever<UnknownResponses<AppType>>;
+```
+
+任意の `throw` や外部で書き換えられた応答は、戻り値型から検出できません。

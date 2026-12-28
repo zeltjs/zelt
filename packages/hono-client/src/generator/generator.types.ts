@@ -1,6 +1,8 @@
 import type { SourceContext } from '@zeltjs/decorator-metadata/inspect';
 
-export type RouteInfo = {
+export type RouteInfo = Partial<
+  Pick<import('@zeltjs/core').RouteInfo, 'middlewares' | 'errorHandlers' | 'authorizedRoles'>
+> & {
   readonly method: string;
   readonly path: string;
   readonly fullPath: string;

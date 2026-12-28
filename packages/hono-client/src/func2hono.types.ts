@@ -5,10 +5,11 @@ import type {
   HttpReply,
   HttpReplyFormat,
   HttpStatusCode,
+  InternalErrorBody,
   ValidationErrorBody,
 } from '@zeltjs/core';
 import type { Hono } from 'hono';
-import type { BlankEnv, Schema, TypedResponse } from 'hono/types';
+import type { BlankEnv, ExtractSchema, Schema, TypedResponse } from 'hono/types';
 import type { StatusCode } from 'hono/utils/http-status';
 import type { JSONParsed } from 'hono/utils/types';
 
@@ -63,11 +64,53 @@ type ConvertReply<T> =
 
 type WrapJson<T> = [T] extends [never] ? never : TypedResponse<JSONParsed<T>, 200, 'json'>;
 
-type WrapRaw<T> = ConvertReply<Extract<T, ReplyData>> | WrapJson<Exclude<T, ReplyData | Response>>;
+export type UnknownResponse<Source = unknown, Status extends StatusCode = StatusCode> = {
+  readonly status: Status;
+  kind: 'unknown';
+  readonly source: Source;
+};
 
-export type ExtractResponse<H extends (...args: never[]) => unknown> = WrapRaw<
-  Awaited<ReturnType<H>>
+type Handler = (...args: never[]) => unknown;
+
+type ReplyContract<T, Source> = unknown extends T
+  ? UnknownResponse<Source>
+  : T extends Response
+    ? UnknownResponse<Source>
+    : T extends HttpReply<infer Body, infer Status, 'json'>
+      ? unknown extends Body
+        ? UnknownResponse<Source, Status>
+        : ConvertReply<T>
+      : ConvertReply<T>;
+
+type ControllerResponse<T, Source> =
+  | ReplyContract<T, Source>
+  | (unknown extends T ? never : WrapJson<Exclude<T, ReplyData | Response>>);
+
+export type ExtractResponse<H extends Handler> = ControllerResponse<Awaited<ReturnType<H>>, H>;
+
+export type HandlerResponse<Source, H extends Handler = () => unknown> = ReplyContract<
+  Awaited<ReturnType<H>>,
+  Source
 >;
+
+type ErrorResponse<Status extends StatusCode, Code extends string> = TypedResponse<
+  { code: Code; message: string },
+  Status,
+  'json'
+>;
+
+type RequestErrors<H extends Handler> = [BodyParam<H>] extends [never]
+  ? never
+  :
+      | ExtractValidationErrors<H>
+      | ErrorResponse<400, 'BAD_REQUEST'>
+      | ErrorResponse<415, 'UNSUPPORTED_MEDIA_TYPE'>;
+
+type AuthorizationErrors<Auth> = Auth extends 'roles' | 'authenticated'
+  ?
+      | ErrorResponse<401, 'UNAUTHORIZED'>
+      | (Auth extends 'roles' ? ErrorResponse<403, 'FORBIDDEN'> : never)
+  : never;
 
 export type ExtractValidationErrors<H extends (...args: never[]) => unknown> = [
   BodyParam<H>,
@@ -81,12 +124,23 @@ export type ExtractValidationErrors<H extends (...args: never[]) => unknown> = [
 
 // === Route type ===
 
-export type Route<M extends string, P extends string, H extends (...args: never[]) => unknown> = {
+export type Route<
+  M extends string,
+  P extends string,
+  H extends Handler,
+  Extra = never,
+  Auth extends 'roles' | 'authenticated' = never,
+> = {
   readonly method: M;
   readonly path: P;
   readonly params: ExtractPathParams<P>;
   readonly body: ExtractHandlerBody<H>;
-  readonly response: ExtractResponse<H> | ExtractValidationErrors<H>;
+  readonly response:
+    | ControllerResponse<Awaited<ReturnType<H>>, `${M} ${P}`>
+    | RequestErrors<H>
+    | Extra
+    | AuthorizationErrors<Auth>
+    | TypedResponse<JSONParsed<InternalErrorBody>, 500, 'json'>;
 };
 
 // === BuildAppType ===
@@ -103,8 +157,9 @@ type MethodKey<M extends string> = M extends 'GET'
           ? '$delete'
           : never;
 
-type ResponseToEndpointOutput<R> =
-  R extends TypedResponse<infer T, infer S extends StatusCode, infer F extends string>
+type ResponseToEndpointOutput<R> = R extends UnknownResponse
+  ? { output: unknown; outputFormat: 'body'; status: R['status']; unknownResponse: R }
+  : R extends TypedResponse<infer T, infer S extends StatusCode, infer F extends string>
     ? { output: T; outputFormat: F; status: S }
     : { output: R; outputFormat: 'json'; status: 200 };
 
@@ -146,3 +201,15 @@ type BuildSchema<Routes extends readonly unknown[]> = UnionToIntersection<
 export type BuildAppType<
   Routes extends readonly { readonly method: string; readonly path: string }[],
 > = Hono<BlankEnv, BuildSchema<Routes> extends Schema ? BuildSchema<Routes> : never, '/'>;
+
+type UnknownEndpoint<Path, Method, Endpoint> = Endpoint extends {
+  unknownResponse: infer Marker extends UnknownResponse;
+}
+  ? { readonly path: Path; readonly method: Method; readonly source: Marker['source'] }
+  : never;
+
+type UnknownEndpoints<S> = {
+  [P in keyof S]: { [M in keyof S[P]]: UnknownEndpoint<P, M, S[P][M]> }[keyof S[P]];
+}[keyof S];
+
+export type UnknownResponses<App> = UnknownEndpoints<ExtractSchema<App>>;

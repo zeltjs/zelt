@@ -1,10 +1,11 @@
 import { Container } from '@needle-di/core';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
-
 import { createApp } from '../../app';
 import { HttpFeature, http } from './http.feature';
 import type { HttpModuleOptions } from './http.types';
 import type { Next } from './middleware/middleware.types';
+import { SkipMiddleware } from './middleware/skip-middleware.decorator';
+import { UseMiddleware } from './middleware/use-middleware.decorator';
 import { Controller } from './routing/controller.decorator';
 import { Get } from './routing/http-method.decorator';
 
@@ -262,5 +263,54 @@ describe('globalMiddlewares', () => {
   it('returns an empty array when no middlewares option is given', () => {
     const feature = http({ controllers: [] });
     expect(feature.globalMiddlewares()).toEqual([]);
+  });
+});
+
+describe('route policies', () => {
+  it('lists applicable middleware in request order and error handlers in bubbling order', () => {
+    class Outer {
+      use() {
+        return undefined;
+      }
+    }
+    class Inner {
+      use() {
+        return undefined;
+      }
+    }
+    class Local {
+      use() {
+        return undefined;
+      }
+    }
+    class ParentError {
+      onError() {
+        return undefined;
+      }
+    }
+    class ChildError {
+      onError() {
+        return undefined;
+      }
+    }
+    @Controller('/items')
+    @UseMiddleware(Local)
+    @SkipMiddleware(Inner)
+    class Items {
+      @Get('/')
+      @SkipMiddleware(Outer)
+      @UseMiddleware(Inner)
+      list() {
+        return [];
+      }
+    }
+    const child = http({ controllers: [Items], middlewares: [Inner], errorHandlers: [ChildError] });
+    const parent = http({ children: [child], middlewares: [Outer], errorHandlers: [ParentError] });
+    const route = parent.blueprint().getMetadata().controllers[0]?.routes[0];
+    expect(route?.middlewares).toEqual([Local, Inner]);
+    expect(route?.errorHandlers).toEqual([ChildError, ParentError]);
+    expect(child.blueprint().getMetadata().controllers[0]?.routes[0]?.errorHandlers).toEqual([
+      ChildError,
+    ]);
   });
 });

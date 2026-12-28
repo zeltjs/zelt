@@ -1,7 +1,6 @@
 import type { Context, Env, Input } from 'hono';
 import type { LifecycleManager, ResolverHandle } from '../../../kernel';
 import { ZeltDecoratorUsageError, ZeltRouteConfigurationError } from '../../../kernel';
-import type { SkippedMiddlewareSets } from '../middleware';
 import {
   attachSkippedMiddlewares,
   guardMiddleware,
@@ -9,20 +8,17 @@ import {
   resolveIsolatedMiddleware,
 } from '../middleware';
 import { currentRoles, currentUser } from '../middleware/auth';
-import type { HonoMiddleware, MiddlewareInput } from '../middleware/middleware.types';
+import type { HonoMiddleware } from '../middleware/middleware.types';
 import { runInRequestContext, setHonoContext } from '../request';
 import { hasBodySource, setBodySource, setPathParams } from '../request/injection';
 import { renderControllerResult } from '../response/response-rendering.feature';
 import { joinPath } from './path-utils.lib';
 import type { ControllerClass, HttpMethod } from './routing-metadata.lib';
 import {
-  getAuthorizedMetadata,
+  collectSkippedMiddlewares,
   getControllerMetadata,
-  getControllerMiddlewareMetadata,
-  getControllerSkipMiddlewareMetadata,
-  getMethodMiddlewareMetadata,
   getRouteMetadata,
-  getSkipMiddlewareMetadata,
+  routeMiddlewareInputs,
 } from './routing-metadata.lib';
 
 export { joinPath };
@@ -115,15 +111,10 @@ const collectRouteMiddlewares = (
   methodName: string | symbol,
   resolver: ResolverHandle,
 ): HonoMiddleware[] => {
-  const controllerMeta = getControllerMiddlewareMetadata(controllerClass);
-  const methodMetas = getMethodMiddlewareMetadata(controllerClass).filter(
-    (m) => m.methodName === methodName,
+  const { controllerInputs, methodInputs, authorizedMeta } = routeMiddlewareInputs(
+    controllerClass,
+    methodName,
   );
-  const authorizedMeta = getAuthorizedMetadata(controllerClass, methodName);
-
-  const controllerInputs: MiddlewareInput[] = [...(controllerMeta?.flat() ?? [])];
-  const methodInputs: MiddlewareInput[] = methodMetas.flatMap((m) => m.middlewares);
-
   const guarded = controllerInputs.map((input) =>
     guardMiddleware(middlewareIdentity(input), resolveIsolatedMiddleware(input, resolver)),
   );
@@ -141,18 +132,6 @@ const collectRouteMiddlewares = (
 
   return guarded;
 };
-
-const collectSkippedMiddlewares = (
-  controllerClass: ControllerClass,
-  methodName: string | symbol,
-): SkippedMiddlewareSets => ({
-  classLevel: new Set(getControllerSkipMiddlewareMetadata(controllerClass)),
-  methodLevel: new Set(
-    getSkipMiddlewareMetadata(controllerClass)
-      .filter((m) => m.methodName === methodName)
-      .flatMap((m) => m.skipped),
-  ),
-});
 
 // Populates the request context store before route-chained middlewares and
 // the controller run. The router-level request injection normally ran

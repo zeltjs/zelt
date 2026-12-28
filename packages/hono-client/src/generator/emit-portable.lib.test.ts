@@ -1,10 +1,15 @@
 import { resolve } from 'node:path';
-
-import { Controller } from '@zeltjs/core';
+import { Controller, http } from '@zeltjs/core';
 import { getOrCreateProgram } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
+import { GeneratorService } from './generator.service';
 import type { HttpMetadata } from './generator.types';
 import { PortableAppTypeEmitterService } from './portable-app-type-emitter.service';
+import {
+  ContractController,
+  RequireSession,
+  Unavailable,
+} from './test/fixtures/contract.controller';
 import { PortableDtoController } from './test/fixtures/portable-dto.controller';
 import { PortableExternalTypesController } from './test/fixtures/portable-external-types.controller';
 import { PortableLicenseController } from './test/fixtures/portable-license.controller';
@@ -143,7 +148,7 @@ const expectGeneratedAppTypeToTypeCheck = async (sourceText: string, extraConsum
 
   const generatedProgram = ts.createProgram({
     rootNames: [fileName],
-    options: compilerOptions,
+    options: { ...compilerOptions, composite: false },
     host,
   });
   const diagnostics = [
@@ -491,8 +496,8 @@ describe('emitPortableAppType', () => {
           '    const ok: { id: string; role: "admin" | "member"; count: number } = await res.json();',
           '    return ok;',
           '  }',
-          '  if (res.status === 400) {',
-          '    const invalid: { code: "VALIDATION_FAILED" } = await res.json();',
+          '  if (res.status === 400 || res.status === 415) {',
+          '    const invalid: { code: "VALIDATION_FAILED" | "BAD_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" } = await res.json();',
           '    return invalid;',
           '  }',
           '  const err: { code: "INTERNAL_ERROR"; message: string } = await res.json();',
@@ -570,3 +575,49 @@ describe('emitPortableAppType', () => {
     portableTestTimeout,
   );
 });
+
+it.each([false, true])(
+  'checks actual route contracts with portable=%s',
+  async (portable) => {
+    const app = http({
+      controllers: [ContractController],
+      middlewares: [RequireSession],
+      errorHandlers: [Unavailable],
+    }).blueprint();
+    const output = await new GeneratorService().generateFromApp(
+      app,
+      portable ? { distDir, tsconfig, projectRoot, portable: true } : { distDir },
+    );
+    await expectGeneratedAppTypeToTypeCheck(
+      output,
+      `
+ import {hc} from 'hono/client';
+ import type {UnknownResponses} from '@zeltjs/hono-client';
+ type Expected={path:'/contract/opaque';method:'$get';source:'RawMiddleware.use'};
+ export const checkSource=(origin:UnknownResponses<AppType>):Expected=>origin;
+ export const checkPresence=(origin:Expected):UnknownResponses<AppType>=>origin;
+ const client = hc<AppType>('http://localhost');
+ export async function check(){
+   const raw=await client.contract.opaque.$get();
+   if(raw.status===401){
+     // @ts-expect-error The raw response may have the same status.
+     const unsafe:'LOGIN'=(await raw.json()).code;
+     return unsafe;
+   }
+   const res = await client.contract.private.$get();
+   if(res.status===401){
+     const code:'LOGIN'=(await res.json()).code;
+     return code;
+   }
+   const other = await client.contract.public.$get();
+   const status:200|500|503=other.status;
+   if(other.status===503){
+     const code:'UNAVAILABLE'=(await other.json()).code;
+     return code;
+   }
+   return status;
+ }`,
+    );
+  },
+  portableTestTimeout,
+);

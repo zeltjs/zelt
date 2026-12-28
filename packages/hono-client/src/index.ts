@@ -6,7 +6,10 @@ export type {
   ExtractPathParams,
   ExtractResponse,
   ExtractValidationErrors,
+  HandlerResponse,
   Route,
+  UnknownResponse,
+  UnknownResponses,
 } from './func2hono.types';
 export type {
   ControllerRouteInfo,
