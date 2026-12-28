@@ -11,37 +11,22 @@ import { attachRequestScope, getRequestScope, runInRequestContext } from '../req
 
 import { CorsMiddleware } from './cors/cors.middleware';
 import type { Next } from './middleware.types';
-import {
-  attachSkippedMiddlewares,
-  guardMiddleware,
-  resolveMiddleware,
-} from './middleware-guard.lib';
+import { guardMiddleware, resolveMiddleware } from './middleware-guard.lib';
 import { SecureHeadersMiddleware } from './secure-headers/secure-headers.middleware';
 
-describe('middleware skip metadata cache', () => {
-  it('observes metadata attached or replaced between requests', async () => {
-    let calls = 0;
+describe('route-specific skips', () => {
+  it('keeps the skip policy local when routes share a handler', async () => {
     const app = new Hono();
-    app.use(
-      guardMiddleware(SecureHeadersMiddleware, async (_ctx, next) => {
-        calls++;
-        await next();
-      }),
-    );
     const handler = (ctx: Context) => ctx.json({ ok: true });
-    app.get('/test', handler);
-
-    expect((await app.request('/test')).status).toBe(200);
-    expect(calls).toBe(1);
-    attachSkippedMiddlewares(handler, {
+    const limit = async () => new Response(null, { status: 429 });
+    const skipped = {
       classLevel: new Set([SecureHeadersMiddleware]),
-      methodLevel: new Set(),
-    });
-    expect((await app.request('/test')).status).toBe(200);
-    expect(calls).toBe(1);
-    attachSkippedMiddlewares(handler, { classLevel: new Set(), methodLevel: new Set() });
-    expect((await app.request('/test')).status).toBe(200);
-    expect(calls).toBe(2);
+      methodLevel: new Set<never>(),
+    };
+    app.get('/open', guardMiddleware(SecureHeadersMiddleware, limit, { skipped }), handler);
+    app.get('/closed', guardMiddleware(SecureHeadersMiddleware, limit), handler);
+    expect((await app.request('/closed')).status).toBe(429);
+    expect((await app.request('/open')).status).toBe(200);
   });
 
   it('continues to observe skip Set changes between middleware executions', async () => {
@@ -56,13 +41,16 @@ describe('middleware skip metadata cache', () => {
       }),
     );
     app.use(
-      guardMiddleware(SecureHeadersMiddleware, async (_ctx, next) => {
-        events.push('second');
-        await next();
-      }),
+      guardMiddleware(
+        SecureHeadersMiddleware,
+        async (_ctx, next) => {
+          events.push('second');
+          await next();
+        },
+        { skipped: { classLevel: new Set(), methodLevel: skipped } },
+      ),
     );
     const handler = (ctx: Context) => ctx.json({ ok: true });
-    attachSkippedMiddlewares(handler, { classLevel: new Set(), methodLevel: skipped });
     app.get('/test', handler);
 
     const res = await app.request('/test');
@@ -76,13 +64,16 @@ describe('middleware skip metadata cache', () => {
     let calls = 0;
     const app = new Hono();
     app.use(
-      guardMiddleware(SecureHeadersMiddleware, async (_ctx, next) => {
-        calls++;
-        await next();
-      }),
+      guardMiddleware(
+        SecureHeadersMiddleware,
+        async (_ctx, next) => {
+          calls++;
+          await next();
+        },
+        { skipped: { classLevel: new Set(), methodLevel: skipped } },
+      ),
     );
     const handler = (ctx: Context) => ctx.json({ ok: true });
-    attachSkippedMiddlewares(handler, { classLevel: new Set(), methodLevel: skipped });
     app.get('/test', handler);
 
     expect((await app.request('/test')).status).toBe(200);

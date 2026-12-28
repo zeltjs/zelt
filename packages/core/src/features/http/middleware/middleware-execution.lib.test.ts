@@ -4,7 +4,7 @@ import { applyResponseHeaders } from '../response/response-headers.feature';
 import { trackGeneratedResponse } from '../response/response-ownership.feature';
 import type { HonoMiddleware, Next } from './middleware.types';
 import { resolveIsolatedMiddleware } from './middleware-execution.lib';
-import { attachSkippedMiddlewares, guardMiddleware } from './middleware-guard.lib';
+import { guardMiddleware } from './middleware-guard.lib';
 
 describe('middleware response isolation boundary', () => {
   it.each([true, false])(
@@ -20,7 +20,11 @@ describe('middleware response isolation boundary', () => {
       }
       const app = new Hono();
       app.use(
-        guardMiddleware(Observer, resolveIsolatedMiddleware(Observer, { get: (cls) => new cls() })),
+        guardMiddleware(
+          Observer,
+          resolveIsolatedMiddleware(Observer, { get: (cls) => new cls() }),
+          { skipped: { classLevel: new Set(skipped ? [Observer] : []), methodLevel: new Set() } },
+        ),
       );
       const handler: HonoMiddleware = (ctx) => {
         const response = trackGeneratedResponse(ctx, ctx.json({ ok: true }));
@@ -29,10 +33,6 @@ describe('middleware response isolation boundary', () => {
         expect(ctx.res === response).toBe(skipped);
         return Promise.resolve(ctx.res);
       };
-      attachSkippedMiddlewares(handler, {
-        classLevel: new Set(skipped ? [Observer] : []),
-        methodLevel: new Set(),
-      });
       app.get('/', handler);
 
       expect(await (await app.request('/')).json()).toEqual({ ok: true });

@@ -30,7 +30,9 @@ Zeltは3つのレベルでmiddlewareをサポートしており、**global → c
 
 ### Global Middleware {#global-middleware}
 
-`createApp()`を通じて全てのルートへ適用します:
+複数のモジュールで共有するMiddlewareは、共通の親の `http()` に登録します。適用範囲は登録先とその子孫のルートです。兄弟のパスが重なるだけで、別のモジュールのControllerに適用されることはありません。
+
+独自のHonoハンドラーが `next()` で委譲すると、委譲先のルートのMiddlewareが実行されます。共通の親の登録はリクエストごとに一度だけ実行されます。HTTPメソッドを指定したルートに一致しない場合は、従来どおりパスに対応するMiddlewareが動作します。これにはプリフライト、未登録のパス、Honoの `all()` や `use()` だけに一致する場合が含まれます。
 
 ```typescript
 import { createApp, Controller, Get, Middleware, request, type Next, http } from '@zeltjs/core';

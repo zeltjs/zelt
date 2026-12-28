@@ -11,9 +11,12 @@ import {
   ZeltInternalError,
 } from '../../kernel';
 import { DefaultErrorHandler } from './error/default.error-handler';
-import type { HttpOptions } from './http.types';
+import type { HttpMountableRouter, HttpOptions } from './http.types';
 import { createBootstrapMiddleware, createRequestRootChecker } from './http-bootstrap.lib';
 import { createRouterErrorHandler, resolveErrorHandlers } from './http-error-handlers.lib';
+import type { HttpRouter } from './http-mount.lib';
+import { createMount, fallbackOnly, mountChild, registerEntry } from './http-mount.lib';
+import type { SkippedMiddlewareSets } from './middleware';
 import {
   guardMiddleware,
   middlewareIdentity,
@@ -24,6 +27,7 @@ import {
 import { CorsMiddleware } from './middleware/cors/cors.middleware';
 import type {
   HonoMiddleware,
+  MiddlewareInput,
   NativeMiddlewareClass,
   RequestContext,
 } from './middleware/middleware.types';
@@ -32,8 +36,6 @@ import { createRequestInjectionMiddleware } from './request-injection.lib';
 import { buildRoutes } from './routing';
 
 export type { HttpChildOptions, HttpMetadata, HttpModuleOptions, HttpOptions } from './http.types';
-
-export type HttpRouter = Hono;
 
 type RouteHandler = (c: RequestContext) => Promise<Response>;
 
@@ -74,10 +76,11 @@ export class HttpService {
   /** @throws {ZeltInternalError} */
   async createLocalRouter(
     options: HttpOptions,
-    endpoints?: ReadonlySet<object>,
+    children: readonly HttpMountableRouter[] = [],
+    path = '/',
   ): Promise<HttpRouter> {
     try {
-      return await this.initializeHono(options, endpoints);
+      return await this.initializeHono(options, children, path);
     } catch (cause) {
       throw new ZeltInternalError({ reason: 'http_router_init_failed' }, cause);
     }
@@ -86,8 +89,9 @@ export class HttpService {
   /** @throws {unknown} */
   private async initializeHono(
     options: HttpOptions,
-    endpoints?: ReadonlySet<object>,
-  ): Promise<HonoInstance> {
+    children: readonly HttpMountableRouter[],
+    path: string,
+  ): Promise<HttpRouter> {
     const Hono = await this.loadHonoConstructor();
     const fallbackHandler = resolve(this.container, DefaultErrorHandler);
     const resolver = {
@@ -95,7 +99,7 @@ export class HttpService {
     };
 
     const routerToken = Symbol('zelt:http-router');
-    const hono = new Hono({ strict: false });
+    const hono = createMount(new Hono({ strict: false }));
     hono.use(
       createBootstrapMiddleware(
         this.lifecycleManager,
@@ -121,42 +125,37 @@ export class HttpService {
     );
     hono.onError(routerErrorHandler);
 
-    this.registerSecurityMiddlewares(hono, resolver);
-    for (const input of options.middlewares ?? []) {
-      hono.use(
-        guardMiddleware(
-          middlewareIdentity(input),
-          resolveIsolatedMiddleware(input, resolver),
-          endpoints ? { endpoints } : undefined,
-        ),
-      );
-    }
-
+    const scope = this.createMiddlewareScope(options.middlewares ?? [], resolver);
+    for (const middleware of scope(undefined)) hono.use(fallbackOnly(middleware));
     buildRoutes({
       hono,
       controllers: options.controllers ?? [],
       resolver,
       lifecycle: this.lifecycleManager,
+      enter: (skipped) => {
+        registerEntry(hono, skipped);
+        return scope(skipped);
+      },
     });
-
+    for (const child of children) mountChild(hono, child, path, new Hono({ strict: false }), scope);
     return hono;
   }
 
   /** @throws {ZeltContextNotAvailableError | TypeError} */
-  private registerSecurityMiddlewares(hono: HonoInstance, resolver: ResolverHandle): void {
-    const securityMiddlewares: readonly NativeMiddlewareClass[] = [
-      CorsMiddleware,
-      SecureHeadersMiddleware,
+  private createMiddlewareScope(inputs: readonly MiddlewareInput[], resolver: ResolverHandle) {
+    const security: readonly NativeMiddlewareClass[] = [CorsMiddleware, SecureHeadersMiddleware];
+    const layers = [
+      ...security.map((input) => ({
+        identity: middlewareIdentity(input),
+        execute: oncePerRequest(input, resolveNativeMiddleware(input, resolver)),
+      })),
+      ...inputs.map((input) => ({
+        identity: middlewareIdentity(input),
+        execute: oncePerRequest(Symbol(), resolveIsolatedMiddleware(input, resolver)),
+      })),
     ];
-    for (const input of securityMiddlewares) {
-      const identity = middlewareIdentity(input);
-      hono.use(
-        guardMiddleware(
-          identity,
-          oncePerRequest(identity, resolveNativeMiddleware(input, resolver)),
-        ),
-      );
-    }
+    return (skipped: SkippedMiddlewareSets | undefined) =>
+      layers.map(({ identity, execute }) => guardMiddleware(identity, execute, { skipped }));
   }
 
   private async loadHonoConstructor(): Promise<HonoConstructor> {

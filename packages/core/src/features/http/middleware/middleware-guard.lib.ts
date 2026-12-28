@@ -1,7 +1,3 @@
-import type { Context } from 'hono';
-import { matchedRoutes } from 'hono/route';
-import { findTargetHandler, isMiddleware } from 'hono/utils/handler';
-
 import type { ResolverHandle } from '../../../kernel';
 import {
   captureContext,
@@ -26,8 +22,6 @@ export type SkippedMiddlewareSets = {
   readonly classLevel: ReadonlySet<MiddlewareIdentifier>;
   readonly methodLevel: ReadonlySet<MiddlewareIdentifier>;
 };
-
-const skippedByHandler = new WeakMap<object, SkippedMiddlewareSets>();
 
 type MiddlewareSkipScope = 'default' | 'method';
 
@@ -149,30 +143,6 @@ export const resolveNativeMiddleware = (
     });
 };
 
-export const attachSkippedMiddlewares = (handler: object, skipped: SkippedMiddlewareSets): void => {
-  skippedByHandler.set(handler, skipped);
-};
-
-const endpointByContext = new WeakMap<Context, object | false>();
-
-const findEndpoint = (c: Context): object | undefined => {
-  for (const route of matchedRoutes(c)) {
-    // Hono wraps mounted handlers. An undecorated child may handle the request
-    // before a later Zelt route, so skip metadata cannot identify the endpoint.
-    const handler = findTargetHandler(route.handler);
-    if (route.method !== 'ALL' || !isMiddleware(handler)) return handler;
-  }
-  return undefined;
-};
-
-const getEndpoint = (c: Context): object | undefined => {
-  const cached = endpointByContext.get(c);
-  if (cached !== undefined) return cached === false ? undefined : cached;
-  const endpoint = findEndpoint(c);
-  endpointByContext.set(c, endpoint ?? false);
-  return endpoint;
-};
-
 const shouldSkipMiddleware = (
   skipped: SkippedMiddlewareSets | undefined,
   identifier: MiddlewareIdentifier,
@@ -184,31 +154,18 @@ const shouldSkipMiddleware = (
 };
 
 type GuardOptions = {
-  readonly endpoints?: ReadonlySet<object>;
+  readonly skipped: SkippedMiddlewareSets | undefined;
   readonly skipScope?: MiddlewareSkipScope;
 };
 
-const skipForEndpoint = (
-  c: Context,
-  identifier: MiddlewareIdentifier,
-  { endpoints, skipScope = 'default' }: GuardOptions,
-): boolean => {
-  const endpoint = getEndpoint(c);
-  if (!endpoint) return false;
-  if (endpoints && !endpoints.has(endpoint)) return true;
-  return shouldSkipMiddleware(skippedByHandler.get(endpoint), identifier, skipScope);
-};
-
-// Skip is decided here, at execution time, against the matched endpoint's
-// declaration — registration never filters middlewares, so inherited (use)
-// and route-chained middlewares share a single skip semantics.
 export const guardMiddleware = (
   identifier: MiddlewareIdentifier,
   middleware: HonoMiddleware,
-  options: GuardOptions = {},
+  options?: GuardOptions,
 ): HonoMiddleware => {
+  const { skipped, skipScope = 'default' } = options ?? {};
   return async (c, next) => {
-    if (skipForEndpoint(c, identifier, options)) return next();
+    if (shouldSkipMiddleware(skipped, identifier, skipScope)) return next();
     const result = await middleware(c, next);
     if (
       result &&
@@ -219,15 +176,15 @@ export const guardMiddleware = (
   };
 };
 
-const APPLIED_MIDDLEWARES = /* @__PURE__ */ createContextKey<Set<MiddlewareIdentifier>>(
+const APPLIED_MIDDLEWARES = /* @__PURE__ */ createContextKey<Set<MiddlewareIdentifier | symbol>>(
   'zelt:applied-middlewares',
 );
 
-// Every router level registers the built-in security middlewares; this guard
-// keeps one identity to one run per request regardless of nesting depth.
+// Security layers share an identity across routers. User layers have one token
+// per registration so delegation cannot repeat a common ancestor's middleware.
 /** @throws {ZeltContextNotAvailableError | TypeError} */
 export const oncePerRequest = (
-  identifier: MiddlewareIdentifier,
+  identifier: MiddlewareIdentifier | symbol,
   middleware: HonoMiddleware,
 ): HonoMiddleware => {
   return (c, next) => {

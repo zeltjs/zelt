@@ -1,11 +1,12 @@
 import { Container } from '@needle-di/core';
 import { Hono } from 'hono';
-import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest';
 import { createApp } from '../../app';
 import { HttpFeature, http } from './http.feature';
 import type { HttpModuleOptions, HttpMountableFeatureModule } from './http.types';
 import { Middleware } from './middleware/middleware.decorator';
 import type { Next } from './middleware/middleware.types';
+import { SkipMiddleware } from './middleware/skip-middleware.decorator';
 import { response } from './response';
 import { Controller } from './routing/controller.decorator';
 import { Get } from './routing/http-method.decorator';
@@ -75,44 +76,126 @@ describe('http feature', () => {
     },
   );
 
-  it.each([true, false])(
-    'scopes middleware to the first matching raw Hono child (protected: %s)',
-    async (protectedChild) => {
+  describe('raw Hono mounts', () => {
+    @Middleware
+    class Limit {
+      use() {
+        return response().status(429).json({ code: 'LIMIT' });
+      }
+    }
+    const raw = (router: Hono): HttpMountableFeatureModule => ({
+      path: '/',
+      featureClasses: () => [],
+      blueprint: () => ({ getControllers: () => [], getMetadata: () => ({ controllers: [] }) }),
+      realize: async () => ({
+        router,
+        fetch: async (req) => router.fetch(req),
+        request: async (input, init) => router.request(input, init),
+      }),
+    });
+    const setup = async (children: HttpMountableFeatureModule[]) =>
+      createApp([http({ children })]).createRuntime();
+    const open = http({ controllers: [TestController] });
+    const limited = http({ controllers: [TestController], middlewares: [Limit] });
+
+    it.each(['GET', 'ALL'] as const)(
+      'protects the first raw %s route even when a sibling matches',
+      async (method) => {
+        const router = new Hono();
+        router.on(method, '/', (c, _next) => c.json({ source: 'raw' }));
+        const runtime = await setup([
+          http({ middlewares: [Limit], children: [raw(router)] }),
+          open,
+        ]);
+        onTestFinished(() => runtime.shutdown());
+        expect((await runtime.http.request('/')).status).toBe(429);
+      },
+    );
+
+    it('keeps a raw GET public after an unrelated middleware-only sibling', async () => {
+      const router = new Hono();
+      router.get('/', (c) => c.json({ source: 'raw' }));
+      const runtime = await setup([http({ middlewares: [Limit] }), raw(router)]);
+      onTestFinished(() => runtime.shutdown());
+      expect(await (await runtime.http.request('/')).json()).toEqual({ source: 'raw' });
+    });
+
+    it('preserves fallback middleware when only ALL handlers match', async () => {
+      const router = new Hono();
+      router.all('/', (c) => c.json({ source: 'raw' }));
+      const runtime = await setup([http({ middlewares: [Limit] }), raw(router)]);
+      onTestFinished(() => runtime.shutdown());
+      expect((await runtime.http.request('/')).status).toBe(429);
+      expect((await runtime.http.request('/missing')).status).toBe(429);
+    });
+
+    it('runs a shared ancestor once when a raw handler delegates to another child', async () => {
+      const events: string[] = [];
       @Middleware
-      class Limit {
-        use() {
-          return response().status(429).json({ code: 'LIMIT' });
+      class Shared {
+        async use(next: Next) {
+          events.push('before');
+          await next();
+          events.push('after');
+          return undefined;
         }
       }
+      const router = new Hono();
+      router.get('/', async (_c, next) => {
+        events.push('raw');
+        await next();
+      });
+      const runtime = await setup([
+        http({ middlewares: [Shared], children: [raw(router), limited] }),
+      ]);
+      onTestFinished(() => runtime.shutdown());
+      expect((await runtime.http.request('/')).status).toBe(429);
+      expect(events).toEqual(['before', 'raw', 'after']);
+    });
 
-      const raw: HttpMountableFeatureModule = {
-        path: '/',
-        featureClasses: () => [],
-        blueprint: () => ({ getControllers: () => [], getMetadata: () => ({ controllers: [] }) }),
-        realize: async () => {
-          const router = new Hono();
-          router.get('/', (c) => c.json({ source: 'raw' }));
-          return {
-            router,
-            fetch: async (req: Request) => router.fetch(req),
-            request: async (input: string | Request, init?: RequestInit) =>
-              router.request(input, init),
-          };
-        },
-      };
-      const restricted = http({ middlewares: [Limit], children: protectedChild ? [raw] : [] });
-      const sibling = http({ controllers: [TestController] });
-      const children = protectedChild ? [restricted, sibling] : [restricted, raw];
-      const runtime = await createApp([http({ children })]).createRuntime();
-      try {
-        const res = await runtime.http.request('/');
-        expect(res.status).toBe(protectedChild ? 429 : 200);
-        expect(await res.json()).toEqual(protectedChild ? { code: 'LIMIT' } : { source: 'raw' });
-      } finally {
-        await runtime.shutdown();
+    it('does not borrow the skip policy of a later route for an earlier raw handler', async () => {
+      @Controller('/')
+      class Public {
+        @SkipMiddleware(Limit)
+        @Get('/')
+        get() {
+          return { ok: true };
+        }
       }
-    },
-  );
+      const router = new Hono();
+      router.get('/', (c) => c.json({ source: 'raw' }));
+      const runtime = await setup([
+        http({ middlewares: [Limit], children: [raw(router), http({ controllers: [Public] })] }),
+      ]);
+      onTestFinished(() => runtime.shutdown());
+      expect((await runtime.http.request('/')).status).toBe(429);
+    });
+
+    it('keeps separate registrations of the same raw handler independent', async () => {
+      const router = new Hono();
+      router.get('/', (c) => c.json({ source: 'raw' }));
+      const child = raw(router);
+      const runtime = await setup([
+        http({ path: '/private', middlewares: [Limit], children: [child] }),
+        http({ path: '/public', children: [child] }),
+      ]);
+      onTestFinished(() => runtime.shutdown());
+      expect((await runtime.http.request('/private')).status).toBe(429);
+      expect(await (await runtime.http.request('/public')).json()).toEqual({ source: 'raw' });
+    });
+
+    it('enters the protected sibling only when the raw route delegates', async () => {
+      const router = new Hono();
+      router.get('/', async (c, next) => {
+        if (c.req.header('delegate')) return next();
+        return c.json({ source: 'raw' });
+      });
+      const runtime = await setup([raw(router), limited]);
+      onTestFinished(() => runtime.shutdown());
+      expect(await (await runtime.http.request('/')).json()).toEqual({ source: 'raw' });
+      expect((await runtime.http.request('/', { headers: { delegate: 'yes' } })).status).toBe(429);
+    });
+  });
 
   it('http() returns HttpFeature instance', () => {
     const feature = http({ controllers: [TestController] });

@@ -3,7 +3,6 @@ export type { MiddlewareOptionsClass, MiddlewareOptionsOf } from './middleware.t
 export { resolveIsolatedMiddleware } from './middleware-execution.lib';
 export type { SkippedMiddlewareSets } from './middleware-guard.lib';
 export {
-  attachSkippedMiddlewares,
   guardMiddleware,
   middlewareIdentity,
   oncePerRequest,
