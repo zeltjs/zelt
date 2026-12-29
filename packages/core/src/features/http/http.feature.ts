@@ -19,7 +19,7 @@ import {
   prefixHttpMetadata,
 } from './http-children.lib';
 import type { MiddlewareInput } from './middleware/middleware.types';
-import { collectRoutes } from './routing';
+import { appliedMiddlewares, collectRoutes } from './routing';
 
 export const HTTP_FEATURE_KEY = 'http' as const;
 
@@ -101,7 +101,24 @@ export class HttpFeature<TName extends string = string>
     });
     return {
       controllers: [...ownControllers, ...childControllers].map((info) =>
-        mountControllerMetadata(info, this),
+        mountControllerMetadata(
+          {
+            ...info,
+            routes: info.routes.map((route) => ({
+              ...route,
+              middlewares: [
+                ...appliedMiddlewares(
+                  info.controller,
+                  route.methodName,
+                  this.opts.middlewares ?? [],
+                ),
+                ...route.middlewares,
+              ],
+              errorHandlers: [...route.errorHandlers, ...(this.opts.errorHandlers ?? [])],
+            })),
+          },
+          this,
+        ),
       ),
     };
   }

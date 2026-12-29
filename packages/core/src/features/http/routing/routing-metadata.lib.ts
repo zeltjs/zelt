@@ -1,7 +1,12 @@
 import { getClassMetadata } from '@zeltjs/decorator-metadata';
 import { match, P } from 'ts-pattern';
-
-import type { MiddlewareIdentifier, MiddlewareInput } from '../middleware/middleware.types';
+import type { MiddlewareSkipScope, SkippedMiddlewareSets } from '../middleware';
+import { middlewareIdentity, shouldSkipMiddleware } from '../middleware';
+import type {
+  ErrorHandlerClass,
+  MiddlewareIdentifier,
+  MiddlewareInput,
+} from '../middleware/middleware.types';
 import { joinPath } from './path-utils.lib';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -45,6 +50,9 @@ export type RouteInfo = {
   readonly path: string;
   readonly fullPath: string;
   readonly methodName: string;
+  readonly middlewares: readonly MiddlewareInput[];
+  readonly errorHandlers: readonly ErrorHandlerClass[];
+  readonly authorizedRoles?: readonly string[];
 };
 
 export type ControllerRouteInfo = {
@@ -221,6 +229,56 @@ export const getAuthorizedMetadata = (
   return undefined;
 };
 
+export const collectSkippedMiddlewares = (
+  controllerClass: ControllerClass,
+  methodName: string | symbol,
+): SkippedMiddlewareSets => ({
+  classLevel: new Set(getControllerSkipMiddlewareMetadata(controllerClass)),
+  methodLevel: new Set(
+    getSkipMiddlewareMetadata(controllerClass)
+      .filter((m) => m.methodName === methodName)
+      .flatMap((m) => m.skipped),
+  ),
+});
+
+export const routeMiddlewareInputs = (
+  controllerClass: ControllerClass,
+  methodName: string | symbol,
+) => {
+  const controllerMeta = getControllerMiddlewareMetadata(controllerClass);
+  const methodMetas = getMethodMiddlewareMetadata(controllerClass).filter(
+    (m) => m.methodName === methodName,
+  );
+  const authorizedMeta = getAuthorizedMetadata(controllerClass, methodName);
+
+  const controllerInputs: MiddlewareInput[] = [...(controllerMeta?.flat() ?? [])];
+  const methodInputs: MiddlewareInput[] = methodMetas.flatMap((m) => m.middlewares);
+
+  return { controllerInputs, methodInputs, authorizedMeta };
+};
+
+export const appliedMiddlewares = (
+  cls: ControllerClass,
+  methodName: string,
+  inputs: readonly MiddlewareInput[],
+  scope: MiddlewareSkipScope = 'default',
+) => {
+  const skipped = collectSkippedMiddlewares(cls, methodName);
+  return inputs.filter((input) => !shouldSkipMiddleware(skipped, middlewareIdentity(input), scope));
+};
+
+const routePolicies = (cls: ControllerClass, methodName: string) => {
+  const { controllerInputs, methodInputs, authorizedMeta } = routeMiddlewareInputs(cls, methodName);
+  return {
+    middlewares: [
+      ...appliedMiddlewares(cls, methodName, controllerInputs),
+      ...appliedMiddlewares(cls, methodName, methodInputs, 'method'),
+    ],
+    errorHandlers: [],
+    ...(authorizedMeta ? { authorizedRoles: authorizedMeta.roles } : {}),
+  };
+};
+
 export const collectControllerRouteInfo = (cls: ControllerClass): ControllerRouteInfo => {
   const controllerMeta = getControllerMetadata(cls);
   const basePath = controllerMeta?.basePath ?? '/';
@@ -234,6 +292,7 @@ export const collectControllerRouteInfo = (cls: ControllerClass): ControllerRout
             path: r.path,
             fullPath: joinPath(basePath, r.path),
             methodName: r.methodName,
+            ...routePolicies(cls, r.methodName),
           },
         ]
       : [],

@@ -7,6 +7,7 @@ export type {
   RouteInfo,
 } from './routing-metadata.lib';
 export {
+  appliedMiddlewares,
   collectControllerRouteInfo,
   getAuthorizedMetadata,
   getControllerMetadata,
