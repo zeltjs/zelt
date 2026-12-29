@@ -3,11 +3,7 @@ import { getClassMetadata } from '@zeltjs/decorator-metadata';
 import { match, P } from 'ts-pattern';
 import type { MiddlewareSkipScope, SkippedMiddlewareSets } from '../middleware';
 import { shouldSkipMiddleware } from '../middleware';
-import type {
-  ErrorHandlerClass,
-  MiddlewareIdentifier,
-  MiddlewareInput,
-} from '../middleware/middleware.types';
+import type { ErrorHandlerClass, MiddlewareInput } from '../middleware/middleware.types';
 import { joinPath } from './path-utils.lib';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -28,18 +24,6 @@ type RouteMetadata = {
 // decorator application order; callers that need one chain should flatten it.
 type ControllerMiddlewareSet = readonly MiddlewareInput[];
 type ControllerMiddlewareMetadata = readonly ControllerMiddlewareSet[];
-
-type MethodMiddlewareMetadata = {
-  readonly methodName: string | symbol;
-  readonly middlewares: readonly MiddlewareInput[];
-};
-
-type ControllerSkipMiddlewareMetadata = readonly MiddlewareIdentifier[];
-
-type SkipMiddlewareMetadata = {
-  readonly methodName: string | symbol;
-  readonly skipped: readonly MiddlewareIdentifier[];
-};
 
 type AuthorizedMetadata = {
   readonly methodName: string | symbol;
@@ -169,36 +153,6 @@ const authorized = (
   }
   return undefined;
 };
-
-export const getControllerMiddlewareMetadata = (
-  cls: object,
-): ControllerMiddlewareMetadata | undefined => {
-  const sets = middlewareSets(getClassMetadata(cls)?.props ?? []);
-  return sets.length > 0 ? sets : undefined;
-};
-
-export const getMethodMiddlewareMetadata = (cls: object): readonly MethodMiddlewareMetadata[] =>
-  getClassMetadata(cls)?.methods.flatMap(({ name, props }) =>
-    middlewareSets(props).map((middlewares) => ({ methodName: name, middlewares })),
-  ) ?? [];
-
-export const getControllerSkipMiddlewareMetadata = (
-  cls: object,
-): ControllerSkipMiddlewareMetadata => skipSets(getClassMetadata(cls)?.props ?? []).flat();
-
-export const getSkipMiddlewareMetadata = (cls: object): readonly SkipMiddlewareMetadata[] =>
-  getClassMetadata(cls)?.methods.flatMap(({ name, props }) =>
-    skipSets(props).map((skipped) => ({ methodName: name, skipped })),
-  ) ?? [];
-
-export const getAuthorizedMetadata = (
-  cls: object,
-  methodName: string | symbol,
-): AuthorizedMetadata | undefined =>
-  authorized(
-    getClassMetadata(cls)?.methods.find((m) => m.name === methodName)?.props ?? [],
-    methodName,
-  );
 
 export type RoutePolicy = {
   readonly controllerInputs: readonly MiddlewareInput[];

@@ -10,11 +10,6 @@ export {
   appliedMiddlewares,
   collectControllerRouteInfo,
   controllerPolicies,
-  getAuthorizedMetadata,
   getControllerMetadata,
-  getControllerMiddlewareMetadata,
-  getControllerSkipMiddlewareMetadata,
-  getMethodMiddlewareMetadata,
   getRouteMetadata,
-  getSkipMiddlewareMetadata,
 } from './routing-metadata.lib';

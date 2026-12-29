@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getControllerSkipMiddlewareMetadata, getSkipMiddlewareMetadata } from '../routing';
+import { controllerPolicies } from '../routing';
 import { Controller } from '../routing/controller.decorator';
 import { Get } from '../routing/http-method.decorator';
 import type { MiddlewareInstance } from './middleware.types';
@@ -30,8 +30,9 @@ describe('@SkipMiddleware', () => {
       }
     }
 
-    const meta = getControllerSkipMiddlewareMetadata(TestController);
-    expect(meta).toEqual([AuthMiddleware]);
+    expect(controllerPolicies(TestController)('handler').skipped.classLevel).toEqual(
+      new Set([AuthMiddleware]),
+    );
   });
 
   it('registers skipped middlewares on method metadata', () => {
@@ -44,10 +45,9 @@ describe('@SkipMiddleware', () => {
       }
     }
 
-    const meta = getSkipMiddlewareMetadata(TestController);
-    expect(meta).toHaveLength(1);
-    expect(meta[0]?.methodName).toBe('publicHandler');
-    expect(meta[0]?.skipped).toContain(AuthMiddleware);
+    expect(controllerPolicies(TestController)('publicHandler').skipped.methodLevel).toEqual(
+      new Set([AuthMiddleware]),
+    );
   });
 
   it('registers multiple skipped middlewares', () => {
@@ -60,10 +60,9 @@ describe('@SkipMiddleware', () => {
       }
     }
 
-    const meta = getSkipMiddlewareMetadata(TestController);
-    expect(meta[0]?.skipped).toHaveLength(2);
-    expect(meta[0]?.skipped).toContain(AuthMiddleware);
-    expect(meta[0]?.skipped).toContain(LoggingMiddleware);
+    expect(controllerPolicies(TestController)('handler').skipped.methodLevel).toEqual(
+      new Set([AuthMiddleware, LoggingMiddleware]),
+    );
   });
 
   it('throws when applied to static method', () => {

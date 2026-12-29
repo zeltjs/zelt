@@ -7,13 +7,9 @@ import { Controller } from './controller.decorator';
 import { Get, Post } from './http-method.decorator';
 
 import {
-  getAuthorizedMetadata,
+  controllerPolicies,
   getControllerMetadata,
-  getControllerMiddlewareMetadata,
-  getControllerSkipMiddlewareMetadata,
-  getMethodMiddlewareMetadata,
   getRouteMetadata,
-  getSkipMiddlewareMetadata,
 } from './routing-metadata.lib';
 
 describe('metadata collectors (via decorators)', () => {
@@ -57,9 +53,12 @@ describe('metadata collectors (via decorators)', () => {
     }
     @UseMiddleware(MwA)
     @Controller('/x')
-    class X {}
+    class X {
+      @Get('/')
+      list(): void {}
+    }
 
-    expect(getControllerMiddlewareMetadata(X)).toEqual([[MwA]]);
+    expect(controllerPolicies(X)('list').controllerInputs).toEqual([MwA]);
   });
 
   it('collects method-level UseMiddleware', () => {
@@ -75,7 +74,7 @@ describe('metadata collectors (via decorators)', () => {
       list(): void {}
     }
 
-    expect(getMethodMiddlewareMetadata(Y)).toEqual([{ methodName: 'list', middlewares: [MwA] }]);
+    expect(controllerPolicies(Y)('list').methodInputs).toEqual([MwA]);
   });
 
   it('collects SkipMiddleware metadata', () => {
@@ -91,7 +90,7 @@ describe('metadata collectors (via decorators)', () => {
       free(): void {}
     }
 
-    expect(getSkipMiddlewareMetadata(Z)).toEqual([{ methodName: 'free', skipped: [MwA] }]);
+    expect(controllerPolicies(Z)('free').skipped.methodLevel).toEqual(new Set([MwA]));
   });
 
   it('collects controller-level SkipMiddleware metadata', () => {
@@ -107,7 +106,7 @@ describe('metadata collectors (via decorators)', () => {
       free(): void {}
     }
 
-    expect(getControllerSkipMiddlewareMetadata(Z)).toEqual([MwA]);
+    expect(controllerPolicies(Z)('free').skipped.classLevel).toEqual(new Set([MwA]));
   });
 
   it('collects Authorized metadata per method', () => {
@@ -118,11 +117,12 @@ describe('metadata collectors (via decorators)', () => {
       adminOnly(): void {}
     }
 
-    expect(getAuthorizedMetadata(U, 'adminOnly')).toEqual({
+    const policyFor = controllerPolicies(U);
+    expect(policyFor('adminOnly').authorizedMeta).toEqual({
       methodName: 'adminOnly',
       roles: ['admin'],
     });
-    expect(getAuthorizedMetadata(U, 'unknownMethod')).toBeUndefined();
+    expect(policyFor('unknownMethod').authorizedMeta).toBeUndefined();
   });
 
   it('combines multiple class-level decorators (stacked props)', () => {
@@ -133,9 +133,12 @@ describe('metadata collectors (via decorators)', () => {
     }
     @UseMiddleware(MwA)
     @Controller('/multi')
-    class Multi {}
+    class Multi {
+      @Get('/')
+      list(): void {}
+    }
 
     expect(getControllerMetadata(Multi)?.basePath).toBe('/multi');
-    expect(getControllerMiddlewareMetadata(Multi)).toEqual([[MwA]]);
+    expect(controllerPolicies(Multi)('list').controllerInputs).toEqual([MwA]);
   });
 });
