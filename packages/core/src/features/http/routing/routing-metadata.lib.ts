@@ -1,7 +1,8 @@
+import type { ClassMeta } from '@zeltjs/decorator-metadata';
 import { getClassMetadata } from '@zeltjs/decorator-metadata';
 import { match, P } from 'ts-pattern';
 import type { MiddlewareSkipScope, SkippedMiddlewareSets } from '../middleware';
-import { middlewareIdentity, shouldSkipMiddleware } from '../middleware';
+import { shouldSkipMiddleware } from '../middleware';
 import type {
   ErrorHandlerClass,
   MiddlewareIdentifier,
@@ -94,7 +95,10 @@ const authorizedPattern = {
 };
 
 export const getControllerMetadata = (cls: object): ControllerMetadata | undefined => {
-  const meta = getClassMetadata(cls);
+  return controllerMetadata(getClassMetadata(cls));
+};
+
+const controllerMetadata = (meta: ClassMeta | undefined): ControllerMetadata | undefined => {
   if (!meta) return undefined;
   for (const p of meta.props) {
     const found = match(p)
@@ -106,7 +110,10 @@ export const getControllerMetadata = (cls: object): ControllerMetadata | undefin
 };
 
 export const getRouteMetadata = (cls: object): readonly RouteMetadata[] => {
-  const meta = getClassMetadata(cls);
+  return routeMetadata(getClassMetadata(cls));
+};
+
+const routeMetadata = (meta: ClassMeta | undefined): readonly RouteMetadata[] => {
   if (!meta) return [];
   const routes: RouteMetadata[] = [];
   const seen = new Set<string>();
@@ -136,153 +143,114 @@ export const getRouteMetadata = (cls: object): readonly RouteMetadata[] => {
 // that core's own decorators wrote the right shape into props.
 const toMiddlewareInputs = (arr: readonly unknown[]): readonly MiddlewareInput[] =>
   arr as readonly MiddlewareInput[];
-const toMiddlewareIdentifiers = (arr: readonly unknown[]): readonly MiddlewareIdentifier[] =>
-  arr as readonly MiddlewareIdentifier[];
+const middlewareSets = (props: readonly object[]): ControllerMiddlewareMetadata =>
+  props.flatMap((p) =>
+    match(p)
+      .with(useMiddlewarePattern, (um) => [toMiddlewareInputs(um.middlewares)])
+      .otherwise(() => []),
+  );
 
-export const getControllerMiddlewareMetadata = (
-  cls: object,
-): ControllerMiddlewareMetadata | undefined => {
-  const meta = getClassMetadata(cls);
-  if (!meta) return undefined;
-  const sets: ControllerMiddlewareSet[] = [];
-  for (const p of meta.props) {
-    const set = match(p)
-      .with(useMiddlewarePattern, (um) => toMiddlewareInputs(um.middlewares))
-      .otherwise(() => undefined);
-    if (set) sets.push(set);
-  }
-  return sets.length > 0 ? sets : undefined;
-};
+const skipSets = (props: readonly object[]) =>
+  props.flatMap((p) =>
+    match(p)
+      .with(skipMiddlewarePattern, (sm) => [toMiddlewareInputs(sm.skipped)])
+      .otherwise(() => []),
+  );
 
-export const getMethodMiddlewareMetadata = (cls: object): readonly MethodMiddlewareMetadata[] => {
-  const meta = getClassMetadata(cls);
-  if (!meta) return [];
-  const result: MethodMiddlewareMetadata[] = [];
-  for (const m of meta.methods) {
-    for (const p of m.props) {
-      const entry = match(p)
-        .with(
-          useMiddlewarePattern,
-          (um): MethodMiddlewareMetadata => ({
-            methodName: m.name,
-            middlewares: toMiddlewareInputs(um.middlewares),
-          }),
-        )
-        .otherwise(() => undefined);
-      if (entry) result.push(entry);
-    }
-  }
-  return result;
-};
-
-export const getControllerSkipMiddlewareMetadata = (
-  cls: object,
-): ControllerSkipMiddlewareMetadata => {
-  const meta = getClassMetadata(cls);
-  if (!meta) return [];
-  const skipped: MiddlewareIdentifier[] = [];
-  for (const p of meta.props) {
-    const entry = match(p)
-      .with(skipMiddlewarePattern, (sm) => toMiddlewareIdentifiers(sm.skipped))
-      .otherwise(() => undefined);
-    if (entry) skipped.push(...entry);
-  }
-  return skipped;
-};
-
-export const getSkipMiddlewareMetadata = (cls: object): readonly SkipMiddlewareMetadata[] => {
-  const meta = getClassMetadata(cls);
-  if (!meta) return [];
-  const result: SkipMiddlewareMetadata[] = [];
-  for (const m of meta.methods) {
-    for (const p of m.props) {
-      const entry = match(p)
-        .with(
-          skipMiddlewarePattern,
-          (sm): SkipMiddlewareMetadata => ({
-            methodName: m.name,
-            skipped: toMiddlewareIdentifiers(sm.skipped),
-          }),
-        )
-        .otherwise(() => undefined);
-      if (entry) result.push(entry);
-    }
-  }
-  return result;
-};
-
-export const getAuthorizedMetadata = (
-  cls: object,
+const authorized = (
+  props: readonly object[],
   methodName: string | symbol,
 ): AuthorizedMetadata | undefined => {
-  const meta = getClassMetadata(cls);
-  if (!meta) return undefined;
-  for (const m of meta.methods) {
-    if (m.name !== methodName) continue;
-    for (const p of m.props) {
-      const entry = match(p)
-        .with(authorizedPattern, (a): AuthorizedMetadata => ({ methodName, roles: a.roles }))
-        .otherwise(() => undefined);
-      if (entry) return entry;
-    }
+  for (const p of props) {
+    const entry = match(p)
+      .with(authorizedPattern, (a): AuthorizedMetadata => ({ methodName, roles: a.roles }))
+      .otherwise(() => undefined);
+    if (entry) return entry;
   }
   return undefined;
 };
 
-export const collectSkippedMiddlewares = (
-  controllerClass: ControllerClass,
-  methodName: string | symbol,
-): SkippedMiddlewareSets => ({
-  classLevel: new Set(getControllerSkipMiddlewareMetadata(controllerClass)),
-  methodLevel: new Set(
-    getSkipMiddlewareMetadata(controllerClass)
-      .filter((m) => m.methodName === methodName)
-      .flatMap((m) => m.skipped),
-  ),
-});
+export const getControllerMiddlewareMetadata = (
+  cls: object,
+): ControllerMiddlewareMetadata | undefined => {
+  const sets = middlewareSets(getClassMetadata(cls)?.props ?? []);
+  return sets.length > 0 ? sets : undefined;
+};
 
-export const routeMiddlewareInputs = (
-  controllerClass: ControllerClass,
+export const getMethodMiddlewareMetadata = (cls: object): readonly MethodMiddlewareMetadata[] =>
+  getClassMetadata(cls)?.methods.flatMap(({ name, props }) =>
+    middlewareSets(props).map((middlewares) => ({ methodName: name, middlewares })),
+  ) ?? [];
+
+export const getControllerSkipMiddlewareMetadata = (
+  cls: object,
+): ControllerSkipMiddlewareMetadata => skipSets(getClassMetadata(cls)?.props ?? []).flat();
+
+export const getSkipMiddlewareMetadata = (cls: object): readonly SkipMiddlewareMetadata[] =>
+  getClassMetadata(cls)?.methods.flatMap(({ name, props }) =>
+    skipSets(props).map((skipped) => ({ methodName: name, skipped })),
+  ) ?? [];
+
+export const getAuthorizedMetadata = (
+  cls: object,
   methodName: string | symbol,
-) => {
-  const controllerMeta = getControllerMiddlewareMetadata(controllerClass);
-  const methodMetas = getMethodMiddlewareMetadata(controllerClass).filter(
-    (m) => m.methodName === methodName,
+): AuthorizedMetadata | undefined =>
+  authorized(
+    getClassMetadata(cls)?.methods.find((m) => m.name === methodName)?.props ?? [],
+    methodName,
   );
-  const authorizedMeta = getAuthorizedMetadata(controllerClass, methodName);
 
-  const controllerInputs: MiddlewareInput[] = [...(controllerMeta?.flat() ?? [])];
-  const methodInputs: MiddlewareInput[] = methodMetas.flatMap((m) => m.middlewares);
-
-  return { controllerInputs, methodInputs, authorizedMeta };
+export type RoutePolicy = {
+  readonly controllerInputs: readonly MiddlewareInput[];
+  readonly methodInputs: readonly MiddlewareInput[];
+  readonly authorizedMeta: AuthorizedMetadata | undefined;
+  readonly skipped: SkippedMiddlewareSets;
 };
 
-export const appliedMiddlewares = (
-  cls: ControllerClass,
-  methodName: string,
-  inputs: readonly MiddlewareInput[],
-  scope: MiddlewareSkipScope = 'default',
-) => {
-  const skipped = collectSkippedMiddlewares(cls, methodName);
-  return inputs.filter((input) => !shouldSkipMiddleware(skipped, middlewareIdentity(input), scope));
-};
+export const controllerPolicies = (cls: ControllerClass) =>
+  policiesFromMetadata(getClassMetadata(cls));
 
-const routePolicies = (cls: ControllerClass, methodName: string) => {
-  const { controllerInputs, methodInputs, authorizedMeta } = routeMiddlewareInputs(cls, methodName);
-  return {
-    middlewares: [
-      ...appliedMiddlewares(cls, methodName, controllerInputs),
-      ...appliedMiddlewares(cls, methodName, methodInputs, 'method'),
-    ],
-    errorHandlers: [],
-    ...(authorizedMeta ? { authorizedRoles: authorizedMeta.roles } : {}),
+const policiesFromMetadata = (meta: ClassMeta | undefined) => {
+  const controllerInputs = middlewareSets(meta?.props ?? []).flat();
+  const classLevel = new Set(skipSets(meta?.props ?? []).flat());
+  const methods = new Map(meta?.methods.map(({ name, props }) => [name, props]));
+  return (methodName: string | symbol): RoutePolicy => {
+    const props = methods.get(methodName) ?? [];
+    return {
+      controllerInputs,
+      methodInputs: middlewareSets(props).flat(),
+      authorizedMeta: authorized(props, methodName),
+      skipped: { classLevel, methodLevel: new Set(skipSets(props).flat()) },
+    };
   };
 };
 
+export const appliedMiddlewares = (
+  skipped: SkippedMiddlewareSets,
+  inputs: readonly MiddlewareInput[],
+  scope: MiddlewareSkipScope = 'default',
+) => inputs.filter((input) => !shouldSkipMiddleware(skipped, input, scope));
+
+const routePolicies = ({
+  controllerInputs,
+  methodInputs,
+  authorizedMeta,
+  skipped,
+}: RoutePolicy) => ({
+  middlewares: [
+    ...appliedMiddlewares(skipped, controllerInputs),
+    ...appliedMiddlewares(skipped, methodInputs, 'method'),
+  ],
+  errorHandlers: [],
+  ...(authorizedMeta ? { authorizedRoles: authorizedMeta.roles } : {}),
+});
+
 export const collectControllerRouteInfo = (cls: ControllerClass): ControllerRouteInfo => {
-  const controllerMeta = getControllerMetadata(cls);
+  const meta = getClassMetadata(cls);
+  const controllerMeta = controllerMetadata(meta);
   const basePath = controllerMeta?.basePath ?? '/';
-  const routeMeta = getRouteMetadata(cls);
+  const routeMeta = routeMetadata(meta);
+  const policyFor = policiesFromMetadata(meta);
 
   const routes = routeMeta.flatMap((r) =>
     typeof r.methodName === 'string'
@@ -292,7 +260,7 @@ export const collectControllerRouteInfo = (cls: ControllerClass): ControllerRout
             path: r.path,
             fullPath: joinPath(basePath, r.path),
             methodName: r.methodName,
-            ...routePolicies(cls, r.methodName),
+            ...routePolicies(policyFor(r.methodName)),
           },
         ]
       : [],

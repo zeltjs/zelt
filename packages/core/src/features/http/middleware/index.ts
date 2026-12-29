@@ -10,7 +10,6 @@ export {
 } from './middleware-guard.lib';
 export {
   type MiddlewareSkipScope,
-  middlewareIdentity,
   type SkippedMiddlewareSets,
   shouldSkipMiddleware,
 } from './middleware-skip.lib';

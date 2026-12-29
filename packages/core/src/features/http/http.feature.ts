@@ -19,7 +19,7 @@ import {
   prefixHttpMetadata,
 } from './http-children.lib';
 import type { MiddlewareInput } from './middleware/middleware.types';
-import { appliedMiddlewares, collectRoutes } from './routing';
+import { appliedMiddlewares, collectRoutes, controllerPolicies } from './routing';
 
 export const HTTP_FEATURE_KEY = 'http' as const;
 
@@ -99,27 +99,24 @@ export class HttpFeature<TName extends string = string>
         mountControllerMetadata(info, child),
       );
     });
+    const { middlewares = [], errorHandlers = [] } = this.opts;
     return {
-      controllers: [...ownControllers, ...childControllers].map((info) =>
-        mountControllerMetadata(
-          {
-            ...info,
-            routes: info.routes.map((route) => ({
-              ...route,
-              middlewares: [
-                ...appliedMiddlewares(
-                  info.controller,
-                  route.methodName,
-                  this.opts.middlewares ?? [],
-                ),
-                ...route.middlewares,
-              ],
-              errorHandlers: [...route.errorHandlers, ...(this.opts.errorHandlers ?? [])],
-            })),
-          },
-          this,
-        ),
-      ),
+      controllers: [...ownControllers, ...childControllers].map((info) => {
+        const mounted = mountControllerMetadata(info, this);
+        if (!middlewares.length && !errorHandlers.length) return mounted;
+        const policyFor = controllerPolicies(info.controller);
+        return {
+          ...mounted,
+          routes: info.routes.map((route) => ({
+            ...route,
+            middlewares: [
+              ...appliedMiddlewares(policyFor(route.methodName).skipped, middlewares),
+              ...route.middlewares,
+            ],
+            errorHandlers: [...route.errorHandlers, ...errorHandlers],
+          })),
+        };
+      }),
     };
   }
 

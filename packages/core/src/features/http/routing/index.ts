@@ -9,6 +9,7 @@ export type {
 export {
   appliedMiddlewares,
   collectControllerRouteInfo,
+  controllerPolicies,
   getAuthorizedMetadata,
   getControllerMetadata,
   getControllerMiddlewareMetadata,

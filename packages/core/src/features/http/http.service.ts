@@ -18,7 +18,6 @@ import { moduleRouter } from './http-children.lib';
 import { createRouterErrorHandler, resolveErrorHandlers } from './http-error-handlers.lib';
 import {
   guardMiddleware,
-  middlewareIdentity,
   oncePerRequest,
   resolveIsolatedMiddleware,
   resolveNativeMiddleware,
@@ -125,7 +124,7 @@ export class HttpService {
       ...defaults,
       ...(options.middlewares ?? []).map((input) => {
         const middleware = resolveIsolatedMiddleware(input, resolver);
-        return guardMiddleware(middlewareIdentity(input), oncePerRequest(middleware, middleware));
+        return guardMiddleware(input, oncePerRequest(middleware, middleware));
       }),
     ];
     const local = hono.basePath(options.path ?? '/');
@@ -144,10 +143,9 @@ export class HttpService {
   private securityMiddlewares(resolver: ResolverHandle): HonoMiddleware[] {
     const defaults: readonly NativeMiddlewareClass[] = [CorsMiddleware, SecureHeadersMiddleware];
     return defaults.map((input) => {
-      const identity = middlewareIdentity(input);
       return guardMiddleware(
-        identity,
-        oncePerRequest(identity, resolveNativeMiddleware(input, resolver)),
+        input,
+        oncePerRequest(input, resolveNativeMiddleware(input, resolver)),
       );
     });
   }

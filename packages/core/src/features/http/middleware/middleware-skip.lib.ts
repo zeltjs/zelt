@@ -1,15 +1,10 @@
-import type { MiddlewareIdentifier, MiddlewareInput } from './middleware.types';
+import type { MiddlewareIdentifier } from './middleware.types';
 export type SkippedMiddlewareSets = {
   readonly classLevel: ReadonlySet<MiddlewareIdentifier>;
   readonly methodLevel: ReadonlySet<MiddlewareIdentifier>;
 };
 
 export type MiddlewareSkipScope = 'default' | 'method';
-
-export const middlewareIdentity = (input: MiddlewareInput): MiddlewareIdentifier => {
-  if (typeof input === 'function') return input;
-  return input.middleware;
-};
 
 export const shouldSkipMiddleware = (
   skipped: SkippedMiddlewareSets | undefined,

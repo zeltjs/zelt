@@ -98,7 +98,7 @@ export type BoundMiddleware<
 
 export type MiddlewareInput = MiddlewareClass | BoundMiddleware;
 
-export type MiddlewareIdentifier = MiddlewareClass | BoundMiddleware;
+export type MiddlewareIdentifier = MiddlewareInput;
 
 export type ErrorHandlerClass = new (...args: never[]) => ErrorHandlerInstance;
 
