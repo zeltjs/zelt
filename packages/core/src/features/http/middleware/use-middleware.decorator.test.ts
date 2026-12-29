@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Injectable } from '../../../kernel';
-import { getControllerMiddlewareMetadata, getMethodMiddlewareMetadata } from '../routing';
+import { collectController } from '../routing';
 import { Controller } from '../routing/controller.decorator';
 import { Get } from '../routing/http-method.decorator';
 import type { MiddlewareInstance } from './middleware.types';
@@ -25,20 +25,30 @@ describe('@UseMiddleware', () => {
   it('registers middlewares on controller metadata', () => {
     @UseMiddleware(TestMiddleware)
     @Controller('/test')
-    class TestController {}
+    class TestController {
+      @Get('/')
+      handler() {
+        return {};
+      }
+    }
 
-    const meta = getControllerMiddlewareMetadata(TestController);
-    expect(meta).toEqual([[TestMiddleware]]);
+    const inputs = collectController(TestController).routes[0]?.middlewares;
+    expect(inputs).toEqual([TestMiddleware]);
   });
 
-  it('keeps each controller middleware application as a separate set', () => {
+  it('preserves the application order of stacked controller middleware', () => {
     @UseMiddleware(TestMiddleware)
     @UseMiddleware(AnotherMiddleware)
     @Controller('/test')
-    class TestController {}
+    class TestController {
+      @Get('/')
+      handler() {
+        return {};
+      }
+    }
 
-    const meta = getControllerMiddlewareMetadata(TestController);
-    expect(meta).toEqual([[AnotherMiddleware], [TestMiddleware]]);
+    const inputs = collectController(TestController).routes[0]?.middlewares;
+    expect(inputs).toEqual([AnotherMiddleware, TestMiddleware]);
   });
 
   it('appends middlewares on method metadata', () => {
@@ -51,10 +61,8 @@ describe('@UseMiddleware', () => {
       }
     }
 
-    const meta = getMethodMiddlewareMetadata(TestController);
-    expect(meta).toHaveLength(1);
-    expect(meta[0]?.methodName).toBe('handler');
-    expect(meta[0]?.middlewares).toContain(TestMiddleware);
+    const inputs = collectController(TestController).routes[0]?.middlewares;
+    expect(inputs).toEqual([TestMiddleware]);
   });
 
   it('appends multiple method-level middlewares', () => {
@@ -68,8 +76,8 @@ describe('@UseMiddleware', () => {
       }
     }
 
-    const meta = getMethodMiddlewareMetadata(TestController);
-    expect(meta).toHaveLength(2);
+    const inputs = collectController(TestController).routes[0]?.middlewares;
+    expect(inputs).toEqual([AnotherMiddleware, TestMiddleware]);
   });
 
   it('throws when applied to static method', () => {
@@ -104,10 +112,9 @@ describe('@UseMiddleware', () => {
       }
     }
 
-    const meta = getMethodMiddlewareMetadata(TestController);
-    expect(meta).toHaveLength(1);
-    expect(meta[0]?.methodName).toBe('handler');
-    expect(meta[0]?.middlewares[0]).toBe(bound);
+    const inputs = collectController(TestController).routes[0]?.middlewares;
+    expect(inputs).toHaveLength(1);
+    expect(inputs?.[0]).toBe(bound);
   });
 
   it('registers a binding (from .with()) on controller metadata, keeping the exact bound object as identity', () => {
@@ -122,21 +129,15 @@ describe('@UseMiddleware', () => {
 
     @UseMiddleware(bound)
     @Controller('/test')
-    class TestController {}
+    class TestController {
+      @Get('/')
+      handler() {
+        return {};
+      }
+    }
 
-    const meta = getControllerMiddlewareMetadata(TestController);
-    expect(meta?.[0]?.[0]).toBe(bound);
-  });
-
-  it('keeps each @UseMiddleware application as a separate set on the class', () => {
-    @UseMiddleware(TestMiddleware)
-    @UseMiddleware(AnotherMiddleware)
-    @Controller('/test')
-    class TestController {}
-
-    const meta = getControllerMiddlewareMetadata(TestController);
-    // Innermost decorator is evaluated first, so [anotherMiddleware] comes first.
-    expect(meta).toEqual([[AnotherMiddleware], [TestMiddleware]]);
+    const inputs = collectController(TestController).routes[0]?.middlewares;
+    expect(inputs?.[0]).toBe(bound);
   });
 
   it('accepts a MiddlewareWithOptions<undefined> subclass bare, without .with()', () => {
@@ -150,10 +151,15 @@ describe('@UseMiddleware', () => {
 
     @UseMiddleware(OptionalConfigMiddleware)
     @Controller('/test')
-    class TestController {}
+    class TestController {
+      @Get('/')
+      handler() {
+        return {};
+      }
+    }
 
-    const meta = getControllerMiddlewareMetadata(TestController);
-    expect(meta).toEqual([[OptionalConfigMiddleware]]);
+    const inputs = collectController(TestController).routes[0]?.middlewares;
+    expect(inputs).toEqual([OptionalConfigMiddleware]);
   });
 
   it('rejects registering an options-required middleware without .with() at the type level', () => {

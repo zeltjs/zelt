@@ -1,7 +1,6 @@
 import type { Context } from 'hono';
 import { matchedRoutes } from 'hono/route';
 import { findTargetHandler } from 'hono/utils/handler';
-
 import type { ResolverHandle } from '../../../kernel';
 import {
   captureContext,
@@ -16,20 +15,16 @@ import type { AnyHttpReply } from '../response/http-reply.types';
 import { renderReplyResult } from '../response/response-rendering.feature';
 import type {
   HonoMiddleware,
+  MiddlewareClass,
   MiddlewareIdentifier,
   MiddlewareInput,
   NativeMiddlewareClass,
   RequestContext,
 } from './middleware.types';
-
-export type SkippedMiddlewareSets = {
-  readonly classLevel: ReadonlySet<MiddlewareIdentifier>;
-  readonly methodLevel: ReadonlySet<MiddlewareIdentifier>;
-};
+import type { SkippedMiddlewareSets } from './middleware-skip.lib';
+import { shouldSkipMiddleware } from './middleware-skip.lib';
 
 const skippedByHandler = new WeakMap<object, SkippedMiddlewareSets>();
-
-type MiddlewareSkipScope = 'default' | 'method';
 
 const hasUseMethod = (proto: unknown): boolean => {
   if (proto === null || proto === undefined) return false;
@@ -37,7 +32,7 @@ const hasUseMethod = (proto: unknown): boolean => {
   return typeof Reflect.get(proto, 'use') === 'function';
 };
 
-const checkMiddlewareClass = (input: MiddlewareInput): boolean =>
+const checkMiddlewareClass = (input: MiddlewareClass): boolean =>
   typeof input === 'function' && input.prototype !== undefined && hasUseMethod(input.prototype);
 
 const completeNext = (): void => {};
@@ -47,11 +42,6 @@ const renderMiddlewareResult = (
   ctx: RequestContext,
   result: Response | AnyHttpReply | undefined,
 ): Response | undefined => renderReplyResult(ctx, result);
-
-export const middlewareIdentity = (input: MiddlewareInput): MiddlewareIdentifier => {
-  if (typeof input === 'function') return input;
-  return input.middleware;
-};
 
 // Wraps Hono's zero-arg next() so middleware can pass a value through
 // next(value); arguments.length distinguishes an explicit next(undefined) — a
@@ -173,29 +163,20 @@ const getSkippedMiddlewares = (c: Context): SkippedMiddlewareSets | undefined =>
   return skipped;
 };
 
-const shouldSkipMiddleware = (
-  skipped: SkippedMiddlewareSets | undefined,
-  identifier: MiddlewareIdentifier,
-  scope: MiddlewareSkipScope,
-): boolean => {
-  if (!skipped) return false;
-  if (scope === 'method') return skipped.methodLevel.has(identifier);
-  return skipped.classLevel.has(identifier) || skipped.methodLevel.has(identifier);
-};
-
-// Skip is decided here, at execution time, against the matched endpoint's
-// declaration — registration never filters middlewares, so inherited (use)
-// and route-chained middlewares share a single skip semantics.
+// Ancestor and security middleware run before the matched endpoint's own chain.
 export const guardMiddleware = (
   identifier: MiddlewareIdentifier,
   middleware: HonoMiddleware,
-  options?: {
-    readonly skipScope?: MiddlewareSkipScope;
-  },
 ): HonoMiddleware => {
+  const run = adaptMiddleware(middleware);
   return async (c, next) => {
-    const skipped = getSkippedMiddlewares(c);
-    if (shouldSkipMiddleware(skipped, identifier, options?.skipScope ?? 'default')) return next();
+    if (shouldSkipMiddleware(getSkippedMiddlewares(c), identifier, 'default')) return next();
+    await run(c, next);
+  };
+};
+
+export const adaptMiddleware = (middleware: HonoMiddleware): HonoMiddleware => {
+  return async (c, next) => {
     const result = await middleware(c, next);
     if (
       result &&

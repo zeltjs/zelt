@@ -6,11 +6,13 @@ import type { StackTrace } from './trace.lib';
 
 export type MethodMeta = {
   readonly name: string | symbol;
+  readonly isStatic: boolean;
   readonly props: readonly object[];
 };
 
 export type PropertyMeta = {
   readonly name: string | symbol;
+  readonly isStatic: boolean;
   readonly props: readonly object[];
 };
 
@@ -196,11 +198,13 @@ export const aggregateMembers = (cls: object, classKey: object): void => {
 
 const toPublicMethodMeta = (m: InternalMethodMeta): MethodMeta => ({
   name: m.name,
+  isStatic: m.isStatic,
   props: m.props,
 });
 
 const toPublicPropertyMeta = (p: InternalPropertyMeta): PropertyMeta => ({
   name: p.name,
+  isStatic: p.isStatic,
   props: p.props,
 });
 

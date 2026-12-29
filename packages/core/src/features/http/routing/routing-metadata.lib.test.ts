@@ -6,15 +6,7 @@ import { UseMiddleware } from '../middleware/use-middleware.decorator';
 import { Controller } from './controller.decorator';
 import { Get, Post } from './http-method.decorator';
 
-import {
-  getAuthorizedMetadata,
-  getControllerMetadata,
-  getControllerMiddlewareMetadata,
-  getControllerSkipMiddlewareMetadata,
-  getMethodMiddlewareMetadata,
-  getRouteMetadata,
-  getSkipMiddlewareMetadata,
-} from './routing-metadata.lib';
+import { collectController, getControllerMetadata } from './routing-metadata.lib';
 
 describe('metadata collectors (via decorators)', () => {
   it('stores controller metadata per class', () => {
@@ -43,7 +35,7 @@ describe('metadata collectors (via decorators)', () => {
       create(): void {}
     }
 
-    expect(getRouteMetadata(D)).toEqual([
+    expect(collectController(D).routes).toMatchObject([
       { method: 'GET', path: '/', methodName: 'list' },
       { method: 'POST', path: '/', methodName: 'create' },
     ]);
@@ -57,9 +49,12 @@ describe('metadata collectors (via decorators)', () => {
     }
     @UseMiddleware(MwA)
     @Controller('/x')
-    class X {}
+    class X {
+      @Get('/')
+      list(): void {}
+    }
 
-    expect(getControllerMiddlewareMetadata(X)).toEqual([[MwA]]);
+    expect(collectController(X).routes[0]?.middlewares).toEqual([MwA]);
   });
 
   it('collects method-level UseMiddleware', () => {
@@ -75,7 +70,7 @@ describe('metadata collectors (via decorators)', () => {
       list(): void {}
     }
 
-    expect(getMethodMiddlewareMetadata(Y)).toEqual([{ methodName: 'list', middlewares: [MwA] }]);
+    expect(collectController(Y).routes[0]?.middlewares).toEqual([MwA]);
   });
 
   it('collects SkipMiddleware metadata', () => {
@@ -91,7 +86,7 @@ describe('metadata collectors (via decorators)', () => {
       free(): void {}
     }
 
-    expect(getSkipMiddlewareMetadata(Z)).toEqual([{ methodName: 'free', skipped: [MwA] }]);
+    expect(collectController(Z).routes[0]?.skipped.methodLevel).toEqual(new Set([MwA]));
   });
 
   it('collects controller-level SkipMiddleware metadata', () => {
@@ -107,7 +102,7 @@ describe('metadata collectors (via decorators)', () => {
       free(): void {}
     }
 
-    expect(getControllerSkipMiddlewareMetadata(Z)).toEqual([MwA]);
+    expect(collectController(Z).routes[0]?.skipped.classLevel).toEqual(new Set([MwA]));
   });
 
   it('collects Authorized metadata per method', () => {
@@ -118,11 +113,9 @@ describe('metadata collectors (via decorators)', () => {
       adminOnly(): void {}
     }
 
-    expect(getAuthorizedMetadata(U, 'adminOnly')).toEqual({
-      methodName: 'adminOnly',
-      roles: ['admin'],
-    });
-    expect(getAuthorizedMetadata(U, 'unknownMethod')).toBeUndefined();
+    expect(collectController(U).routes).toMatchObject([
+      { methodName: 'adminOnly', authorizedRoles: ['admin'] },
+    ]);
   });
 
   it('combines multiple class-level decorators (stacked props)', () => {
@@ -133,9 +126,12 @@ describe('metadata collectors (via decorators)', () => {
     }
     @UseMiddleware(MwA)
     @Controller('/multi')
-    class Multi {}
+    class Multi {
+      @Get('/')
+      list(): void {}
+    }
 
     expect(getControllerMetadata(Multi)?.basePath).toBe('/multi');
-    expect(getControllerMiddlewareMetadata(Multi)).toEqual([[MwA]]);
+    expect(collectController(Multi).routes[0]?.middlewares).toEqual([MwA]);
   });
 });

@@ -1,0 +1,17 @@
+import type { MiddlewareIdentifier } from './middleware.types';
+export type SkippedMiddlewareSets = {
+  readonly classLevel: ReadonlySet<MiddlewareIdentifier>;
+  readonly methodLevel: ReadonlySet<MiddlewareIdentifier>;
+};
+
+export type MiddlewareSkipScope = 'default' | 'method';
+
+export const shouldSkipMiddleware = (
+  skipped: SkippedMiddlewareSets | undefined,
+  identifier: MiddlewareIdentifier,
+  scope: MiddlewareSkipScope,
+): boolean => {
+  if (!skipped) return false;
+  if (scope === 'method') return skipped.methodLevel.has(identifier);
+  return skipped.classLevel.has(identifier) || skipped.methodLevel.has(identifier);
+};

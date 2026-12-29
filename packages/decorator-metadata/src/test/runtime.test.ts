@@ -181,10 +181,10 @@ describe('metadata store', () => {
     expect(getClassMetadata(First)).toEqual({
       props: [{ name: 'first' }],
       methods: [
-        { name: 'replaced', props: [{ method: 'new' }] },
-        { name: 'inherited', props: [{ method: 'base' }] },
+        { name: 'replaced', isStatic: false, props: [{ method: 'new' }] },
+        { name: 'inherited', isStatic: false, props: [{ method: 'base' }] },
       ],
-      properties: [{ name: 'value', props: [{ column: true }] }],
+      properties: [{ name: 'value', isStatic: false, props: [{ column: true }] }],
     });
     expect(getClassMetadata(Second)?.methods.map(({ name }) => name)).toEqual([
       'inherited',
@@ -204,7 +204,7 @@ describe('metadata store', () => {
     class Child extends Base {}
     expect(getClassMetadata(Child)).toEqual({
       props: [{ own: true }],
-      methods: [{ name: 'inherited', props: [{ inherited: true }] }],
+      methods: [{ name: 'inherited', isStatic: false, props: [{ inherited: true }] }],
       properties: [],
     });
   });
@@ -225,7 +225,7 @@ describe('metadata store', () => {
       @createClassDecorator({ own: true })
       class Child extends Base {}
       expect(getClassMetadata(Child)?.methods).toEqual([
-        { name: 'make', props: [{ side: 'static' }] },
+        { name: 'make', isStatic: true, props: [{ side: 'static' }] },
       ]);
     });
 
@@ -256,8 +256,8 @@ describe('metadata store', () => {
         static go() {}
       }
       expect(getClassMetadata(Child)?.methods).toEqual([
-        { name: 'run', props: [{ side: 'static' }] },
-        { name: 'go', props: [{ side: 'instance' }] },
+        { name: 'run', isStatic: true, props: [{ side: 'static' }] },
+        { name: 'go', isStatic: false, props: [{ side: 'instance' }] },
       ]);
     });
 
@@ -282,8 +282,8 @@ describe('metadata store', () => {
         const properties = getClassMetadata(child)?.properties;
         expect(properties).toEqual(
           expect.arrayContaining([
-            { name: 'value', props: [{ side: 'instance' }] },
-            { name: 'label', props: [{ side: 'static' }] },
+            { name: 'value', isStatic: false, props: [{ side: 'instance' }] },
+            { name: 'label', isStatic: true, props: [{ side: 'static' }] },
           ]),
         );
         expect(properties).toHaveLength(2);
@@ -302,8 +302,8 @@ describe('metadata store', () => {
       class Child extends Base {}
       expect(getClassMetadata(Child)?.methods).toEqual(
         expect.arrayContaining([
-          { name: 'run', props: [{ side: 'static' }] },
-          { name: 'run', props: [{ side: 'instance' }] },
+          { name: 'run', isStatic: true, props: [{ side: 'static' }] },
+          { name: 'run', isStatic: false, props: [{ side: 'instance' }] },
         ]),
       );
       expect(getClassMetadata(Child)?.methods).toHaveLength(2);
@@ -326,7 +326,7 @@ describe('metadata store', () => {
     }
     createClassDecorator({ own: true })(Child);
     expect(getClassMetadata(Child)?.methods).toEqual([
-      { name: 'keep', props: [{ legacy: 'keep' }] },
+      { name: 'keep', isStatic: true, props: [{ legacy: 'keep' }] },
     ]);
   });
 
@@ -588,7 +588,9 @@ describe('create* options', () => {
     }
 
     const meta = getClassMetadata(Foo);
-    expect(meta?.methods).toEqual([{ name: 'handler', props: [{ decorator: 'Tag' }] }]);
+    expect(meta?.methods).toEqual([
+      { name: 'handler', isStatic: true, props: [{ decorator: 'Tag' }] },
+    ]);
   });
 
   it('createClassDecorator rejectIfApplied callback can veto a second application', () => {

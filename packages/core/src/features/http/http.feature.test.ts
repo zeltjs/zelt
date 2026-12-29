@@ -1,14 +1,18 @@
 import { Container } from '@needle-di/core';
+import { createMethodDecorator } from '@zeltjs/decorator-metadata';
 import { Hono } from 'hono';
 import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest';
 import { createApp } from '../../app';
 import { HttpFeature, http } from './http.feature';
 import type { HttpModuleOptions, HttpMountableFeatureModule } from './http.types';
+import { MiddlewareWithOptions } from './middleware';
+import { Authorized } from './middleware/auth/authorized.decorator';
 import { CorsConfig } from './middleware/cors/cors.config';
 import { Middleware } from './middleware/middleware.decorator';
 import type { Next } from './middleware/middleware.types';
 import { SkipMiddleware } from './middleware/skip-middleware.decorator';
-import { request } from './request/injection';
+import { UseMiddleware } from './middleware/use-middleware.decorator';
+import { middlewareOptions, middlewareValue, request } from './request/injection';
 import { response } from './response';
 import { Controller } from './routing/controller.decorator';
 import { Get } from './routing/http-method.decorator';
@@ -63,6 +67,13 @@ describe('http feature', () => {
       const open = http({ path: secondPath, controllers: [Public] });
       const app = createApp([
         http({ children: reversed ? [open, restricted] : [restricted, open] }),
+      ]);
+      const { controllers } = app.http.getMetadata();
+      expect(controllers.find((c) => c.controller === Private)?.routes).toMatchObject([
+        { middlewares: [Limit] },
+      ]);
+      expect(controllers.find((c) => c.controller === Public)?.routes).toMatchObject([
+        { middlewares: [] },
       ]);
       const runtime = await app.createRuntime();
       try {
@@ -271,14 +282,29 @@ describe('http feature', () => {
         blueprint: child.blueprint,
         realize: (resolver) => child.realize(resolver),
       };
-      const runtime = await createApp([
-        http({ middlewares: [Limit], children: [delegated] }),
-      ]).createRuntime();
+      const app = createApp([http({ middlewares: [Limit], children: [delegated] })]);
+      const pages = app.http.getMetadata().controllers[0];
+      expect(pages?.symbolRoutes).toMatchObject([
+        { methodName: method, fullPath: '/nested/symbol', middlewares: [] },
+      ]);
+      expect(pages?.routes.map((route) => route.methodName)).toEqual(['open', 'protectedPage']);
+      const runtime = await app.createRuntime();
       onTestFinished(() => runtime.shutdown());
       for (const path of ['/nested/public', '/nested/symbol']) {
         expect(await (await runtime.http.request(path)).json()).toEqual({ ok: true });
       }
       expect((await runtime.http.request('/nested/private')).status).toBe(429);
+    });
+
+    it('keeps mounted middleware consistent when the original options array changes', async () => {
+      const middlewares = [Limit];
+      const child = http({ controllers: [TestController], middlewares });
+      const app = createApp([http({ children: [child] })]);
+      middlewares.length = 0;
+      expect(app.http.getMetadata().controllers[0]?.routes[0]?.middlewares).toEqual([Limit]);
+      const runtime = await app.createRuntime();
+      onTestFinished(() => runtime.shutdown());
+      expect((await runtime.http.request('/')).status).toBe(429);
     });
 
     it('does not borrow the exclusion of a later overlapping controller', async () => {
@@ -570,5 +596,153 @@ describe('globalMiddlewares', () => {
   it('returns an empty array when no middlewares option is given', () => {
     const feature = http({ controllers: [] });
     expect(feature.globalMiddlewares()).toEqual([]);
+  });
+});
+
+describe('route policies', () => {
+  it('keeps instance authorization when a decorated static method has the same name', async () => {
+    class Base {
+      @createMethodDecorator({ decorator: 'Other' })
+      static list() {}
+
+      @Get('/health')
+      health() {
+        return { ok: true };
+      }
+    }
+    @Controller('/items')
+    class Items extends Base {
+      @Authorized(['admin'])
+      @Get('/')
+      list() {
+        return { private: true };
+      }
+    }
+    const app = createApp([http({ children: [http({ controllers: [Items] })] })]);
+    expect(app.http.getMetadata().controllers[0]?.routes).toMatchObject([
+      { fullPath: '/items', authorizedRoles: ['admin'] },
+      { fullPath: '/items/health' },
+    ]);
+    const runtime = await app.createRuntime();
+    onTestFinished(() => runtime.shutdown());
+    expect((await runtime.http.request('/items')).status).toBe(401);
+    expect((await runtime.http.request('/items/health')).status).toBe(200);
+  });
+
+  it('skips only the declared bindings in both the blueprint and the request', async () => {
+    const applied: string[] = [];
+    @Middleware
+    class Limit extends MiddlewareWithOptions<{ tag: string }> {
+      async use(next: Next<string>, options = middlewareOptions(Limit)) {
+        applied.push(options.tag);
+        await next(options.tag);
+        return undefined;
+      }
+    }
+    const invalid = () => {
+      // @ts-expect-error A bare class cannot identify a configured binding.
+      SkipMiddleware(Limit);
+      // @ts-expect-error Only a binding can identify the value from a configured registration.
+      middlewareValue(Limit);
+      // @ts-expect-error Each skip target must be a valid registration.
+      SkipMiddleware(Limit.with({ tag: 'other' }), Limit);
+      // @ts-expect-error Module registration also requires the options.
+      http({ middlewares: [Limit] });
+    };
+    expectTypeOf(invalid).toBeFunction();
+    const outer = Limit.with({ tag: 'outer' });
+    const local = Limit.with({ tag: 'local' });
+    const other = Limit.with({ tag: 'other' });
+    const sameOptions = Limit.with({ tag: 'other' });
+
+    @Controller('/')
+    @SkipMiddleware(outer)
+    @UseMiddleware(local)
+    class Items {
+      @Get('/')
+      @SkipMiddleware(local, other)
+      @UseMiddleware(sameOptions)
+      @UseMiddleware(other)
+      list(tag = middlewareValue(sameOptions)) {
+        return { tag };
+      }
+    }
+    const app = createApp([
+      http({
+        middlewares: [outer],
+        children: [http({ controllers: [Items] })],
+      }),
+    ]);
+    const inputs = app.http.getMetadata().controllers[0]?.routes[0]?.middlewares;
+    expect(inputs).toHaveLength(1);
+    expect(inputs?.[0]).toBe(sameOptions);
+    const runtime = await app.createRuntime();
+    onTestFinished(() => runtime.shutdown());
+    const result = await runtime.http.request('/');
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ tag: 'other' });
+    expect(applied).toEqual(['other']);
+  });
+
+  it('lists applicable middleware in request order and error handlers in bubbling order', () => {
+    class Outer {
+      use() {
+        return undefined;
+      }
+    }
+    class Inner {
+      use() {
+        return undefined;
+      }
+    }
+    class Local {
+      use() {
+        return undefined;
+      }
+    }
+    class ParentError {
+      onError() {
+        return undefined;
+      }
+    }
+    class ChildError {
+      onError() {
+        return undefined;
+      }
+    }
+    @Controller('/items')
+    @UseMiddleware(Local)
+    @SkipMiddleware(Inner)
+    class Items {
+      @Get('/')
+      @SkipMiddleware(Outer)
+      @UseMiddleware(Inner)
+      @Authorized(['admin'])
+      list() {
+        return [];
+      }
+    }
+    const child = http({ controllers: [Items], middlewares: [Inner], errorHandlers: [ChildError] });
+    const sibling = http({ controllers: [TestController], middlewares: [Local] });
+    const parent = http({
+      children: [child, sibling],
+      middlewares: [Outer],
+      errorHandlers: [ParentError],
+    });
+    expect(parent.blueprint().getMetadata().controllers).toMatchObject([
+      {
+        routes: [
+          {
+            middlewares: [Local, Inner],
+            authorizedRoles: ['admin'],
+            errorHandlers: [ChildError, ParentError],
+          },
+        ],
+      },
+      { routes: [{ middlewares: [Outer, Local], errorHandlers: [ParentError] }] },
+    ]);
+    expect(child.blueprint().getMetadata().controllers[0]?.routes[0]?.errorHandlers).toEqual([
+      ChildError,
+    ]);
   });
 });

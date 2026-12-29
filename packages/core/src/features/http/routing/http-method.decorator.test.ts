@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { Controller } from './controller.decorator';
 import { Delete, Get, Patch, Post, Put } from './http-method.decorator';
-import { getRouteMetadata } from './routing-metadata.lib';
+import { collectController } from './routing-metadata.lib';
 
 describe('HTTP method decorators', () => {
   it('registers GET / POST / PUT / PATCH / DELETE in declaration order', () => {
@@ -20,7 +20,7 @@ describe('HTTP method decorators', () => {
       @Delete('/:id')
       destroy() {}
     }
-    expect(getRouteMetadata(C)).toEqual([
+    expect(collectController(C).routes).toMatchObject([
       { method: 'GET', path: '/', methodName: 'list' },
       { method: 'GET', path: '/:id', methodName: 'show' },
       { method: 'POST', path: '/', methodName: 'create' },

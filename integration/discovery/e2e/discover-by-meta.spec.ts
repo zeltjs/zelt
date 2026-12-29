@@ -89,6 +89,7 @@ describe('Discovery', () => {
     expect(meta?.methods).toEqual([
       {
         name: 'onStart',
+        isStatic: false,
         props: [{ decorator: 'integration/discovery/WebhookHandler', event: 'start' }],
       },
     ]);

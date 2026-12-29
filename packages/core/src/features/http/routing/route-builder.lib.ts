@@ -1,31 +1,21 @@
 import type { Context, Env, Input } from 'hono';
 import type { LifecycleManager, ResolverHandle } from '../../../kernel';
-import { ZeltDecoratorUsageError, ZeltRouteConfigurationError } from '../../../kernel';
-import type { SkippedMiddlewareSets } from '../middleware';
+import { ZeltRouteConfigurationError } from '../../../kernel';
 import {
+  adaptMiddleware,
   attachSkippedMiddlewares,
-  guardMiddleware,
-  middlewareIdentity,
   resolveIsolatedMiddleware,
 } from '../middleware';
 import { currentRoles, currentUser } from '../middleware/auth';
-import type { HonoMiddleware, MiddlewareInput } from '../middleware/middleware.types';
+import type { HonoMiddleware } from '../middleware/middleware.types';
 import { runInRequestContext, setHonoContext } from '../request';
 import { hasBodySource, setBodySource, setPathParams } from '../request/injection';
 import { renderControllerResult } from '../response/response-rendering.feature';
-import { joinPath } from './path-utils.lib';
-import type { ControllerClass, HttpMethod } from './routing-metadata.lib';
-import {
-  getAuthorizedMetadata,
-  getControllerMetadata,
-  getControllerMiddlewareMetadata,
-  getControllerSkipMiddlewareMetadata,
-  getMethodMiddlewareMetadata,
-  getRouteMetadata,
-  getSkipMiddlewareMetadata,
+import type {
+  ControllerClass,
+  ControllerDefinition,
+  RouteDefinition,
 } from './routing-metadata.lib';
-
-export { joinPath };
 
 type MiddlewareContext = Context<Env, string, Input>;
 type RouteHandler = (c: MiddlewareContext) => Promise<Response>;
@@ -36,37 +26,6 @@ type HonoRouter = {
   readonly put: (path: string, ...handlers: (HonoMiddleware | RouteHandler)[]) => unknown;
   readonly patch: (path: string, ...handlers: (HonoMiddleware | RouteHandler)[]) => unknown;
   readonly delete: (path: string, ...handlers: (HonoMiddleware | RouteHandler)[]) => unknown;
-};
-
-type Route = {
-  readonly method: HttpMethod;
-  readonly fullPath: string;
-  readonly methodName: string | symbol;
-  readonly controllerClass: ControllerClass;
-};
-
-/** @throws {ZeltDecoratorUsageError | ZeltLifecycleStateError} */
-export const collectRoutes = (controllers: readonly ControllerClass[]): readonly Route[] => {
-  const routes: Route[] = [];
-  for (const cls of controllers) {
-    const meta = getControllerMetadata(cls);
-    if (!meta) {
-      throw new ZeltDecoratorUsageError({
-        decoratorName: 'Controller',
-        reason: 'missing_decorator',
-        targetName: cls.name,
-      });
-    }
-    for (const r of getRouteMetadata(cls)) {
-      routes.push({
-        method: r.method,
-        fullPath: joinPath(meta.basePath, r.path),
-        methodName: r.methodName,
-        controllerClass: cls,
-      });
-    }
-  }
-  return routes;
 };
 
 /** @throws {ZeltLifecycleStateError | ZeltRouteConfigurationError} */
@@ -111,48 +70,15 @@ const createAuthorizationMiddleware = (requiredRoles: readonly string[]): HonoMi
 
 /** @throws {ZeltContextNotAvailableError | ZeltLifecycleStateError | TypeError} */
 const collectRouteMiddlewares = (
-  controllerClass: ControllerClass,
-  methodName: string | symbol,
+  { middlewares, authorizedRoles }: RouteDefinition,
   resolver: ResolverHandle,
 ): HonoMiddleware[] => {
-  const controllerMeta = getControllerMiddlewareMetadata(controllerClass);
-  const methodMetas = getMethodMiddlewareMetadata(controllerClass).filter(
-    (m) => m.methodName === methodName,
+  const chain = middlewares.map((input) =>
+    adaptMiddleware(resolveIsolatedMiddleware(input, resolver)),
   );
-  const authorizedMeta = getAuthorizedMetadata(controllerClass, methodName);
-
-  const controllerInputs: MiddlewareInput[] = [...(controllerMeta?.flat() ?? [])];
-  const methodInputs: MiddlewareInput[] = methodMetas.flatMap((m) => m.middlewares);
-
-  const guarded = controllerInputs.map((input) =>
-    guardMiddleware(middlewareIdentity(input), resolveIsolatedMiddleware(input, resolver)),
-  );
-  guarded.push(
-    ...methodInputs.map((input) =>
-      guardMiddleware(middlewareIdentity(input), resolveIsolatedMiddleware(input, resolver), {
-        skipScope: 'method',
-      }),
-    ),
-  );
-
-  if (authorizedMeta) {
-    guarded.push(createAuthorizationMiddleware(authorizedMeta.roles));
-  }
-
-  return guarded;
+  if (authorizedRoles) chain.push(createAuthorizationMiddleware(authorizedRoles));
+  return chain;
 };
-
-const collectSkippedMiddlewares = (
-  controllerClass: ControllerClass,
-  methodName: string | symbol,
-): SkippedMiddlewareSets => ({
-  classLevel: new Set(getControllerSkipMiddlewareMetadata(controllerClass)),
-  methodLevel: new Set(
-    getSkipMiddlewareMetadata(controllerClass)
-      .filter((m) => m.methodName === methodName)
-      .flatMap((m) => m.skipped),
-  ),
-});
 
 // Populates the request context store before route-chained middlewares and
 // the controller run. The router-level request injection normally ran
@@ -201,17 +127,18 @@ const getOrCreateInstance = (
 };
 
 /** @throws {ZeltContextNotAvailableError | ZeltLifecycleStateError | BadRequestException | TypeError} */
-const registerRoute = (hono: HonoRouter, ctx: RouteBuilderContext, route: Route): void => {
-  const middlewares = collectRouteMiddlewares(
-    route.controllerClass,
-    route.methodName,
-    ctx.resolver,
-  );
+const registerRoute = (
+  hono: HonoRouter,
+  ctx: RouteBuilderContext,
+  controllerClass: ControllerClass,
+  route: RouteDefinition,
+): void => {
+  const middlewares = collectRouteMiddlewares(route, ctx.resolver);
   let instance: object | undefined;
 
   /** @throws {AggregateError | ZeltContextNotAvailableError | ZeltReadyFailedError | ZeltLifecycleStateError | ZeltRouteConfigurationError | TypeError} */
   const handler = async (c: MiddlewareContext): Promise<Response> => {
-    const controller = instance ?? getOrCreateInstance(ctx, route.controllerClass);
+    const controller = instance ?? getOrCreateInstance(ctx, controllerClass);
     instance = controller;
     await runInRequestContext(c, () => ctx.lifecycle.startupPending());
 
@@ -219,10 +146,7 @@ const registerRoute = (hono: HonoRouter, ctx: RouteBuilderContext, route: Route)
     return renderControllerResult(c, result);
   };
 
-  attachSkippedMiddlewares(
-    handler,
-    collectSkippedMiddlewares(route.controllerClass, route.methodName),
-  );
+  attachSkippedMiddlewares(handler, route.skipped);
 
   const chain = [...ctx.middlewares, createInjectionMiddleware(), ...middlewares];
   const methods = {
@@ -239,12 +163,12 @@ const registerRoute = (hono: HonoRouter, ctx: RouteBuilderContext, route: Route)
 export type BuildRoutesOptions = {
   readonly middlewares?: readonly HonoMiddleware[];
   readonly hono: HonoRouter;
-  readonly controllers: readonly ControllerClass[];
+  readonly controllers: readonly ControllerDefinition[];
   readonly resolver: ResolverHandle;
   readonly lifecycle: LifecycleManager;
 };
 
-/** @throws {ZeltContextNotAvailableError | ZeltDecoratorUsageError | ZeltLifecycleStateError | BadRequestException | TypeError} */
+/** @throws {ZeltContextNotAvailableError | ZeltLifecycleStateError | BadRequestException | TypeError} */
 export const buildRoutes = (options: BuildRoutesOptions): void => {
   const ctx: RouteBuilderContext = {
     middlewares: options.middlewares ?? [],
@@ -253,7 +177,7 @@ export const buildRoutes = (options: BuildRoutesOptions): void => {
     instanceCache: new Map(),
   };
 
-  for (const route of collectRoutes(options.controllers)) {
-    registerRoute(options.hono, ctx, route);
+  for (const { controller, routes } of options.controllers) {
+    for (const route of routes) registerRoute(options.hono, ctx, controller, route);
   }
 };

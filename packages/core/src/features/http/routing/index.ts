@@ -1,18 +1,15 @@
 export { joinPath } from './path-utils.lib';
-export { buildRoutes, collectRoutes } from './route-builder.lib';
+export { buildRoutes } from './route-builder.lib';
 export type {
   ControllerClass,
+  ControllerDefinition,
   ControllerRouteInfo,
   HttpMethod,
+  RouteDefinition,
   RouteInfo,
 } from './routing-metadata.lib';
 export {
-  collectControllerRouteInfo,
-  getAuthorizedMetadata,
+  appliedMiddlewares,
+  collectController,
   getControllerMetadata,
-  getControllerMiddlewareMetadata,
-  getControllerSkipMiddlewareMetadata,
-  getMethodMiddlewareMetadata,
-  getRouteMetadata,
-  getSkipMiddlewareMetadata,
 } from './routing-metadata.lib';

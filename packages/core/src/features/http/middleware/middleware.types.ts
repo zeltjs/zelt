@@ -96,9 +96,13 @@ export type BoundMiddleware<
   [BOUND_MIDDLEWARE_BRAND]: true;
 };
 
-export type MiddlewareInput = MiddlewareClass | BoundMiddleware;
+// A bare registration must be usable without options. Bindings carry their own options.
+export type BareMiddleware = new (
+  ...args: never[]
+) => MiddlewareInstance & Partial<OptionsPhantom<undefined>>;
+export type MiddlewareInput = BareMiddleware | BoundMiddleware;
 
-export type MiddlewareIdentifier = MiddlewareClass | BoundMiddleware;
+export type MiddlewareIdentifier = MiddlewareInput;
 
 export type ErrorHandlerClass = new (...args: never[]) => ErrorHandlerInstance;
 

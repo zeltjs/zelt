@@ -158,6 +158,8 @@ Class-level and method-level skip declarations are combined. If a controller ski
 
 More specific middleware attachment wins over a class-level skip. If a controller has `@SkipMiddleware(AuthMiddleware)` but one method also has `@UseMiddleware(AuthMiddleware)`, `AuthMiddleware` runs for that method. If the same method has both `@UseMiddleware(AuthMiddleware)` and `@SkipMiddleware(AuthMiddleware)`, the method-level skip wins.
 
+To skip a configured middleware, pass the same binding you registered, for example `@SkipMiddleware(adminAuth)`. The class alone is a type error when options are required. Calling `.with()` again creates a different binding, even with identical options.
+
 `CorsMiddleware` and `SecureHeadersMiddleware` are auto-registered on every HTTP app. See [HTTP Security](./http-security.md) for their defaults, configuration options, skip examples, and CORS preflight behavior.
 
 ## Middleware Values
