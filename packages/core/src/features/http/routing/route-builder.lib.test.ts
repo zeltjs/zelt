@@ -7,8 +7,9 @@ import { http } from '../http.feature';
 import { request } from '../request/injection';
 import { Controller } from './controller.decorator';
 import { Get, Post } from './http-method.decorator';
-
-import { buildRoutes, collectRoutes, joinPath } from './route-builder.lib';
+import { joinPath } from './path-utils.lib';
+import { buildRoutes } from './route-builder.lib';
+import { collectController } from './routing-metadata.lib';
 
 describe('joinPath', () => {
   it.each([
@@ -23,7 +24,7 @@ describe('joinPath', () => {
   });
 });
 
-describe('collectRoutes', () => {
+describe('collectController', () => {
   it('flattens controller routes with full paths', () => {
     @Controller('/users')
     class UserController {
@@ -33,13 +34,12 @@ describe('collectRoutes', () => {
       create() {}
     }
 
-    const routes = collectRoutes([UserController]);
+    const routes = collectController(UserController).routes;
     expect(routes).toHaveLength(2);
     expect(routes[0]).toMatchObject({
       method: 'GET',
       fullPath: '/users/:id',
       methodName: 'show',
-      controllerClass: UserController,
     });
     expect(routes[1]).toMatchObject({
       method: 'POST',
@@ -53,7 +53,7 @@ describe('collectRoutes', () => {
       @Get('/')
       list() {}
     }
-    expect(() => collectRoutes([NoDecorator])).toThrow(/missing @Controller/);
+    expect(() => collectController(NoDecorator)).toThrow(/missing @Controller/);
   });
 });
 
@@ -101,7 +101,7 @@ describe('buildRoutes request and handler contracts', () => {
     hono.onError(() => new Response('resolution failed', { status: 500 }));
     buildRoutes({
       hono,
-      controllers: [SharedController],
+      controllers: [collectController(SharedController)],
       resolver: {
         get: (cls) => {
           resolutions++;
@@ -140,7 +140,7 @@ describe('buildRoutes request and handler contracts', () => {
     });
     buildRoutes({
       hono,
-      controllers: [DynamicController],
+      controllers: [collectController(DynamicController)],
       resolver: { get: (cls) => new cls() },
       lifecycle: new LifecycleManager(),
     });
@@ -172,7 +172,7 @@ describe('buildRoutes request and handler contracts', () => {
     const hono = new Hono();
     buildRoutes({
       hono,
-      controllers: [IsolatedController],
+      controllers: [collectController(IsolatedController)],
       resolver: { get: (cls) => new cls() },
       lifecycle: new LifecycleManager(),
     });

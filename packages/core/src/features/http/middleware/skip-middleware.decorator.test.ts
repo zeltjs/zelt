@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { controllerPolicies } from '../routing';
+import { collectController } from '../routing';
 import { Controller } from '../routing/controller.decorator';
 import { Get } from '../routing/http-method.decorator';
 import type { MiddlewareInstance } from './middleware.types';
@@ -30,7 +30,7 @@ describe('@SkipMiddleware', () => {
       }
     }
 
-    expect(controllerPolicies(TestController)('handler').skipped.classLevel).toEqual(
+    expect(collectController(TestController).routes[0]?.skipped.classLevel).toEqual(
       new Set([AuthMiddleware]),
     );
   });
@@ -45,7 +45,7 @@ describe('@SkipMiddleware', () => {
       }
     }
 
-    expect(controllerPolicies(TestController)('publicHandler').skipped.methodLevel).toEqual(
+    expect(collectController(TestController).routes[0]?.skipped.methodLevel).toEqual(
       new Set([AuthMiddleware]),
     );
   });
@@ -60,7 +60,7 @@ describe('@SkipMiddleware', () => {
       }
     }
 
-    expect(controllerPolicies(TestController)('handler').skipped.methodLevel).toEqual(
+    expect(collectController(TestController).routes[0]?.skipped.methodLevel).toEqual(
       new Set([AuthMiddleware, LoggingMiddleware]),
     );
   });

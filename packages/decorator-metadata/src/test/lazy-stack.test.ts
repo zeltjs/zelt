@@ -58,8 +58,8 @@ describe('lazy decorator stack formatting', () => {
 
       expect(getClassMetadata(Service)).toEqual({
         props: [classProps],
-        methods: [{ name: 'run', props: [methodProps] }],
-        properties: [{ name: 'value', props: [fieldProps] }],
+        methods: [{ name: 'run', isStatic: false, props: [methodProps] }],
+        properties: [{ name: 'value', isStatic: false, props: [fieldProps] }],
       });
       expect(formatter).not.toHaveBeenCalled();
       expect(getSourcePosition(Service)?.line).toBe(42);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Injectable } from '../../../kernel';
-import { controllerPolicies } from '../routing';
+import { collectController } from '../routing';
 import { Controller } from '../routing/controller.decorator';
 import { Get } from '../routing/http-method.decorator';
 import type { MiddlewareInstance } from './middleware.types';
@@ -32,7 +32,7 @@ describe('@UseMiddleware', () => {
       }
     }
 
-    const inputs = controllerPolicies(TestController)('handler').controllerInputs;
+    const inputs = collectController(TestController).routes[0]?.middlewares;
     expect(inputs).toEqual([TestMiddleware]);
   });
 
@@ -47,7 +47,7 @@ describe('@UseMiddleware', () => {
       }
     }
 
-    const inputs = controllerPolicies(TestController)('handler').controllerInputs;
+    const inputs = collectController(TestController).routes[0]?.middlewares;
     expect(inputs).toEqual([AnotherMiddleware, TestMiddleware]);
   });
 
@@ -61,7 +61,7 @@ describe('@UseMiddleware', () => {
       }
     }
 
-    const inputs = controllerPolicies(TestController)('handler').methodInputs;
+    const inputs = collectController(TestController).routes[0]?.middlewares;
     expect(inputs).toEqual([TestMiddleware]);
   });
 
@@ -76,7 +76,7 @@ describe('@UseMiddleware', () => {
       }
     }
 
-    const inputs = controllerPolicies(TestController)('handler').methodInputs;
+    const inputs = collectController(TestController).routes[0]?.middlewares;
     expect(inputs).toEqual([AnotherMiddleware, TestMiddleware]);
   });
 
@@ -112,9 +112,9 @@ describe('@UseMiddleware', () => {
       }
     }
 
-    const inputs = controllerPolicies(TestController)('handler').methodInputs;
+    const inputs = collectController(TestController).routes[0]?.middlewares;
     expect(inputs).toHaveLength(1);
-    expect(inputs[0]).toBe(bound);
+    expect(inputs?.[0]).toBe(bound);
   });
 
   it('registers a binding (from .with()) on controller metadata, keeping the exact bound object as identity', () => {
@@ -136,8 +136,8 @@ describe('@UseMiddleware', () => {
       }
     }
 
-    const inputs = controllerPolicies(TestController)('handler').controllerInputs;
-    expect(inputs[0]).toBe(bound);
+    const inputs = collectController(TestController).routes[0]?.middlewares;
+    expect(inputs?.[0]).toBe(bound);
   });
 
   it('accepts a MiddlewareWithOptions<undefined> subclass bare, without .with()', () => {
@@ -158,7 +158,7 @@ describe('@UseMiddleware', () => {
       }
     }
 
-    const inputs = controllerPolicies(TestController)('handler').controllerInputs;
+    const inputs = collectController(TestController).routes[0]?.middlewares;
     expect(inputs).toEqual([OptionalConfigMiddleware]);
   });
 

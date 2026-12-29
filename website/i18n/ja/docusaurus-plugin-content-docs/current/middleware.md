@@ -158,6 +158,8 @@ export class PublicController {
 
 より具体的なmiddlewareのアタッチは、クラスレベルのskipよりも優先されます。controllerに`@SkipMiddleware(AuthMiddleware)`が付いていても、あるメソッドに`@UseMiddleware(AuthMiddleware)`が付いていれば、そのメソッドでは`AuthMiddleware`が実行されます。同じメソッドに`@UseMiddleware(AuthMiddleware)`と`@SkipMiddleware(AuthMiddleware)`の両方が付いている場合は、メソッドレベルのskipが優先されます。
 
+設定付きのmiddlewareを除外するには、登録時と同じ値を `@SkipMiddleware(adminAuth)` のように渡します。オプションが必須のクラスをそのまま渡すと型エラーになります。オプションが同じでも、別の `.with()` 呼び出しで作ったmiddlewareは除外されません。
+
 `CorsMiddleware`と`SecureHeadersMiddleware`は、全てのHTTPアプリで自動的に登録されます。デフォルト設定、設定オプション、skipの例、CORSプリフライトの挙動については[HTTP Security](./http-security.md)を参照してください。
 
 ## Middleware Values {#middleware-values}

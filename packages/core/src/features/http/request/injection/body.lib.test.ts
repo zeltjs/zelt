@@ -6,7 +6,7 @@ import { http } from '../../http.feature';
 import { fromHonoMiddleware } from '../../middleware';
 import { Middleware } from '../../middleware/middleware.decorator';
 import { response } from '../../response';
-import { buildRoutes } from '../../routing';
+import { buildRoutes, collectController } from '../../routing';
 import { Controller } from '../../routing/controller.decorator';
 import { Get, Post } from '../../routing/http-method.decorator';
 import { requestContext } from '..';
@@ -400,7 +400,7 @@ describe('body source injection', () => {
       if (!runtime) {
         buildRoutes({
           hono,
-          controllers: [UnreadController],
+          controllers: [collectController(UnreadController)],
           resolver: { get: (cls) => new cls() },
           lifecycle: new LifecycleManager(),
         });

@@ -7,8 +7,8 @@ import {
   ZeltMiddlewareValueUnavailableError,
 } from '../../../../kernel';
 import type {
+  BareMiddleware,
   BoundMiddleware,
-  MiddlewareClass,
   MiddlewareIdentifier,
 } from '../../middleware/middleware.types';
 
@@ -63,7 +63,7 @@ export const recordMiddlewareValue = (identifier: MiddlewareIdentifier, value: u
 // binding resolve their instance type differently (InstanceType<M> vs
 // InstanceType<M['middleware']>), and keeping them separate gives each call
 // site a precise signature instead of a single loosely-inferred one.
-export function middlewareValue<M extends MiddlewareClass>(
+export function middlewareValue<M extends BareMiddleware>(
   middleware: M,
 ): MiddlewareValueOf<InstanceType<M>>;
 export function middlewareValue<M extends BoundMiddleware>(

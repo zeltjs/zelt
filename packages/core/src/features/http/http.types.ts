@@ -1,6 +1,6 @@
 import type { FeatureName, ServiceResolver } from '../../app';
 import type { ErrorHandlerClass, MiddlewareInput } from './middleware/middleware.types';
-import type { ControllerClass, ControllerRouteInfo } from './routing';
+import type { ControllerClass, ControllerDefinition, ControllerRouteInfo } from './routing';
 
 export type { ControllerClass } from './routing';
 
@@ -49,6 +49,12 @@ export type HttpModuleOptions<TName extends string = 'http'> = {
   readonly middlewares?: readonly MiddlewareInput[];
   readonly errorHandlers?: readonly ErrorHandlerClass[];
   readonly children?: readonly HttpMountableFeatureModule[];
+};
+
+export type LocalRouterOptions = Required<
+  Pick<HttpModuleOptions, 'path' | 'middlewares' | 'errorHandlers'>
+> & {
+  readonly controllers: readonly ControllerDefinition[];
 };
 
 export type HttpCapabilities = Pick<HttpMountableCapabilities, 'fetch' | 'request'>;

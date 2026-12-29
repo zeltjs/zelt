@@ -2,6 +2,7 @@ export { fromHonoMiddleware } from './from-hono-middleware.lib';
 export type { MiddlewareOptionsClass, MiddlewareOptionsOf } from './middleware.types';
 export { resolveIsolatedMiddleware } from './middleware-execution.lib';
 export {
+  adaptMiddleware,
   attachSkippedMiddlewares,
   guardMiddleware,
   oncePerRequest,

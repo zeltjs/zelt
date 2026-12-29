@@ -11,7 +11,7 @@ import {
   ZeltInternalError,
 } from '../../kernel';
 import { DefaultErrorHandler } from './error/default.error-handler';
-import type { HttpOptions } from './http.types';
+import type { LocalRouterOptions } from './http.types';
 import { createBootstrapMiddleware, createRequestRootChecker } from './http-bootstrap.lib';
 import type { LocalRouter } from './http-children.lib';
 import { moduleRouter } from './http-children.lib';
@@ -71,7 +71,7 @@ export class HttpService {
   ) {}
 
   /** @throws {ZeltInternalError} */
-  async createLocalRouter(options: HttpOptions): Promise<LocalRouter> {
+  async createLocalRouter(options: LocalRouterOptions): Promise<LocalRouter> {
     try {
       return await this.initializeHono(options);
     } catch (cause) {
@@ -80,7 +80,7 @@ export class HttpService {
   }
 
   /** @throws {unknown} */
-  private async initializeHono(options: HttpOptions): Promise<LocalRouter> {
+  private async initializeHono(options: LocalRouterOptions): Promise<LocalRouter> {
     const Hono = await this.loadHonoConstructor();
     const fallbackHandler = resolve(this.container, DefaultErrorHandler);
     const resolver = {
@@ -100,7 +100,7 @@ export class HttpService {
       (promise) => this.waitUntilAdaptor.waitUntil(promise),
       this.contextRuntime,
     );
-    const errorHandlers = resolveErrorHandlers(options.errorHandlers ?? [], this.container);
+    const errorHandlers = resolveErrorHandlers(options.errorHandlers, this.container);
     const routerErrorHandler = createRouterErrorHandler(
       errorHandlers,
       fallbackHandler,
@@ -122,15 +122,15 @@ export class HttpService {
 
     const middlewares = [
       ...defaults,
-      ...(options.middlewares ?? []).map((input) => {
+      ...options.middlewares.map((input) => {
         const middleware = resolveIsolatedMiddleware(input, resolver);
         return guardMiddleware(input, oncePerRequest(middleware, middleware));
       }),
     ];
-    const local = hono.basePath(options.path ?? '/');
+    const local = hono.basePath(options.path);
     buildRoutes({
       hono: local,
-      controllers: options.controllers ?? [],
+      controllers: options.controllers,
       middlewares,
       resolver,
       lifecycle: this.lifecycleManager,

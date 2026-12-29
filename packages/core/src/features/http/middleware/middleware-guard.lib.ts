@@ -15,12 +15,13 @@ import type { AnyHttpReply } from '../response/http-reply.types';
 import { renderReplyResult } from '../response/response-rendering.feature';
 import type {
   HonoMiddleware,
+  MiddlewareClass,
   MiddlewareIdentifier,
   MiddlewareInput,
   NativeMiddlewareClass,
   RequestContext,
 } from './middleware.types';
-import type { MiddlewareSkipScope, SkippedMiddlewareSets } from './middleware-skip.lib';
+import type { SkippedMiddlewareSets } from './middleware-skip.lib';
 import { shouldSkipMiddleware } from './middleware-skip.lib';
 
 const skippedByHandler = new WeakMap<object, SkippedMiddlewareSets>();
@@ -31,7 +32,7 @@ const hasUseMethod = (proto: unknown): boolean => {
   return typeof Reflect.get(proto, 'use') === 'function';
 };
 
-const checkMiddlewareClass = (input: MiddlewareInput): boolean =>
+const checkMiddlewareClass = (input: MiddlewareClass): boolean =>
   typeof input === 'function' && input.prototype !== undefined && hasUseMethod(input.prototype);
 
 const completeNext = (): void => {};
@@ -162,19 +163,20 @@ const getSkippedMiddlewares = (c: Context): SkippedMiddlewareSets | undefined =>
   return skipped;
 };
 
-// Skip is decided here, at execution time, against the matched endpoint's
-// declaration — registration never filters middlewares, so inherited (use)
-// and route-chained middlewares share a single skip semantics.
+// Ancestor and security middleware run before the matched endpoint's own chain.
 export const guardMiddleware = (
   identifier: MiddlewareIdentifier,
   middleware: HonoMiddleware,
-  options?: {
-    readonly skipScope?: MiddlewareSkipScope;
-  },
 ): HonoMiddleware => {
+  const run = adaptMiddleware(middleware);
   return async (c, next) => {
-    const skipped = getSkippedMiddlewares(c);
-    if (shouldSkipMiddleware(skipped, identifier, options?.skipScope ?? 'default')) return next();
+    if (shouldSkipMiddleware(getSkippedMiddlewares(c), identifier, 'default')) return next();
+    await run(c, next);
+  };
+};
+
+export const adaptMiddleware = (middleware: HonoMiddleware): HonoMiddleware => {
+  return async (c, next) => {
     const result = await middleware(c, next);
     if (
       result &&
