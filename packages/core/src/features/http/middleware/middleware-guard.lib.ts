@@ -206,15 +206,15 @@ export const guardMiddleware = (
   };
 };
 
-const APPLIED_MIDDLEWARES = /* @__PURE__ */ createContextKey<Set<MiddlewareIdentifier>>(
-  'zelt:applied-middlewares',
-);
+const APPLIED_MIDDLEWARES = /* @__PURE__ */ createContextKey<
+  Set<MiddlewareIdentifier | HonoMiddleware>
+>('zelt:applied-middlewares');
 
-// Every router level registers the built-in security middlewares; this guard
-// keeps one identity to one run per request regardless of nesting depth.
+// Security defaults are shared across routers. Module registrations instead
+// share one identity across their targets, even if several patterns match.
 /** @throws {ZeltContextNotAvailableError | TypeError} */
 export const oncePerRequest = (
-  identifier: MiddlewareIdentifier,
+  identifier: MiddlewareIdentifier | HonoMiddleware,
   middleware: HonoMiddleware,
 ): HonoMiddleware => {
   return (c, next) => {

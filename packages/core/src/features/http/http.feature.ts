@@ -85,14 +85,10 @@ export class HttpFeature<TName extends string = string>
 
     for (const child of this.children) {
       const childCaps = await child.realize(resolver);
-      Reflect.apply(local.route, local, ['/', childCaps.router]);
+      local.mount(childCaps.router, child.blueprint().getMetadata());
     }
 
-    if (this.path === '/') return this.toCapabilities(local, requests, context);
-
-    const rootRouter = await service.createLocalRouter({ controllers: [] });
-    Reflect.apply(rootRouter.route, rootRouter, [this.path, local]);
-    return this.toCapabilities(rootRouter, requests, context);
+    return this.toCapabilities(local.router, requests, context);
   };
 
   private collectMetadata(): HttpMetadata {

@@ -182,6 +182,7 @@ const createInjectionMiddleware = (): HonoMiddleware => {
 };
 
 type RouteBuilderContext = {
+  readonly middlewares: readonly HonoMiddleware[];
   readonly resolver: ResolverHandle;
   readonly lifecycle: LifecycleManager;
   readonly instanceCache: Map<ControllerClass, object>;
@@ -223,7 +224,7 @@ const registerRoute = (hono: HonoRouter, ctx: RouteBuilderContext, route: Route)
     collectSkippedMiddlewares(route.controllerClass, route.methodName),
   );
 
-  const chain = [createInjectionMiddleware(), ...middlewares];
+  const chain = [...ctx.middlewares, createInjectionMiddleware(), ...middlewares];
   const methods = {
     GET: () => hono.get(route.fullPath, ...chain, handler),
     POST: () => hono.post(route.fullPath, ...chain, handler),
@@ -236,6 +237,7 @@ const registerRoute = (hono: HonoRouter, ctx: RouteBuilderContext, route: Route)
 };
 
 export type BuildRoutesOptions = {
+  readonly middlewares?: readonly HonoMiddleware[];
   readonly hono: HonoRouter;
   readonly controllers: readonly ControllerClass[];
   readonly resolver: ResolverHandle;
@@ -245,6 +247,7 @@ export type BuildRoutesOptions = {
 /** @throws {ZeltContextNotAvailableError | ZeltDecoratorUsageError | ZeltLifecycleStateError | BadRequestException | TypeError} */
 export const buildRoutes = (options: BuildRoutesOptions): void => {
   const ctx: RouteBuilderContext = {
+    middlewares: options.middlewares ?? [],
     resolver: options.resolver,
     lifecycle: options.lifecycle,
     instanceCache: new Map(),

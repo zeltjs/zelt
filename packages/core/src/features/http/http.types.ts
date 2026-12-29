@@ -32,9 +32,9 @@ export type HttpMountableCapabilities = {
 
 export type HttpFeatureCapabilities = HttpMountableCapabilities;
 
-// Same shape as the generic Feature contract: a module returns a
-// self-contained router (own path already applied) and parents merge it
-// without passing anything down.
+// Parents bind middleware from the declared controllers. The self-contained
+// router must expose the same methods and paths, with its own prefix applied,
+// so mounting cannot introduce an unprotected route or intercept a sibling.
 export type HttpMountableFeatureModule = {
   readonly path: string;
   readonly featureClasses: () => readonly ControllerClass[];
