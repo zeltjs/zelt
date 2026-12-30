@@ -134,7 +134,7 @@
               "@examples/*"
             ]
           },
-          "toolchain",
+          "vitest",
           {
             "runtime": "bun --version"
           }

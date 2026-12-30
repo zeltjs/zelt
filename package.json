@@ -208,6 +208,10 @@
           "sharedGlobals",
           "{workspaceRoot}/nx.json",
           "{workspaceRoot}/scripts/**/*",
+          "{workspaceRoot}/packages/*/package.json",
+          "{workspaceRoot}/packages/*/vitest.config.ts",
+          "{workspaceRoot}/examples/*/package.json",
+          "{workspaceRoot}/examples/*/vitest.config.ts",
           {
             "input": "production",
             "projects": [
@@ -421,6 +425,7 @@
           "{workspaceRoot}/scripts/prepare-integration-deps.mjs",
           "{workspaceRoot}/integration/scripts/switch-mode.sh",
           "{workspaceRoot}/integration/ec-backend/src/**/*",
+          "{workspaceRoot}/integration/ec-backend/e2e/**/*",
           "{workspaceRoot}/integration/ec-backend/package.extra.json",
           "{workspaceRoot}/integration/ec-backend/tsconfig.json",
           "{workspaceRoot}/packages/studio-ui/ec-backend.extract.json",
