@@ -9,17 +9,16 @@ import { promisify } from 'node:util';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const exec = promisify(execFile);
 
-test('workspace CLI bins survive installation before distribution files exist', { timeout: 360_000 }, async () => {
+test('the desktop example builds and regenerates its client after a clean workspace install', { timeout: 360_000 }, async () => {
   const temporaryRoot = path.join(root, '.tmp');
   await mkdir(temporaryRoot, { recursive: true });
   const cwd = await mkdtemp(path.join(temporaryRoot, 'cold-cli-'));
   const run = async (args) => {
-    const result = await exec('pnpm', args, {
+    await exec('pnpm', args, {
       cwd, timeout: 240_000, maxBuffer: 8 * 1024 * 1024,
       env: { ...process.env, TMPDIR: temporaryRoot },
       shell: process.platform === 'win32',
     });
-    return result.stdout;
   };
   try {
     const { stdout } = await exec('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: root });
@@ -31,11 +30,12 @@ test('workspace CLI bins survive installation before distribution files exist', 
     await exec('git', ['init', '--quiet'], { cwd });
     await assert.rejects(access(path.join(cwd, 'packages/cli/dist/cli.js')), { code: 'ENOENT' });
     await assert.rejects(access(path.join(cwd, 'packages/hono-client/dist/cli.js')), { code: 'ENOENT' });
+    for (const [directory, command] of [['cli', 'zelt'], ['hono-client', 'zelt-hono']]) {
+      const pkg = path.join(cwd, 'packages', directory);
+      const manifest = JSON.parse(await readFile(path.join(pkg, 'package.json'), 'utf8'));
+      await access(path.join(pkg, manifest.bin[command]));
+    }
     await run(['install', '--frozen-lockfile', '--ignore-scripts', '--offline']);
-    const bin = path.join(cwd, 'examples/tinyjs-desktop/node_modules/.bin');
-    const extension = process.platform === 'win32' ? '.cmd' : '';
-    await access(path.join(bin, `zelt${extension}`));
-    await access(path.join(bin, `zelt-hono${extension}`));
     const generatedPath = path.join(cwd, 'examples/tinyjs-desktop/generated/app-type.ts');
     const backendPath = path.join(cwd, 'examples/tinyjs-desktop/backend/main.js');
     await assert.rejects(access(backendPath), { code: 'ENOENT' });

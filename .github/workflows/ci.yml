@@ -41,50 +41,8 @@ jobs:
       - name: Knip (production)
         run: pnpm knip --production
 
-      - name: leak check on public d.ts
-        run: |
-          set -e
-          PUBLIC_DTS="packages/core/dist/index.d.ts"
-          [ -f "$PUBLIC_DTS" ] || { echo "missing $PUBLIC_DTS"; exit 1; }
-
-          HONO_REFS=$(grep -E "from ['\"]hono(/|['\"])" "$PUBLIC_DTS" || true)
-          UNEXPECTED=$(echo "$HONO_REFS" \
-            | grep -v "^import { HTTPException } from ['\"]hono/http-exception['\"];$" \
-            | grep -v "^import { TypedResponse } from ['\"]hono['\"];$" \
-            | grep -v "^import { Context, Env, Input, MiddlewareHandler, TypedResponse } from ['\"]hono['\"];$" \
-            | grep -v "^import { Context, Env, Input, MiddlewareHandler } from ['\"]hono['\"];$" \
-            | grep -v "^import { Context, Env as Env\\\$1, Input, MiddlewareHandler, TypedResponse } from ['\"]hono['\"];$" \
-            | grep -v "^import { Context, Env as Env\\\$1, Input, MiddlewareHandler } from ['\"]hono['\"];$" \
-            | grep -v "^import { ContentfulStatusCode } from ['\"]hono/utils/http-status['\"];$" \
-            || true)
-          if [ -n "$UNEXPECTED" ]; then
-            echo "::error::hono leaked into $PUBLIC_DTS"
-            echo "$UNEXPECTED"
-            exit 1
-          fi
-          if grep -E "import\(['\"]hono(/|['\"])" "$PUBLIC_DTS"; then
-            echo "::error::hono dynamic import leaked into $PUBLIC_DTS"
-            exit 1
-          fi
-          if grep -E "import \{[^}]*\bContainer\b[^}]*\} from ['\"]@needle-di/core['\"]" "$PUBLIC_DTS"; then
-            echo "::error::@needle-di/core.Container leaked into $PUBLIC_DTS"
-            exit 1
-          fi
-          echo "OK: no hono / Container leak in $PUBLIC_DTS"
-
-      - name: verify leak check detects real leaks (positive control)
-        run: |
-          set -e
-          PROBE="packages/core/dist/__leak_probe.d.ts"
-          echo 'export * from "hono";' > "$PROBE"
-          if grep -E "from ['\"]hono(/|['\"])" "$PROBE"; then
-            rm "$PROBE"
-            echo "OK: leak detection working"
-          else
-            rm "$PROBE"
-            echo "::error::leak detection regression (probe not detected)"
-            exit 1
-          fi
+      - name: Check core public declarations and leak detection
+        run: node --test scripts/core-declarations.test.mjs
 
       - name: Integration Test
         run: pnpm test:integration

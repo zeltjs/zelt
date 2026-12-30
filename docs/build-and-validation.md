@@ -14,8 +14,8 @@
   workspace symlinks. Packaging fixtures must not compensate for resolver failures.
 - Vite+ orders workspace scripts and tracks file reads and writes. A cache hit and a real task
   execution must leave the same outputs; correctness must not require a build hook.
-- Distribution caching hashes the prerequisite build's `dist/` outputs, including
-  changes caused by build tools outside the package source directory.
+- Each distribution archive must match the current package name, version,
+  built files and CLI launchers. Its index must identify the archive by SHA-256.
 - Installation and execution use the same Node runtime. Native dependencies use
   their supported installation lifecycle rather than an application postinstall rebuild.
 - All GitHub workflows share the root-pinned Node/pnpm setup. Store caches include
@@ -33,6 +33,12 @@
   declarations, source maps, and static assets are excluded from class lookup.
   Legacy workspace entries use Node's directory resolution rather than requiring
   a package self-reference.
+
+Workspace tests check Zelt's scripts, configuration and artifacts through the
+results a consumer can observe. Cache hit counts, package manager messages
+and executable shim layouts are not pass criteria. A separate dependency
+acceptance test needs a specific compatibility risk, its impact on Zelt,
+and a reason ordinary integration coverage cannot detect it.
 
 Verification must cover a fresh checkout, unchanged reruns, changed public types
 and distributions, mode transitions, workspace and installed package resolution,
@@ -83,7 +89,7 @@ rewriting them. Vite+ schedules the existing checks. Run
 again and `pnpm exec vp run --dry-run suite` for the Vitest suite.
 Vite+ tracks files read by each check, including files opened by test workers.
 Temporary test workspaces under `.tmp/` are excluded from the fingerprint.
-The distribution cache test launches its own tracked builds. Run it directly
-on every precommit because nesting file trackers prevents the inner cache
-from recording hits. Generated-file comparisons and the verification footer
-also run outside the cache.
+After `pnpm run distribution`, run `pnpm exec vp run verify-distribution`
+to compare each archive with the workspace. A rebuild and a cache hit must
+satisfy the same checks. Generated-file comparisons and the verification
+footer run outside the cache.
