@@ -7,7 +7,7 @@
     "build": "tsdown",
     "start": "tjs run dist/main.js",
     "typecheck": "tsc --noEmit",
-    "lint": "node --max-old-space-size=3072 ../../node_modules/eslint/bin/eslint.js . && oxlint ."
+    "lint": "vp lint ."
   },
   "dependencies": {
     "@zeltjs/core": "workspace:*",
@@ -18,15 +18,5 @@
     "@swc/core": "1.16.21",
     "@txikijs/types": "26.6.0",
     "tsdown": "catalog:"
-  },
-  "nx": {
-    "targets": {
-      "typecheck": {
-        "outputs": [],
-        "dependsOn": [
-          "^build"
-        ]
-      }
-    }
   }
 }

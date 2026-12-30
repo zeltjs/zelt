@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { constants } from 'node:os';
 
-// Nx orders projects. Program-level incremental checking validates imported
+// Vite+ orders projects. Program-level incremental checking validates imported
 // declarations too; tsc --build may skip them when only published d.ts changed.
 const compiler = createRequire(import.meta.url).resolve('typescript/bin/tsc');
 const result = spawnSync(process.execPath, [

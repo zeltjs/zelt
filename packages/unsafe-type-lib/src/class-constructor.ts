@@ -1,8 +1,6 @@
 export const isClassConstructor = <T extends object = object>(
   value: unknown,
-): value is new (
-  ...args: never[]
-) => T => {
+): value is new (...args: never[]) => T => {
   if (typeof value !== 'function') return false;
 
   try {

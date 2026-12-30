@@ -16,7 +16,7 @@ test('workspace CLI bins survive installation before distribution files exist', 
   const run = async (args) => {
     const result = await exec('pnpm', args, {
       cwd, timeout: 240_000, maxBuffer: 8 * 1024 * 1024,
-      env: { ...process.env, TMPDIR: temporaryRoot, NX_DAEMON: 'false' },
+      env: { ...process.env, TMPDIR: temporaryRoot },
       shell: process.platform === 'win32',
     });
     return result.stdout;
@@ -26,7 +26,9 @@ test('workspace CLI bins survive installation before distribution files exist', 
     for (const file of stdout.split('\0').filter(Boolean)) {
       const target = path.join(cwd, file);
       await mkdir(path.dirname(target), { recursive: true });
-      await copyFile(path.join(root, file), target);
+      await copyFile(path.join(root, file), target).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
     }
     await exec('git', ['init', '--quiet'], { cwd });
     await assert.rejects(access(path.join(cwd, 'packages/cli/dist/cli.js')), { code: 'ENOENT' });
@@ -40,7 +42,7 @@ test('workspace CLI bins survive installation before distribution files exist', 
     const backendPath = path.join(cwd, 'examples/tinyjs-desktop/backend/main.js');
     await assert.rejects(access(backendPath), { code: 'ENOENT' });
     await rm(generatedPath);
-    await run(['nx', 'run', '@examples/tinyjs-desktop:build', '--skip-nx-cache', '--outputStyle=static']);
+    await run(['exec', 'vp', 'run', '--no-cache', '-t', '@examples/tinyjs-desktop#build']);
     const built = await readFile(generatedPath, 'utf8');
     await rm(generatedPath);
     await run(['--filter', '@examples/tinyjs-desktop', 'generate:client']);

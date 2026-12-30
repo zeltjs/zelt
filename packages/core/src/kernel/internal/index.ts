@@ -17,8 +17,4 @@ export { createContextStorage } from './context-storage.lib';
 export type { InjectableClassDecoratorHooks } from './decorator-helpers.lib';
 export { createInjectableClassDecorator } from './decorator-helpers.lib';
 export type { ReadyValue } from './ready-value.lib';
-export {
-  createReadyValue,
-  disposeReadyValue,
-  sealReadyValue,
-} from './ready-value.lib';
+export { createReadyValue, disposeReadyValue, sealReadyValue } from './ready-value.lib';

@@ -6,13 +6,15 @@ const config: KnipConfig = {
     '**/src/test/**',
     '**/src/test-helpers/**',
     'vitest.shared.ts',
+    'lint.config.mjs',
     'scripts/**',
     'integration/**',
   ],
   // throw-trace is invoked indirectly via scripts/throw-trace.sh (which wraps
   // it to exclude studio-ui's JSX from its parser), so knip's package.json
   // scripts scan can't see the reference.
-  ignoreDependencies: ['throw-trace'],
+  // Oxlint resolves the workspace plugin by its jsPlugins specifier.
+  ignoreDependencies: ['throw-trace', '@zeltjs/eslint-plugin'],
   ignoreExportsUsedInFile: true,
   // GreetBody/GreetResponse: used via ts-morph AST resolution and AppType inference, invisible to static analysis
   // CreateUserBody/User: used by fixture file consumed via ts-morph at runtime, not traceable by static analysis
@@ -115,15 +117,8 @@ const config: KnipConfig = {
       // tsx は `spawn('tsx', ...)` と、dist に束ねた studio-extract の
       // createRequire(...).resolve('tsx/cli') から引かれるだけなので静的解析に現れない。
       // @zeltjs/studio-ui は import されず、build が vite の成果物を dist へ取り込む
-      // だけの関係なので静的解析には現れない (nx/pnpm に build 順を教えるための宣言)
+      // だけの関係なので静的解析には現れない (Vite+/pnpm に build 順を教えるための宣言)
       ignoreDependencies: ['jiti', '@zeltjs/core', 'tsx', '@zeltjs/studio-ui'],
-      // Production mode analyses the shipped CLI only. The first pattern is
-      // knip's default project glob restated with the production suffix ('!');
-      // the '!...!' entries are negated in production mode only, so they say
-      // "this is not shipped code", not "don't look at it" — the default run
-      // keeps checking all of them.
-      // - scripts/copy-studio-ui.mjs: build script only (package.json scripts are
-      //   invisible to production mode), never part of the shipped module graph.
       project: ['**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!', '!scripts/**!'],
     },
     'packages/studio-ui': {

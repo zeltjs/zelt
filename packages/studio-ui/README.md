@@ -9,7 +9,7 @@ test fixtureを `snapshot.json` として配信します（[vite.config.ts](vite
 `test-fixtures/ec-backend.snapshot.json`は生成物です。手で編集せず、[ec-backend.extract.json](ec-backend.extract.json)を入力に生成し直してください（出力先はconfigの`output`）。
 
 ```sh
-pnpm nx run @zeltjs/cli:build
+pnpm exec vp run --cache -t @zeltjs/cli#build
 node packages/cli/dist/cli.js studio extract --config packages/studio-ui/ec-backend.extract.json
 ```
 
@@ -82,7 +82,7 @@ routeを登録したmethodのE2E対応はrequestに基づき、method実行の�
 ```sh
 pnpm --filter @zeltjs/studio-ui typecheck
 pnpm --filter @zeltjs/studio-ui lint
-pnpm exec biome check packages/studio-ui
+pnpm exec vp check packages/studio-ui
 pnpm --filter @zeltjs/studio-ui test
 pnpm --filter @zeltjs/studio-ui build
 pnpm --filter @zeltjs/studio-ui exec playwright install chromium

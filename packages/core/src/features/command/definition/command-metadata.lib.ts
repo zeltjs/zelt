@@ -18,12 +18,10 @@ export const getCommandMetadata = (cls: object): CommandMetadata | undefined => 
   if (!meta) return undefined;
   for (const p of meta.props) {
     const found = match(p)
-      .with(
-        commandPattern,
-        (c): CommandMetadata =>
-          c.description !== undefined
-            ? { name: c.name, description: c.description }
-            : { name: c.name },
+      .with(commandPattern, (c): CommandMetadata =>
+        c.description !== undefined
+          ? { name: c.name, description: c.description }
+          : { name: c.name },
       )
       .otherwise(() => undefined);
     if (found) return found;

@@ -86,8 +86,7 @@ export const createTaskRunner = (options: CreateTaskRunnerOptions): TaskRunner =
   const run = (task: TaskFunction, taskOptions: TaskOptions = {}): void => {
     assertRunning(state, 'run');
     const scope = state.contextRuntime.createScope();
-    let activeTask: Promise<void>;
-    activeTask = Promise.resolve()
+    const activeTask: Promise<void> = Promise.resolve()
       .then(() => runInTaskContext(state, scope, task))
       .catch((error: unknown) => {
         try {
@@ -116,8 +115,7 @@ export const createTaskRunner = (options: CreateTaskRunnerOptions): TaskRunner =
   const runAndWait = async (task: TaskFunction): Promise<void> => {
     assertRunning(state, 'runAndWait');
     const scope = state.contextRuntime.createScope();
-    let activeTask: Promise<void>;
-    activeTask = Promise.resolve()
+    const activeTask: Promise<void> = Promise.resolve()
       .then(() => runInTaskContext(state, scope, task))
       .finally(() => {
         state.activeTasks.delete(activeTask);

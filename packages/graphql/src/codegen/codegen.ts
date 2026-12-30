@@ -1,10 +1,7 @@
 export { getResolverMetadata } from '../authoring/graphql.decorator';
 export type { GraphqlControllerMetadata } from '../runtime/http/graphql.feature';
 export { getGraphqlControllerMetadata } from '../runtime/http/graphql.feature';
-export type {
-  GraphqlArg,
-  GraphqlSchemaAdapter,
-} from './code-first/arguments/codegen';
+export type { GraphqlArg, GraphqlSchemaAdapter } from './code-first/arguments/codegen';
 export type { GqlSchemaResolver, GraphqlArgsSchemaRef } from './code-first/arguments/main';
 export { generateGraphqlRuntimeForResolvers } from './code-first/codegen';
 export type { GenerateSdlOptions } from './code-first/options.types';
@@ -31,7 +28,4 @@ export type {
   SchemaFirstCodegenOptions,
   SchemaFirstCodegenResult,
 } from './schema-first/types/codegen';
-export {
-  generateSchemaFirstCodegen,
-  renderSchemaFirstCodegen,
-} from './schema-first/types/codegen';
+export { generateSchemaFirstCodegen, renderSchemaFirstCodegen } from './schema-first/types/codegen';

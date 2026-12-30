@@ -43,7 +43,7 @@
     "build": "tsdown",
     "test": "pnpm -w run test:prepare && vitest run",
     "typecheck": "node ../../scripts/typecheck-project.mjs",
-    "lint": "node --max-old-space-size=3072 ../../node_modules/eslint/bin/eslint.js . && oxlint .",
+    "lint": "vp lint .",
     "distribution": "node ../../scripts/pack-distribution.mjs"
   },
   "dependencies": {

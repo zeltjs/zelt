@@ -105,10 +105,11 @@ export const getRouteMetadata = (cls: object): readonly RouteMetadata[] => {
   for (const m of meta.methods) {
     for (const p of m.props) {
       const entry = match(p)
-        .with(
-          routePattern,
-          (r): RouteMetadata => ({ method: r.method, path: r.path, methodName: m.name }),
-        )
+        .with(routePattern, (r): RouteMetadata => ({
+          method: r.method,
+          path: r.path,
+          methodName: m.name,
+        }))
         .otherwise(() => undefined);
       if (!entry) continue;
       const key = `${entry.method}\0${entry.path}\0${String(entry.methodName)}`;
@@ -153,13 +154,10 @@ export const getMethodMiddlewareMetadata = (cls: object): readonly MethodMiddlew
   for (const m of meta.methods) {
     for (const p of m.props) {
       const entry = match(p)
-        .with(
-          useMiddlewarePattern,
-          (um): MethodMiddlewareMetadata => ({
-            methodName: m.name,
-            middlewares: toMiddlewareInputs(um.middlewares),
-          }),
-        )
+        .with(useMiddlewarePattern, (um): MethodMiddlewareMetadata => ({
+          methodName: m.name,
+          middlewares: toMiddlewareInputs(um.middlewares),
+        }))
         .otherwise(() => undefined);
       if (entry) result.push(entry);
     }
@@ -189,13 +187,10 @@ export const getSkipMiddlewareMetadata = (cls: object): readonly SkipMiddlewareM
   for (const m of meta.methods) {
     for (const p of m.props) {
       const entry = match(p)
-        .with(
-          skipMiddlewarePattern,
-          (sm): SkipMiddlewareMetadata => ({
-            methodName: m.name,
-            skipped: toMiddlewareIdentifiers(sm.skipped),
-          }),
-        )
+        .with(skipMiddlewarePattern, (sm): SkipMiddlewareMetadata => ({
+          methodName: m.name,
+          skipped: toMiddlewareIdentifiers(sm.skipped),
+        }))
         .otherwise(() => undefined);
       if (entry) result.push(entry);
     }

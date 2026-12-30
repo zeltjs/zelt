@@ -88,9 +88,8 @@ describe('position contracts', () => {
   });
 
   it('resolves each real same-file decorator expression and verifies the declaration separately', async () => {
-    const { SameFile, Composed, DirectlyDecorated } = await import(
-      './fixtures/decorator-application-position/same-file'
-    );
+    const { SameFile, Composed, DirectlyDecorated } =
+      await import('./fixtures/decorator-application-position/same-file');
     const sourceFile = resolve(__dirname, 'fixtures/decorator-application-position/same-file.ts');
     const hasKind =
       (kind: string) =>
@@ -116,9 +115,8 @@ describe('position contracts', () => {
   });
 
   it('does not guess a declaration from a non-unique name when no factory expression was captured there', async () => {
-    const { firstRepeated, secondRepeated } = await import(
-      './fixtures/decorator-application-position/same-file'
-    );
+    const { firstRepeated, secondRepeated } =
+      await import('./fixtures/decorator-application-position/same-file');
     for (const cls of [firstRepeated(), secondRepeated()]) {
       const result = await getClassDeclarationPosition(cls, {
         tsconfig: resolve(__dirname, '../../tsconfig.json'),

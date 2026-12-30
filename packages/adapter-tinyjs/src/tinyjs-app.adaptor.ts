@@ -5,9 +5,9 @@ import type { TinyjsNativeApp } from './shared/bridge.types';
 type TinyjsAppState<TNative> = { app: TNative | undefined; disposed: boolean };
 
 @Config
-export class TinyjsAppAdaptor<TNative extends TinyjsNativeApp = TinyjsNativeApp>
-  implements Lifecycle
-{
+export class TinyjsAppAdaptor<
+  TNative extends TinyjsNativeApp = TinyjsNativeApp,
+> implements Lifecycle {
   constructor(
     private readonly state: TinyjsAppState<TNative> = { app: undefined, disposed: false },
     lifecycleManager = inject(LifecycleManager),

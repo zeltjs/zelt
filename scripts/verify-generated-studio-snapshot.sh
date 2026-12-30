@@ -16,7 +16,7 @@ FIXTURE="packages/studio-ui/test-fixtures/ec-backend.snapshot.json"
 
 prepare_app() {
   echo "Preparing integration/ec-backend..."
-  # Nx が build と配布物生成の依存関係・再利用を管理する
+  # Vite+ が build と配布物生成の依存関係・再利用を管理する
   "$ROOT_DIR/integration/scripts/switch-mode.sh" dist ec-backend "$@"
 }
 

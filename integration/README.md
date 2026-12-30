@@ -37,7 +37,7 @@ integration/
 ./integration/scripts/run-tests.sh dist hello-world
 ```
 
-Always use `run-tests.sh` as the integration test entry point. Nx builds the local
+Always use `run-tests.sh` as the integration test entry point. Vite+ builds the local
 packages and creates immutable distributions with `pnpm pack`. The script generates
 consumer manifests, resolves each mode against its saved lockfile, and installs
 with `--frozen-lockfile` before running `tsc --noEmit` and every test.

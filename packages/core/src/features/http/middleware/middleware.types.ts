@@ -64,9 +64,7 @@ export type AnyMiddlewareWithOptionsClass = new (
 export type MiddlewareOptionsClass = new (...args: never[]) => OptionsPhantom<never>;
 
 // Extracts the TOptions a concrete MiddlewareWithOptions subclass was declared with.
-export type MiddlewareOptionsOf<C> = C extends new (
-  ...args: never[]
-) => OptionsPhantom<infer T>
+export type MiddlewareOptionsOf<C> = C extends new (...args: never[]) => OptionsPhantom<infer T>
   ? T
   : never;
 

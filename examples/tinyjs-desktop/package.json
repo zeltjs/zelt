@@ -10,7 +10,7 @@
     "package": "pnpm build && tinyjs build",
     "typecheck": "pnpm generate:client && pnpm run typecheck:generated",
     "typecheck:generated": "tsc --noEmit",
-    "lint": "node --max-old-space-size=3072 ../../node_modules/eslint/bin/eslint.js . && oxlint ."
+    "lint": "vp lint ."
   },
   "dependencies": {
     "@zeltjs/core": "workspace:*",
@@ -25,27 +25,5 @@
     "@rollup/plugin-swc": "0.4.1",
     "@swc/core": "1.16.21",
     "tsdown": "catalog:"
-  },
-  "nx": {
-    "targets": {
-      "build": {
-        "outputs": [
-          "{projectRoot}/backend",
-          "{projectRoot}/generated",
-          "{projectRoot}/frontend/*.js",
-          "{projectRoot}/frontend/*.js.map"
-        ]
-      },
-      "typecheck": {
-        "executor": "nx:run-script",
-        "options": {
-          "script": "typecheck:generated"
-        },
-        "outputs": [],
-        "dependsOn": [
-          "build"
-        ]
-      }
-    }
   }
 }

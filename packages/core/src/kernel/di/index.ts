@@ -10,8 +10,4 @@ export {
   resolveLeaf,
 } from './leaf.lib';
 export { resolve } from './resolve.lib';
-export {
-  getTransient,
-  isTransientClass,
-  registerAsTransient,
-} from './transient.lib';
+export { getTransient, isTransientClass, registerAsTransient } from './transient.lib';

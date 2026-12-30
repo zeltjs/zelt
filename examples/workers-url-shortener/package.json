@@ -7,7 +7,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "lint": "node --max-old-space-size=3072 ../../node_modules/eslint/bin/eslint.js . && oxlint ."
+    "lint": "vp lint ."
   },
   "dependencies": {
     "@zeltjs/adapter-cloudflare-workers": "workspace:*",
@@ -17,15 +17,5 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261101.1",
     "wrangler": "4.156.0"
-  },
-  "nx": {
-    "targets": {
-      "typecheck": {
-        "outputs": [],
-        "dependsOn": [
-          "^build"
-        ]
-      }
-    }
   }
 }

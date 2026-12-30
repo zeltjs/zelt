@@ -12,8 +12,8 @@ export class NotificationHandler {
 
   constructor(private readonly eventBus = inject(MemoryEventBusAdaptor)) {}
 
-  subscribe(): void {
-    this.unsubscribe = this.eventBus.on('greeting:sent', (data) => {
+  async subscribe(): Promise<void> {
+    this.unsubscribe = await this.eventBus.on('greeting:sent', (data) => {
       this.record(data.message);
     });
   }

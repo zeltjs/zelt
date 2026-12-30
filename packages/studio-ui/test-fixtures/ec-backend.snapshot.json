@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "snapshotId": "4ae65b538a949284790bccce057f3f0215f932f2b8b5f5182410c55f609710e2",
+  "snapshotId": "85e4603af78dc395497e6e78e3439960b31634b4d1b0338130f0a8e203608c35",
   "project": {
     "id": "ec-backend",
     "name": "ec-backend"
@@ -21806,8 +21806,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 40,
-                      "endLine": 40
+                      "startLine": 42,
+                      "endLine": 42
                     },
                     "expression": "products"
                   }
@@ -21819,12 +21819,12 @@
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/product.service.ts",
                 "startLine": 12,
-                "endLine": 44
+                "endLine": 47
               },
               "signature": "async findAll(opts: {\n    page: number;\n    limit: number;\n    category?: string;\n    minPrice?: number;\n    maxPrice?: number;\n  }): Promise<{ items: Product[]; total: number }>",
               "excerpt": {
                 "kind": "code",
-                "text": "async findAll(opts: {\n    page: number;\n    limit: number;\n    category?: string;\n    minPrice?: number;\n    maxPrice?: number;\n  }): Promise<{ items: Product[]; total: number }> {\n    const conditions = [];\n\n    if (opts.category) {\n      conditions.push(eq(products.category, opts.category));\n    }\n    if (opts.minPrice !== undefined) {\n      conditions.push(gte(products.price, opts.minPrice));\n    }\n    if (opts.maxPrice !== undefined) {\n      conditions.push(lte(products.price, opts.maxPrice));\n    }\n\n    const where = conditions.length > 0 ? and(...conditions) : undefined;\n\n    const [items, countResult] = await Promise.all([\n      this.drizzle.db\n        .select()\n        .from(products)\n        .where(where)\n        .limit(opts.limit)\n        .offset((opts.page - 1) * opts.limit),\n      this.drizzle.db.select({ count: sql<number>`count(*)` }).from(products).where(where),\n    ]);\n\n    return { items, total: countResult[0]?.count ?? 0 };\n  }"
+                "text": "async findAll(opts: {\n    page: number;\n    limit: number;\n    category?: string;\n    minPrice?: number;\n    maxPrice?: number;\n  }): Promise<{ items: Product[]; total: number }> {\n    const conditions = [];\n\n    if (opts.category) {\n      conditions.push(eq(products.category, opts.category));\n    }\n    if (opts.minPrice !== undefined) {\n      conditions.push(gte(products.price, opts.minPrice));\n    }\n    if (opts.maxPrice !== undefined) {\n      conditions.push(lte(products.price, opts.maxPrice));\n    }\n\n    const where = conditions.length > 0 ? and(...conditions) : undefined;\n\n    const [items, countResult] = await Promise.all([\n      this.drizzle.db\n        .select()\n        .from(products)\n        .where(where)\n        .limit(opts.limit)\n        .offset((opts.page - 1) * opts.limit),\n      this.drizzle.db\n        .select({ count: sql<number>`count(*)` })\n        .from(products)\n        .where(where),\n    ]);\n\n    return { items, total: countResult[0]?.count ?? 0 };\n  }"
               }
             },
             "unitTests": {
@@ -22424,8 +22424,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 47,
-                      "endLine": 47
+                      "startLine": 50,
+                      "endLine": 50
                     },
                     "expression": "this.drizzle.db"
                   }
@@ -22441,8 +22441,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 46,
-                      "endLine": 46
+                      "startLine": 49,
+                      "endLine": 49
                     },
                     "expression": "Product"
                   }
@@ -22463,8 +22463,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 47,
-                      "endLine": 47
+                      "startLine": 50,
+                      "endLine": 50
                     },
                     "expression": "products"
                   }
@@ -22475,8 +22475,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                "startLine": 46,
-                "endLine": 49
+                "startLine": 49,
+                "endLine": 52
               },
               "signature": "async findById(id: number): Promise<Product | undefined>",
               "excerpt": {
@@ -22726,8 +22726,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 53,
-                      "endLine": 53
+                      "startLine": 56,
+                      "endLine": 56
                     },
                     "expression": "this.drizzle.db"
                   }
@@ -22743,8 +22743,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 51,
-                      "endLine": 51
+                      "startLine": 54,
+                      "endLine": 54
                     },
                     "expression": "CreateProductInput"
                   }
@@ -22760,8 +22760,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 59,
-                      "endLine": 59
+                      "startLine": 62,
+                      "endLine": 62
                     },
                     "expression": "NewProduct"
                   }
@@ -22777,8 +22777,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 51,
-                      "endLine": 51
+                      "startLine": 54,
+                      "endLine": 54
                     },
                     "expression": "Product"
                   }
@@ -22799,8 +22799,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 54,
-                      "endLine": 54
+                      "startLine": 57,
+                      "endLine": 57
                     },
                     "expression": "products"
                   }
@@ -22811,8 +22811,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                "startLine": 51,
-                "endLine": 63
+                "startLine": 54,
+                "endLine": 66
               },
               "signature": "async create(data: CreateProductInput): Promise<Product>",
               "excerpt": {
@@ -23622,8 +23622,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 69,
-                      "endLine": 69
+                      "startLine": 72,
+                      "endLine": 72
                     },
                     "expression": "this.drizzle.db"
                   }
@@ -23639,8 +23639,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 66,
-                      "endLine": 66
+                      "startLine": 69,
+                      "endLine": 69
                     },
                     "expression": "this.findById(id)"
                   }
@@ -23656,8 +23656,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 65,
-                      "endLine": 65
+                      "startLine": 68,
+                      "endLine": 68
                     },
                     "expression": "UpdateProductInput"
                   }
@@ -23673,8 +23673,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 65,
-                      "endLine": 65
+                      "startLine": 68,
+                      "endLine": 68
                     },
                     "expression": "Product"
                   }
@@ -23695,16 +23695,16 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 70,
-                      "endLine": 70
+                      "startLine": 73,
+                      "endLine": 73
                     },
                     "expression": "products"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 72,
-                      "endLine": 72
+                      "startLine": 75,
+                      "endLine": 75
                     },
                     "expression": "products"
                   }
@@ -23715,8 +23715,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                "startLine": 65,
-                "endLine": 76
+                "startLine": 68,
+                "endLine": 79
               },
               "signature": "async update(id: number, data: UpdateProductInput): Promise<Product | undefined>",
               "excerpt": {
@@ -24097,8 +24097,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 82,
-                      "endLine": 82
+                      "startLine": 85,
+                      "endLine": 85
                     },
                     "expression": "this.drizzle.db"
                   }
@@ -24114,8 +24114,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 79,
-                      "endLine": 79
+                      "startLine": 82,
+                      "endLine": 82
                     },
                     "expression": "this.findById(id)"
                   }
@@ -24136,8 +24136,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                      "startLine": 82,
-                      "endLine": 82
+                      "startLine": 85,
+                      "endLine": 85
                     },
                     "expression": "products"
                   }
@@ -24148,8 +24148,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/product.service.ts",
-                "startLine": 78,
-                "endLine": 84
+                "startLine": 81,
+                "endLine": 87
               },
               "signature": "async remove(id: number): Promise<boolean>",
               "excerpt": {
@@ -24558,7 +24558,7 @@
           "location": {
             "filePath": "integration/ec-backend/src/usecase/product.service.ts",
             "startLine": 8,
-            "endLine": 85
+            "endLine": 88
           },
           "signature": "@Injectable()\nexport class ProductService",
           "excerpt": {

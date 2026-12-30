@@ -20,11 +20,9 @@ jobs:
           INFRA_PATTERNS=(
             # Linter/Formatter configs
             '.eslintrc*'
-            'eslint.config.*'
+            'lint.config.mjs'
             '.eslintignore'
             '.prettierignore'
-            'biome.json'
-            'oxlintrc.json'
 
             # TypeScript config
             'tsconfig*.json'
@@ -43,7 +41,7 @@ jobs:
             '.github/workflows/*'
 
             # Monorepo/Build configs
-            'nx.json'
+            'vite.config.mjs'
             'knip.config.ts'
           )
 

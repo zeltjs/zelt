@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "contract:build": "tsx ../../packages/contract/src/cli.ts build",
     "contract:watch": "tsx ../../packages/contract/src/cli.ts watch",
-    "lint": "node --max-old-space-size=3072 ../../node_modules/eslint/bin/eslint.js . && oxlint ."
+    "lint": "vp lint ."
   },
   "dependencies": {
     "@zeltjs/adapter-node": "workspace:*",
@@ -27,15 +27,5 @@
   "devDependencies": {
     "hono": "catalog:",
     "tsx": "catalog:"
-  },
-  "nx": {
-    "targets": {
-      "typecheck": {
-        "outputs": [],
-        "dependsOn": [
-          "^build"
-        ]
-      }
-    }
   }
 }
