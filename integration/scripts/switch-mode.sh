@@ -207,11 +207,11 @@ EOF
   fi
 }
 
-# Distribution generation is an explicit Nx target, including on cache hits.
+# Distribution generation is an explicit Vite+ target, including on cache hits.
 declare -A ARTIFACT_SPECS=()
 prepare_distributions() {
   if [[ "$PREPARATION" != --prepared ]]; then
-    (cd "$ROOT_DIR" && pnpm nx run-many -t distribution --projects='@zeltjs/*')
+    (cd "$ROOT_DIR" && pnpm run distribution)
   fi
   local specs
   specs=$(run_at_root node --input-type=module - "$MODE" "${PACKAGES[@]}" <<'NODE'

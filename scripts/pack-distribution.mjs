@@ -20,7 +20,7 @@ const identityOf = (archive) => {
   return { tarball: `${hash}.tgz`, directory: `${hash}/package` };
 };
 
-// Only these current outputs belong to Nx. Historical immutable artifacts must
+// Only these current outputs belong to Vite+. Historical immutable artifacts must
 // not be included in every subsequent cache entry.
 export function packDistribution(directory) {
   const root = resolve(directory);
@@ -43,7 +43,7 @@ export function packDistribution(directory) {
   }
 }
 
-// Run explicitly after Nx, whether it built or restored the current archive.
+// Run explicitly after Vite+, whether it built or restored the current archive.
 // This owns local artifacts only; pnpm exclusively owns installed dependencies.
 export function materializeDistribution(directory) {
   const root = resolve(directory);

@@ -46,7 +46,7 @@ jobs:
         run: pnpm -r exec npm version "$PACKAGE_VERSION" --no-git-tag-version --allow-same-version
 
       - name: Build
-        run: pnpm build --projects='@zeltjs/*'
+        run: pnpm exec vp run --cache -F '@zeltjs/*' build
 
       - name: Publish packages
         env:

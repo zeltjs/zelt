@@ -43,7 +43,7 @@ jobs:
             '.github/workflows/*'
 
             # Monorepo/Build configs
-            'nx.json'
+            'vite.config.mjs'
             'knip.config.ts'
           )
 

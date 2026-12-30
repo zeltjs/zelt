@@ -25,15 +25,5 @@
     "@types/better-sqlite3": "9.6.0",
     "drizzle-kit": "0.31.11",
     "tsx": "catalog:"
-  },
-  "nx": {
-    "targets": {
-      "typecheck": {
-        "outputs": [],
-        "dependsOn": [
-          "^build"
-        ]
-      }
-    }
   }
 }

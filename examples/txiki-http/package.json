@@ -18,15 +18,5 @@
     "@swc/core": "1.16.21",
     "@txikijs/types": "26.6.0",
     "tsdown": "catalog:"
-  },
-  "nx": {
-    "targets": {
-      "typecheck": {
-        "outputs": [],
-        "dependsOn": [
-          "^build"
-        ]
-      }
-    }
   }
 }

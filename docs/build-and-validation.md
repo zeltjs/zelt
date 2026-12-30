@@ -12,7 +12,7 @@
   lockfile and asks pnpm to reconcile the active installation.
 - Studio identifies packages using package metadata and module resolution, including
   workspace symlinks. Packaging fixtures must not compensate for resolver failures.
-- Nx declares prerequisites, cache inputs, and outputs. A cache hit and a real task
+- Vite+ orders workspace scripts and tracks file reads and writes. A cache hit and a real task
   execution must leave the same outputs; correctness must not require a build hook.
 - Distribution caching hashes the prerequisite build's `dist/` outputs, including
   changes caused by build tools outside the package source directory.
@@ -45,11 +45,10 @@ while checking source: this preserves declaration merging in its tests after the
 compiler output is moved away from the published entry. Consumer checks still
 resolve the packaged declarations without that source mapping.
 
-Nx caches the current distribution archive and its index, not the whole artifact
+Vite+ caches the current distribution archive and its index, not the whole artifact
 history. Integration preparation explicitly materializes immutable installable
-packages from that archive after either a cache hit or a real pack. Website build
-outputs and tinyjs backend/frontend bundles are declared separately from library
-`dist/`; frontend source assets are not cached as build output.
+packages from that archive after either a cache hit or a real pack. The website and
+tinyjs builds own their generated files independently of library `dist/`.
 
 Mode lockfiles are generated consumer state under `.zelt/locks/`. Initial
 preparation resolves that mode's dependencies; later preparation retains pnpm's
@@ -62,16 +61,29 @@ input. The no-emit Studio UI project explicitly enables incremental checking so
 TypeScript retains semantic state instead of expecting nonexistent JavaScript
 outputs on every invocation.
 
-Project ordering and task reuse belong to Nx. Each package's checker runs the
+Project ordering and task reuse belong to Vite+. Each package's checker runs the
 TypeScript program with `--project --incremental`, rather than nesting `--build`
 orchestrators. A regression fixture verifies that changing only an imported
 published declaration still invalidates checking. `tsc --build` can otherwise
 report the consumer up to date because its referenced `.typebuild` declaration
 has not changed. The root command derives its project selection from the existing
-root `tsconfig.json` references, preserving the inspection scope. For a package
-check with prerequisites, use `pnpm nx run <project>:typecheck`.
+root `tsconfig.json` references, preserving the inspection scope. Run
+`pnpm typecheck` to build prerequisites and check that scope.
 
-Studio UI build runs Vite only. Nx explicitly requires its independent typecheck
-first; that task owns the single `.typebuild/.tsbuildinfo` output. Keeping a
-checker hidden inside the build script leaves cache restoration ambiguous and
-causes the same intermediate state to have two task owners.
+`pnpm build` runs package, example and website builds in dependency order.
+For a single package and its dependencies use
+`pnpm exec vp run --cache -t @zeltjs/cli#build`. Studio UI checks its types
+before bundling. The CLI copies the UI during its build so that a restored CLI
+contains the same assets as a clean build.
+
+`pnpm format:check` runs Biome. `pnpm lint` builds the local plugin and runs
+ESLint, Oxlint and the core layer check. Precommit checks staged files without
+rewriting them. Vite+ schedules the existing checks. Run
+`pnpm exec vp run --dry-run validation` to inspect which checks will run
+again and `pnpm exec vp run --dry-run suite` for the Vitest suite.
+Vite+ tracks files read by each check, including files opened by test workers.
+Temporary test workspaces under `.tmp/` are excluded from the fingerprint.
+The distribution cache test launches its own tracked builds. Run it directly
+on every precommit because nesting file trackers prevents the inner cache
+from recording hits. Generated-file comparisons and the verification footer
+also run outside the cache.
