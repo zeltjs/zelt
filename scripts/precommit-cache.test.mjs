@@ -22,58 +22,103 @@ const temporaryRoot = join(workspace, '.tmp');
 const nxDirectory = join(workspace, 'node_modules', 'nx');
 const nxManifest = JSON.parse(readFileSync(join(nxDirectory, 'package.json'), 'utf8'));
 const nxBin = join(nxDirectory, nxManifest.bin.nx);
+const vitestDirectory = join(workspace, 'node_modules', 'vitest');
+const vitestManifest = JSON.parse(readFileSync(join(vitestDirectory, 'package.json'), 'utf8'));
+const vitestBin = join(vitestDirectory, vitestManifest.bin.vitest);
+
 const writeJson = (file, value) => writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
-const runNx = (cwd, args) =>
+
+const cleanEnv = (extra = {}) => {
+  const env = { ...process.env, ...extra };
+  for (const key of [
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'NX_SKIP_NX_CACHE',
+    'NX_DISABLE_NX_CACHE',
+  ]) {
+    delete env[key];
+  }
+  return env;
+};
+
+const runNx = (cwd, args, { isolatedGit = false } = {}) =>
   spawnSync(process.execPath, [nxBin, ...args], {
     cwd,
     encoding: 'utf8',
     timeout: 60000,
-    env: { ...process.env, NX_DAEMON: 'false', NX_ISOLATE_PLUGINS: 'false', CI: 'true' },
+    env: isolatedGit
+      ? cleanEnv({ NX_DAEMON: 'false', NX_ISOLATE_PLUGINS: 'false', CI: 'true' })
+      : { ...process.env, NX_DAEMON: 'false', NX_ISOLATE_PLUGINS: 'false', CI: 'true' },
   });
+
 const success = (result) => {
   assert.equal(result.error, undefined, result.stdout + result.stderr);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   return stripVTControlCharacters(result.stdout);
 };
+
 const createTempWorkspace = (t, prefix) => {
   mkdirSync(temporaryRoot, { recursive: true });
   const root = mkdtempSync(join(temporaryRoot, prefix));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 };
-const initGit = (cwd) =>
-  success(
-    spawnSync('git', ['init', '--quiet', '--initial-branch=main'], {
-      cwd,
-      encoding: 'utf8',
-      env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined },
-    }),
-  );
-const gitEnv = {
-  ...process.env,
-  GIT_DIR: undefined,
-  GIT_WORK_TREE: undefined,
-  GIT_INDEX_FILE: undefined,
+
+const gitEnv = cleanEnv({
   GIT_AUTHOR_NAME: 'Test',
   GIT_AUTHOR_EMAIL: 'test@example.com',
   GIT_COMMITTER_NAME: 'Test',
   GIT_COMMITTER_EMAIL: 'test@example.com',
-};
+});
 
-test('Nx test targets cover every Vitest workspace project', () => {
-  const vitestProjects = [];
+const initGit = (cwd) =>
+  success(spawnSync('git', ['init', '--quiet', '--initial-branch=main'], { cwd, encoding: 'utf8', env: gitEnv }));
+
+test('Nx test targets cover every test project collected by root Vitest', () => {
+  const discoveredDirs = new Set();
+
   for (const parent of ['packages', 'examples']) {
     for (const entry of readdirSync(join(workspace, parent)).sort()) {
       const dir = join(workspace, parent, entry);
-      if (!existsSync(join(dir, 'vitest.config.ts'))) continue;
-      const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-      vitestProjects.push(manifest.name);
-      assert.match(
-        manifest.scripts?.test ?? '',
-        /\bvitest\s+run\b/,
-        `${manifest.name} test script must run vitest`,
-      );
+      if (existsSync(join(dir, 'vitest.config.ts'))) {
+        discoveredDirs.add(`${parent}/${entry}`);
+      }
     }
+  }
+
+  // Query root Vitest directly so projects without a dedicated vitest.config.ts
+  // cannot silently drop out of Nx execution when test files are added to them.
+  const vitestList = success(
+    spawnSync(process.execPath, [vitestBin, 'list', '--filesOnly'], {
+      cwd: workspace,
+      encoding: 'utf8',
+      timeout: 60000,
+    }),
+  );
+  const listedFiles = vitestList
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  assert.ok(listedFiles.length > 0, 'root vitest list must collect workspace test files');
+
+  for (const line of listedFiles) {
+    const filePath = line.replace(/^\[[^\]]+\]\s+/, '');
+    const [parent, entry] = filePath.split('/');
+    if (parent === 'packages' || parent === 'examples') {
+      discoveredDirs.add(`${parent}/${entry}`);
+    }
+  }
+
+  const vitestProjects = [];
+  for (const relDir of [...discoveredDirs].sort()) {
+    const manifest = JSON.parse(readFileSync(join(workspace, relDir, 'package.json'), 'utf8'));
+    vitestProjects.push(manifest.name);
+    assert.match(
+      manifest.scripts?.test ?? '',
+      /\bvitest\s+run\b/,
+      `${manifest.name} (${relDir}) test script must run vitest`,
+    );
   }
 
   const nxTestProjects = new Set(
@@ -86,30 +131,30 @@ test('Nx test targets cover every Vitest workspace project', () => {
   assert.deepEqual(missing, []);
 });
 
-test('generated verification targets declare cached outputs and git index tracking', () => {
+test('generated verification targets declare sound caching boundaries', () => {
   const manifest = JSON.parse(readFileSync(join(workspace, 'package.json'), 'utf8'));
   const targets = manifest.nx?.targets ?? {};
-  const expected = [
-    ['verify-generated:openapi', 'examples/hello/generated/openapi.json'],
-    ['verify-generated:studio-snapshot', 'packages/studio-ui/test-fixtures/ec-backend.snapshot.json'],
-  ];
-  for (const [targetName, fixturePath] of expected) {
-    const target = targets[targetName];
-    assert.equal(target?.cache, true, `${targetName} must be cacheable`);
-    assert.ok(
-      (target?.outputs ?? []).includes(`{workspaceRoot}/${fixturePath}`),
-      `${targetName} must declare ${fixturePath} as an output so cache hits restore the verified file`,
-    );
-    const hasIndexInput = (target?.inputs ?? []).some(
-      (input) =>
-        typeof input === 'object' &&
-        input !== null &&
-        typeof input.runtime === 'string' &&
-        input.runtime.includes('git ls-files -s') &&
-        input.runtime.includes(fixturePath),
-    );
-    assert.equal(hasIndexInput, true, `${targetName} must hash git index state of ${fixturePath}`);
-  }
+
+  const openapi = targets['verify-generated:openapi'];
+  assert.equal(openapi?.cache, true, 'verify-generated:openapi must be cacheable');
+  assert.ok(
+    (openapi?.outputs ?? []).includes('{workspaceRoot}/examples/hello/generated/openapi.json'),
+    'verify-generated:openapi must declare its generated file as an output',
+  );
+  const hasOpenapiIndexInput = (openapi?.inputs ?? []).some(
+    (input) =>
+      typeof input === 'object' &&
+      input !== null &&
+      typeof input.runtime === 'string' &&
+      input.runtime.includes('git ls-files -s') &&
+      input.runtime.includes('examples/hello/generated/openapi.json'),
+  );
+  assert.equal(hasOpenapiIndexInput, true, 'verify-generated:openapi must hash git index state');
+
+  // Studio snapshot depends on an untracked integration lockfile (.zelt/locks/dist.yaml),
+  // so it must not replay cached passes.
+  const studio = targets['verify-generated:studio-snapshot'];
+  assert.equal(studio?.cache, false, 'verify-generated:studio-snapshot must remain uncached');
 });
 
 test('cached generated verification restores unstaged edits and fails on stale staged fixtures', async (t) => {
@@ -160,8 +205,12 @@ test('cached generated verification restores unstaged edits and fails on stale s
   writeFileSync(fixture, 'expected\n');
   success(spawnSync('git', ['add', 'generated.txt'], { cwd: root, encoding: 'utf8', env: gitEnv }));
 
-  const cached = /nx run generated-cache-probe:verify-generated\s+\[(?:local cache|existing outputs match the cache[^\]]*)\]/;
-  const verify = () => runNx(root, ['run', 'generated-cache-probe:verify-generated', '--outputStyle=static']);
+  const cached =
+    /nx run generated-cache-probe:verify-generated\s+\[(?:local cache|existing outputs match the cache[^\]]*)\]/;
+  const verify = () =>
+    runNx(root, ['run', 'generated-cache-probe:verify-generated', '--outputStyle=static'], {
+      isolatedGit: true,
+    });
 
   await t.test('unstaged edits do not survive a cached hit', () => {
     writeFileSync(fixture, 'unstaged-drift\n');
@@ -178,7 +227,11 @@ test('cached generated verification restores unstaged edits and fails on stale s
     writeFileSync(fixture, 'stale-staged\n');
     success(spawnSync('git', ['add', 'generated.txt'], { cwd: root, encoding: 'utf8', env: gitEnv }));
     const res = verify();
-    assert.notEqual(res.status, 0);
+    assert.equal(res.error, undefined);
+    assert.equal(res.status, 1);
+    const output = stripVTControlCharacters(res.stdout + res.stderr);
+    assert.match(output, /-stale-staged/);
+    assert.match(output, /\+expected/);
   });
 });
 
@@ -269,7 +322,8 @@ test('test-only edits preserve downstream build, typecheck, and test caches whil
   utimesSync(producerSrc, initialTime, initialTime);
   utimesSync(producerTest, initialTime, initialTime);
 
-  const runMany = (targets) => success(runNx(root, ['run-many', '-t', targets, '--outputStyle=static']));
+  const runMany = (targets) =>
+    success(runNx(root, ['run-many', '-t', targets, '--outputStyle=static'], { isolatedGit: true }));
 
   // Prime caches
   runMany('build,typecheck,test');

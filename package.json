@@ -214,6 +214,9 @@
           "{workspaceRoot}/examples/*/vitest.config.ts",
           "{workspaceRoot}/website/package.json",
           {
+            "runtime": "git ls-files --cached --others --exclude-standard 'packages/*/**/*.test.*' 'packages/*/**/*.spec.*' 'examples/*/**/*.test.*' 'examples/*/**/*.spec.*'"
+          },
+          {
             "input": "production",
             "projects": [
               "@zeltjs/*"
@@ -405,10 +408,8 @@
         "options": {
           "command": "./scripts/verify-generated-studio-snapshot.sh --prepared"
         },
-        "cache": true,
-        "outputs": [
-          "{workspaceRoot}/packages/studio-ui/test-fixtures/ec-backend.snapshot.json"
-        ],
+        "cache": false,
+        "outputs": [],
         "dependsOn": [
           {
             "projects": [
@@ -422,35 +423,6 @@
             ],
             "target": "distribution"
           }
-        ],
-        "inputs": [
-          "sharedGlobals",
-          "{workspaceRoot}/scripts/verify-generated-studio-snapshot.sh",
-          "{workspaceRoot}/scripts/pack-distribution.mjs",
-          "{workspaceRoot}/scripts/prepare-integration-deps.mjs",
-          "{workspaceRoot}/integration/scripts/switch-mode.sh",
-          "{workspaceRoot}/integration/ec-backend/src/**/*",
-          "{workspaceRoot}/integration/ec-backend/e2e/**/*",
-          "{workspaceRoot}/integration/ec-backend/package.extra.json",
-          "{workspaceRoot}/integration/ec-backend/tsconfig.json",
-          "{workspaceRoot}/packages/studio-ui/ec-backend.extract.json",
-          "{workspaceRoot}/packages/studio-ui/test-fixtures/ec-backend.snapshot.json",
-          {
-            "input": "production",
-            "projects": [
-              "@zeltjs/*"
-            ]
-          },
-          {
-            "dependentTasksOutputFiles": "**/dist/**/*"
-          },
-          {
-            "dependentTasksOutputFiles": "**/.artifacts/current.json"
-          },
-          {
-            "runtime": "git ls-files -s packages/studio-ui/test-fixtures/ec-backend.snapshot.json"
-          },
-          "toolchain"
         ]
       }
     }
