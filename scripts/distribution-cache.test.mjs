@@ -18,12 +18,20 @@ const success = (result) => {
   return stripVTControlCharacters(result.stdout);
 };
 
+const cleanEnv = (extra = {}) => {
+  const env = { ...process.env, ...extra };
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'NX_SKIP_NX_CACHE', 'NX_DISABLE_NX_CACHE']) {
+    delete env[key];
+  }
+  return env;
+};
+
 test('distribution caches track the actual prerequisite build output', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'zelt-distribution-cache-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   success(spawnSync('git', ['init', '--quiet', '--initial-branch=main'], {
     cwd: root, encoding: 'utf8',
-    env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined },
+    env: cleanEnv(),
   }));
   const project = join(root, 'packages', 'probe');
   mkdirSync(project, { recursive: true });
@@ -58,7 +66,7 @@ test('distribution caches track the actual prerequisite build output', async (t)
     join(nxDirectory, nxManifest.bin.nx), 'run', 'distribution-probe:distribution', '--outputStyle=static',
   ], {
     cwd: root, encoding: 'utf8', timeout: 60000,
-    env: { ...process.env, NX_DAEMON: 'false', NX_ISOLATE_PLUGINS: 'false', npm_config_offline: 'true' },
+    env: cleanEnv({ NX_DAEMON: 'false', NX_ISOLATE_PLUGINS: 'false', CI: 'true', npm_config_offline: 'true' }),
   }));
   const archived = () => success(spawnSync('tar', [
     '-xOf', join(project, '.artifacts', 'current.tgz'), 'package/dist/index.js',

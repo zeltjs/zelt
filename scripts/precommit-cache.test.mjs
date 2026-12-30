@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -81,7 +80,7 @@ test('Nx test targets cover every test project collected by root Vitest', () => 
   for (const parent of ['packages', 'examples']) {
     for (const entry of readdirSync(join(workspace, parent)).sort()) {
       const dir = join(workspace, parent, entry);
-      if (existsSync(join(dir, 'vitest.config.ts'))) {
+      if (readdirSync(dir).some((file) => /^vitest\.config\./.test(file))) {
         discoveredDirs.add(`${parent}/${entry}`);
       }
     }
@@ -355,5 +354,79 @@ test('test-only edits preserve downstream build, typecheck, and test caches whil
     assert.doesNotMatch(out, cached('consumer:build'));
     assert.doesNotMatch(out, cached('consumer:typecheck'));
     assert.doesNotMatch(out, cached('consumer:test'));
+  });
+});
+
+test('runtime-contracts cache invalidates when adding tests to configless projects at root or under src/', async (t) => {
+  const rootManifest = JSON.parse(readFileSync(join(workspace, 'package.json'), 'utf8'));
+  const runtimeInputs = rootManifest.nx?.targets?.['test:runtime-contracts']?.inputs ?? [];
+  const testDiscoveryInput = runtimeInputs.find(
+    (input) =>
+      typeof input === 'object' &&
+      input !== null &&
+      typeof input.runtime === 'string' &&
+      input.runtime.includes('git ls-files'),
+  );
+  assert.ok(testDiscoveryInput, 'test:runtime-contracts must declare a git ls-files runtime input');
+
+  const root = createTempWorkspace(t, 'precommit-test-discovery-');
+  initGit(root);
+  symlinkSync(
+    join(workspace, 'node_modules'),
+    join(root, 'node_modules'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+  copyFileSync(join(workspace, 'nx.json'), join(root, 'nx.json'));
+  copyFileSync(join(workspace, 'pnpm-lock.yaml'), join(root, 'pnpm-lock.yaml'));
+  writeJson(join(root, 'tsconfig.json'), {});
+  writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n  - examples/*\n');
+  writeFileSync(join(root, '.gitignore'), 'node_modules/\n.nx/\n');
+
+  const pkgDir = join(root, 'packages', 'no-config');
+  const exampleDir = join(root, 'examples', 'no-config');
+  mkdirSync(join(pkgDir, 'src'), { recursive: true });
+  mkdirSync(exampleDir, { recursive: true });
+  writeJson(join(pkgDir, 'package.json'), { name: '@zeltjs/no-config', version: '0.0.0' });
+  writeJson(join(exampleDir, 'package.json'), { name: '@examples/no-config', version: '0.0.0' });
+  writeJson(join(root, 'package.json'), {
+    name: 'discovery-probe',
+    private: true,
+    packageManager: 'pnpm@10.33.0',
+    devDependencies: { nx: nxManifest.version },
+    nx: {
+      includedScripts: [],
+      targets: {
+        check: {
+          executor: 'nx:run-commands',
+          options: { command: "node -e \"console.log('checked')\"" },
+          cache: true,
+          outputs: [],
+          inputs: ['sharedGlobals', testDiscoveryInput],
+        },
+      },
+    },
+  });
+
+  const cached =
+    /nx run discovery-probe:check\s+\[(?:local cache|existing outputs match the cache[^\]]*)\]/;
+  const runCheck = () =>
+    success(
+      runNx(root, ['run', 'discovery-probe:check', '--outputStyle=static'], { isolatedGit: true }),
+    );
+
+  // Prime and confirm warm cache hit.
+  runCheck();
+  assert.match(runCheck(), cached);
+
+  await t.test('adding a test file directly under a configless example root invalidates cache', () => {
+    writeFileSync(join(exampleDir, 'regression.test.ts'), 'export const x = 1;\n');
+    assert.doesNotMatch(runCheck(), cached);
+    assert.match(runCheck(), cached);
+  });
+
+  await t.test('adding a spec file under src/ in a configless package invalidates cache', () => {
+    writeFileSync(join(pkgDir, 'src', 'nested.spec.ts'), 'export const y = 1;\n');
+    assert.doesNotMatch(runCheck(), cached);
+    assert.match(runCheck(), cached);
   });
 });

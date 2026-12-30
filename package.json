@@ -209,12 +209,12 @@
           "{workspaceRoot}/nx.json",
           "{workspaceRoot}/scripts/**/*",
           "{workspaceRoot}/packages/*/package.json",
-          "{workspaceRoot}/packages/*/vitest.config.ts",
+          "{workspaceRoot}/packages/*/vitest.config.*",
           "{workspaceRoot}/examples/*/package.json",
-          "{workspaceRoot}/examples/*/vitest.config.ts",
+          "{workspaceRoot}/examples/*/vitest.config.*",
           "{workspaceRoot}/website/package.json",
           {
-            "runtime": "git ls-files --cached --others --exclude-standard 'packages/*/**/*.test.*' 'packages/*/**/*.spec.*' 'examples/*/**/*.test.*' 'examples/*/**/*.spec.*'"
+            "runtime": "git ls-files --cached --others --exclude-standard ':(glob)packages/*/**/*.test.*' ':(glob)packages/*/**/*.spec.*' ':(glob)packages/*/**/*.e2e-spec.*' ':(glob)examples/*/**/*.test.*' ':(glob)examples/*/**/*.spec.*' ':(glob)examples/*/**/*.e2e-spec.*'"
           },
           {
             "input": "production",
