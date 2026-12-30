@@ -56,6 +56,21 @@ pnpm add @zeltjs/decorator-metadata
 
 ## Usage
 
+### Standard decorators with TypeScript
+
+When running JavaScript emitted by `tsc` with standard method or field decorators,
+initialize `Symbol.metadata` before evaluating any decorated class. On Node.js
+you can preload this file with `node --import ./metadata.mjs build/main.js`.
+
+```js
+// metadata.mjs
+Symbol.metadata ??= Symbol('Symbol.metadata');
+```
+
+Without a metadata object, Zelt throws a `TypeError` at class definition time
+identifying the member it could not register. Legacy `experimentalDecorators`
+and class-only decorators do not require this setup.
+
 ### Runtime API — `create*`
 
 Create decorators that capture metadata at definition time:

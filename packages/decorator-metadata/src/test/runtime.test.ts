@@ -752,6 +752,22 @@ describe('create* options', () => {
     });
   });
 
+  it('rejects a TC39 method at decoration time when metadata is unavailable', () => {
+    const apply = createMethodDecorator({ decorator: 'Get' });
+    const context = { kind: 'method', name: 'greet', metadata: undefined };
+    expect(() => Reflect.apply(apply, undefined, [() => {}, context])).toThrow(
+      /method.*greet.*Symbol\.metadata/,
+    );
+  });
+
+  it('rejects a TC39 field without metadata and identifies symbol keys', () => {
+    const apply = createPropertyDecorator({ decorator: 'Column' });
+    const context = { kind: 'field', name: Symbol('id') };
+    expect(() => Reflect.apply(apply, undefined, [undefined, context])).toThrow(
+      /field.*Symbol\(id\).*Symbol\.metadata/,
+    );
+  });
+
   it('createPropertyDecorator saves metadata', () => {
     const Container = () => createClassDecorator({ decorator: 'Container' });
     const Column = (opts?: { nullable?: boolean }) =>

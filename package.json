@@ -28,7 +28,7 @@
     "verify:tinyjs": "node scripts/verify-tinyjs-desktop.mjs",
     "test:runtime-contracts": "node --test scripts/verify-decorator-positions.test.mjs scripts/verify-dist-runtime-contracts.test.mjs scripts/verify-dist-tree-shaking.test.mjs scripts/pure-class-decorators.test.mjs scripts/verify-portable-context.test.mjs scripts/resolve-txiki-runtime.test.mjs scripts/prepare-integration-deps.test.mjs scripts/typecheck-project.test.mjs scripts/verify-inspection-entries.test.mjs scripts/lint-policy.test.mjs",
     "typecheck": "node scripts/typecheck-workspace.mjs",
-    "precommit": "vp run --cache @zeltjs/eslint-plugin#build && pnpm format:check && lint-staged && pnpm run build && vp run --cache -F '@zeltjs/*' distribution && node scripts/typecheck-workspace.mjs --precommit && vp run validation && vp run suite && pnpm verify-generated:openapi && pnpm verify-generated:studio-snapshot --prepared && pnpm check:no-neverthrow-leak && pnpm exec precommit-verify save",
+    "precommit": "vp run --cache @zeltjs/eslint-plugin#build && pnpm format:check && lint-staged && pnpm run build && node scripts/typecheck-workspace.mjs --precommit && vp run validation && vp run suite && pnpm verify-generated:openapi && pnpm verify-generated:studio-snapshot --prepared && pnpm check:no-neverthrow-leak && pnpm exec precommit-verify save",
     "prepare": "pnpx lefthook install",
     "codepolicy:diff": "time codepolicy --filter=diff 2>&1 | tee codepolicy.diff.log",
     "throw-trace": "./scripts/throw-trace.sh",
@@ -38,7 +38,7 @@
     "verify-generated:openapi": "pnpm --filter @examples/hello generate:openapi && git diff --exit-code -- examples/hello/generated/openapi.json",
     "verify-generated:studio-snapshot": "./scripts/verify-generated-studio-snapshot.sh",
     "lint:packages": "vp run --cache @zeltjs/eslint-plugin#build && vp run --concurrency-limit 2 -F '@zeltjs/*' -F '@examples/*' lint",
-    "distribution": "vp run --cache -F '@zeltjs/*' build && vp run --cache -F '@zeltjs/*' distribution",
+    "prepare:package-smoke": "node scripts/prepare-package-smoke.mjs",
     "test:cold-cli": "node --test scripts/verify-workspace-cli-bins.test.mjs"
   },
   "devDependencies": {

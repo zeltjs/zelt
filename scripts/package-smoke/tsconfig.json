@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "outDir": "build",
+    "rootDir": ".",
+    "module": "NodeNext",
+    "target": "ES2022",
+    "strict": true,
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node"]
+  },
+  "files": ["app.ts", "request.ts", "require.cts", "zelt.config.ts", "generated/app-type.ts"]
+}

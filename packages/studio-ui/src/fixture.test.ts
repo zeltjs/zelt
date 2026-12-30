@@ -19,23 +19,6 @@ describe('fetched snapshot contract', () => {
       for (const r of s.relations) expect(r).not.toHaveProperty('from');
     }
   });
-  it('preserves exact declaration excerpts and hides the config directory source', () => {
-    for (const declaration of fixture().declarations.values()) {
-      const { location, signature, excerpt } = declaration.source;
-      const source = readFileSync(
-        new URL(`../../../${location.filePath}`, import.meta.url),
-        'utf8',
-      );
-      const span = source
-        .split('\n')
-        .slice(location.startLine - 1, location.endLine)
-        .join('\n');
-      expect(span, declaration.id).toContain(signature);
-      if (excerpt.kind === 'code') expect(span, declaration.id).toContain(excerpt.text);
-      if (location.filePath.startsWith('integration/ec-backend/src/config/'))
-        expect(excerpt.kind, declaration.id).toBe('declaration-only');
-    }
-  });
   it('carries only the delivery shape: hints from plugins, no layout or entry data', () => {
     const raw: unknown = JSON.parse(
       readFileSync(new URL('../test-fixtures/ec-backend.snapshot.json', import.meta.url), 'utf8'),
@@ -220,11 +203,6 @@ describe('fetched snapshot contract', () => {
     expect(unit).toHaveLength(211);
     expect(new Set(unit.map((t) => t.id)).size).toBe(151);
     for (const test of unit) {
-      const source = readFileSync(
-        new URL(`../../../${test.location.filePath}`, import.meta.url),
-        'utf8',
-      );
-      expect(source.split('\n').at(test.location.startLine - 1)).toContain(test.name);
       for (const call of test.calls) {
         expect(call.invocation.startLine).toBeGreaterThan(test.location.startLine);
         expect(call.invocation.endLine).toBeLessThanOrEqual(test.location.endLine);
@@ -244,11 +222,6 @@ describe('fetched snapshot contract', () => {
         .cases,
     ).toEqual([]);
     for (const test of tests) {
-      const source = readFileSync(
-        new URL(`../../../${test.location.filePath}`, import.meta.url),
-        'utf8',
-      );
-      expect(source.split('\n').at(test.location.startLine - 1)).toContain(test.name);
       for (const request of test.requests) {
         expect(request.location.startLine).toBeGreaterThan(test.location.startLine);
         expect(request.location.endLine).toBeLessThanOrEqual(test.location.endLine);

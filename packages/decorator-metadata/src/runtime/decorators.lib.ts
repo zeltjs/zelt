@@ -152,15 +152,25 @@ type MethodHandler = (info: MethodInfo) => void;
 const toDecoratedMethod = (v: unknown): DecoratedMethod | undefined =>
   typeof v === 'function' ? toUnknownCallable(v) : undefined;
 
+/** @throws {TypeError} Standard member decorators have no prototype to use as a fallback key. */
+const memberKey = (ctx: MethodContext | FieldContext, name: string | symbol): object => {
+  const key = asObject(ctx.metadata);
+  if (key) return key;
+  throw new TypeError(
+    `Zelt cannot register ${ctx.kind} "${String(name)}": decorator metadata is unavailable. ` +
+      'Initialize Symbol.metadata before importing modules that define decorated classes.',
+  );
+};
+
+/** @throws {TypeError} */
 const applyMethodContext = (
   handler: MethodHandler,
   target: unknown,
   ctx: MethodContext,
 ): undefined => {
   if (typeof ctx.name !== 'string' && typeof ctx.name !== 'symbol') return undefined;
-  if (!ctx.metadata) return undefined;
   handler({
-    classKey: ctx.metadata,
+    classKey: memberKey(ctx, ctx.name),
     name: ctx.name,
     isStatic: ctx.static ?? false,
     method: toDecoratedMethod(target),
@@ -198,6 +208,7 @@ const adaptMethodContext = (handler: MethodHandler): MethodDecoratorFn => {
     propertyKey: string | symbol,
     descriptor?: PropertyDescriptor,
   ): void;
+  /** @throws {TypeError} */
   function decorate(...args: unknown[]): unknown {
     const target = args[0];
     const contextOrName = args[1];
@@ -212,10 +223,10 @@ const adaptMethodContext = (handler: MethodHandler): MethodDecoratorFn => {
 
 type PropertyHandler = (classKey: object, name: string | symbol, isStatic: boolean) => void;
 
+/** @throws {TypeError} */
 const applyFieldContext = (handler: PropertyHandler, ctx: FieldContext): undefined => {
   if (typeof ctx.name !== 'string' && typeof ctx.name !== 'symbol') return undefined;
-  if (!ctx.metadata) return undefined;
-  handler(ctx.metadata, ctx.name, ctx.static ?? false);
+  handler(memberKey(ctx, ctx.name), ctx.name, ctx.static ?? false);
   return undefined;
 };
 
@@ -234,6 +245,7 @@ const applyLegacyProperty = (
 const adaptPropertyContext = (handler: PropertyHandler): PropertyDecoratorFn => {
   function decorate(value: undefined, context: ClassFieldDecoratorContext): void;
   function decorate(target: object, propertyKey: string | symbol): void;
+  /** @throws {TypeError} */
   function decorate(...args: unknown[]): unknown {
     const target = args[0];
     const contextOrName = args[1];
