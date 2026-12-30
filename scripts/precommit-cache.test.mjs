@@ -12,38 +12,81 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
 const workspace = fileURLToPath(new URL('../', import.meta.url));
+const temporaryRoot = join(workspace, '.tmp');
 const nxDirectory = join(workspace, 'node_modules', 'nx');
 const nxManifest = JSON.parse(readFileSync(join(nxDirectory, 'package.json'), 'utf8'));
+const nxBin = join(nxDirectory, nxManifest.bin.nx);
 const writeJson = (file, value) => writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
+const runNx = (cwd, args) =>
+  spawnSync(process.execPath, [nxBin, ...args], {
+    cwd,
+    encoding: 'utf8',
+    timeout: 60000,
+    env: { ...process.env, NX_DAEMON: 'false', NX_ISOLATE_PLUGINS: 'false', CI: 'true' },
+  });
 const success = (result) => {
   assert.equal(result.error, undefined, result.stdout + result.stderr);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   return stripVTControlCharacters(result.stdout);
 };
+const createTempWorkspace = (t, prefix) => {
+  mkdirSync(temporaryRoot, { recursive: true });
+  const root = mkdtempSync(join(temporaryRoot, prefix));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+};
+const initGit = (cwd) =>
+  success(
+    spawnSync('git', ['init', '--quiet', '--initial-branch=main'], {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined },
+    }),
+  );
+const gitEnv = {
+  ...process.env,
+  GIT_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_INDEX_FILE: undefined,
+  GIT_AUTHOR_NAME: 'Test',
+  GIT_AUTHOR_EMAIL: 'test@example.com',
+  GIT_COMMITTER_NAME: 'Test',
+  GIT_COMMITTER_EMAIL: 'test@example.com',
+};
 
-test('every vitest workspace project defines a cached Nx test target', () => {
-  const missing = [];
+test('Nx test targets cover every Vitest workspace project', () => {
+  const vitestProjects = [];
   for (const parent of ['packages', 'examples']) {
     for (const entry of readdirSync(join(workspace, parent)).sort()) {
       const dir = join(workspace, parent, entry);
       if (!existsSync(join(dir, 'vitest.config.ts'))) continue;
       const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-      if (typeof manifest.scripts?.test !== 'string') {
-        missing.push(`${parent}/${entry}`);
-      }
+      vitestProjects.push(manifest.name);
+      assert.match(
+        manifest.scripts?.test ?? '',
+        /\bvitest\s+run\b/,
+        `${manifest.name} test script must run vitest`,
+      );
     }
   }
+
+  const nxTestProjects = new Set(
+    success(runNx(workspace, ['show', 'projects', '--with-target=test']))
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean),
+  );
+  const missing = vitestProjects.filter((name) => !nxTestProjects.has(name));
   assert.deepEqual(missing, []);
 });
 
-test('generated verification targets track git index state for their fixtures', () => {
+test('generated verification targets declare cached outputs and git index tracking', () => {
   const manifest = JSON.parse(readFileSync(join(workspace, 'package.json'), 'utf8'));
   const targets = manifest.nx?.targets ?? {};
   const expected = [
@@ -53,6 +96,10 @@ test('generated verification targets track git index state for their fixtures', 
   for (const [targetName, fixturePath] of expected) {
     const target = targets[targetName];
     assert.equal(target?.cache, true, `${targetName} must be cacheable`);
+    assert.ok(
+      (target?.outputs ?? []).includes(`{workspaceRoot}/${fixturePath}`),
+      `${targetName} must declare ${fixturePath} as an output so cache hits restore the verified file`,
+    );
     const hasIndexInput = (target?.inputs ?? []).some(
       (input) =>
         typeof input === 'object' &&
@@ -65,17 +112,79 @@ test('generated verification targets track git index state for their fixtures', 
   }
 });
 
-test('test-only edits preserve downstream build, typecheck, and test caches while production edits invalidate them', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'zelt-precommit-cache-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-
-  success(
-    spawnSync('git', ['init', '--quiet', '--initial-branch=main'], {
-      cwd: root,
-      encoding: 'utf8',
-      env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined },
-    }),
+test('cached generated verification restores unstaged edits and fails on stale staged fixtures', async (t) => {
+  const root = createTempWorkspace(t, 'precommit-generated-cache-');
+  initGit(root);
+  symlinkSync(
+    join(workspace, 'node_modules'),
+    join(root, 'node_modules'),
+    process.platform === 'win32' ? 'junction' : 'dir',
   );
+  copyFileSync(join(workspace, 'nx.json'), join(root, 'nx.json'));
+  copyFileSync(join(workspace, 'pnpm-lock.yaml'), join(root, 'pnpm-lock.yaml'));
+  writeJson(join(root, 'tsconfig.json'), {});
+  writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages: []\n');
+  writeFileSync(join(root, '.gitignore'), 'node_modules/\n.nx/\n');
+  writeFileSync(
+    join(root, 'verify.mjs'),
+    "import { writeFileSync } from 'node:fs';\n" +
+      "import { spawnSync } from 'node:child_process';\n" +
+      "writeFileSync('generated.txt', 'expected\\n');\n" +
+      "const r = spawnSync('git', ['diff', '--exit-code', '--', 'generated.txt'], { stdio: 'inherit' });\n" +
+      'process.exit(r.status ?? 1);\n',
+  );
+  writeJson(join(root, 'package.json'), {
+    name: 'generated-cache-probe',
+    private: true,
+    packageManager: 'pnpm@10.33.0',
+    devDependencies: { nx: nxManifest.version },
+    nx: {
+      includedScripts: [],
+      targets: {
+        'verify-generated': {
+          executor: 'nx:run-commands',
+          options: { command: 'node verify.mjs' },
+          cache: true,
+          outputs: ['{workspaceRoot}/generated.txt'],
+          inputs: [
+            'sharedGlobals',
+            '{workspaceRoot}/verify.mjs',
+            { runtime: 'git ls-files -s generated.txt' },
+          ],
+        },
+      },
+    },
+  });
+
+  const fixture = join(root, 'generated.txt');
+  writeFileSync(fixture, 'expected\n');
+  success(spawnSync('git', ['add', 'generated.txt'], { cwd: root, encoding: 'utf8', env: gitEnv }));
+
+  const cached = /nx run generated-cache-probe:verify-generated\s+\[(?:local cache|existing outputs match the cache[^\]]*)\]/;
+  const verify = () => runNx(root, ['run', 'generated-cache-probe:verify-generated', '--outputStyle=static']);
+
+  await t.test('unstaged edits do not survive a cached hit', () => {
+    writeFileSync(fixture, 'unstaged-drift\n');
+    success(verify());
+    assert.equal(readFileSync(fixture, 'utf8'), 'expected\n');
+
+    writeFileSync(fixture, 'unstaged-drift\n');
+    const out = success(verify());
+    assert.match(out, cached);
+    assert.equal(readFileSync(fixture, 'utf8'), 'expected\n');
+  });
+
+  await t.test('staging a stale fixture invalidates cache and fails verification', () => {
+    writeFileSync(fixture, 'stale-staged\n');
+    success(spawnSync('git', ['add', 'generated.txt'], { cwd: root, encoding: 'utf8', env: gitEnv }));
+    const res = verify();
+    assert.notEqual(res.status, 0);
+  });
+});
+
+test('test-only edits preserve downstream build, typecheck, and test caches while production edits invalidate them', async (t) => {
+  const root = createTempWorkspace(t, 'precommit-cache-');
+  initGit(root);
 
   const producer = join(root, 'packages', 'producer');
   const consumer = join(root, 'packages', 'consumer');
@@ -160,19 +269,7 @@ test('test-only edits preserve downstream build, typecheck, and test caches whil
   utimesSync(producerSrc, initialTime, initialTime);
   utimesSync(producerTest, initialTime, initialTime);
 
-  const runMany = (targets) =>
-    success(
-      spawnSync(
-        process.execPath,
-        [join(nxDirectory, nxManifest.bin.nx), 'run-many', '-t', targets, '--outputStyle=static'],
-        {
-          cwd: root,
-          encoding: 'utf8',
-          timeout: 60000,
-          env: { ...process.env, NX_DAEMON: 'false', NX_ISOLATE_PLUGINS: 'false', CI: 'true' },
-        },
-      ),
-    );
+  const runMany = (targets) => success(runNx(root, ['run-many', '-t', targets, '--outputStyle=static']));
 
   // Prime caches
   runMany('build,typecheck,test');

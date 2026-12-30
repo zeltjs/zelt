@@ -21,7 +21,7 @@ export class RedisTestContainerConfig extends RedisConfig implements Lifecycle {
   }
 
   protected get image(): string {
-    return 'redis:7-alpine';
+    return 'redis:7.4.8-alpine';
   }
 
   async startup(): Promise<void> {

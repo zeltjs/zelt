@@ -89,9 +89,13 @@
         ],
         "inputs": [
           "sharedGlobals",
-          "{workspaceRoot}/*.{ts,tsx}",
           "{workspaceRoot}/eslint.config.mjs",
           "{workspaceRoot}/oxlintrc.json",
+          "{workspaceRoot}/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+          "!{workspaceRoot}/website/**/*",
+          "!{workspaceRoot}/scripts/**/*",
+          "!{workspaceRoot}/integration/**/*",
+          "!{workspaceRoot}/docs/superpowers/**/*",
           {
             "input": "default",
             "projects": [
@@ -120,12 +124,10 @@
         "inputs": [
           "sharedGlobals",
           "{workspaceRoot}/dependency-cruiser.config.cjs",
-          {
-            "input": "production",
-            "projects": [
-              "@zeltjs/core"
-            ]
-          },
+          "{workspaceRoot}/packages/core/src/**/*",
+          "!{workspaceRoot}/packages/core/src/**/*.test.ts",
+          "{workspaceRoot}/packages/core/package.json",
+          "{workspaceRoot}/packages/core/tsconfig.json",
           "toolchain"
         ]
       },
@@ -168,12 +170,9 @@
         "inputs": [
           "sharedGlobals",
           "{workspaceRoot}/scripts/throw-trace.sh",
-          {
-            "input": "production",
-            "projects": [
-              "@zeltjs/*"
-            ]
-          },
+          "{workspaceRoot}/packages/**/*",
+          "!{workspaceRoot}/packages/**/*.test.ts",
+          "!{workspaceRoot}/packages/studio-ui/**/*.tsx",
           "toolchain"
         ]
       },
@@ -206,12 +205,14 @@
         ],
         "inputs": [
           "sharedGlobals",
+          "{workspaceRoot}/.npmrc",
           "{workspaceRoot}/nx.json",
           "{workspaceRoot}/scripts/**/*",
           "{workspaceRoot}/packages/*/package.json",
           "{workspaceRoot}/packages/*/vitest.config.ts",
           "{workspaceRoot}/examples/*/package.json",
           "{workspaceRoot}/examples/*/vitest.config.ts",
+          "{workspaceRoot}/website/package.json",
           {
             "input": "production",
             "projects": [
@@ -365,7 +366,9 @@
           "script": "verify-generated:openapi"
         },
         "cache": true,
-        "outputs": [],
+        "outputs": [
+          "{workspaceRoot}/examples/hello/generated/openapi.json"
+        ],
         "dependsOn": [
           {
             "projects": [
@@ -403,7 +406,9 @@
           "command": "./scripts/verify-generated-studio-snapshot.sh --prepared"
         },
         "cache": true,
-        "outputs": [],
+        "outputs": [
+          "{workspaceRoot}/packages/studio-ui/test-fixtures/ec-backend.snapshot.json"
+        ],
         "dependsOn": [
           {
             "projects": [
