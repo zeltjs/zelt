@@ -240,7 +240,7 @@
           {
             "dependentTasksOutputFiles": "**/generated/**/*"
           },
-          "toolchain"
+          "vitest"
         ]
       },
       "verify-dist:runtime-contracts": {

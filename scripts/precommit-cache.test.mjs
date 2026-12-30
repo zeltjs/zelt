@@ -115,8 +115,8 @@ test('Nx test targets cover every test project collected by root Vitest', () => 
     vitestProjects.push(manifest.name);
     assert.match(
       manifest.scripts?.test ?? '',
-      /\bvitest\s+run\b/,
-      `${manifest.name} (${relDir}) test script must run vitest`,
+      /^(?:pnpm -w run test:prepare && )?vitest run$/,
+      `${manifest.name} (${relDir}) test script must run full vitest suite`,
     );
   }
 
@@ -357,9 +357,13 @@ test('test-only edits preserve downstream build, typecheck, and test caches whil
   });
 });
 
-test('runtime-contracts cache invalidates when adding tests to configless projects at root or under src/', async (t) => {
+test('runtime-contracts cache invalidates on root Vitest config edits and new configless project tests', async (t) => {
   const rootManifest = JSON.parse(readFileSync(join(workspace, 'package.json'), 'utf8'));
   const runtimeInputs = rootManifest.nx?.targets?.['test:runtime-contracts']?.inputs ?? [];
+  assert.ok(
+    runtimeInputs.includes('vitest'),
+    'test:runtime-contracts must include the vitest namedInput',
+  );
   const testDiscoveryInput = runtimeInputs.find(
     (input) =>
       typeof input === 'object' &&
@@ -371,13 +375,22 @@ test('runtime-contracts cache invalidates when adding tests to configless projec
 
   const root = createTempWorkspace(t, 'precommit-test-discovery-');
   initGit(root);
+  mkdirSync(join(root, 'scripts'));
   symlinkSync(
     join(workspace, 'node_modules'),
     join(root, 'node_modules'),
     process.platform === 'win32' ? 'junction' : 'dir',
   );
-  copyFileSync(join(workspace, 'nx.json'), join(root, 'nx.json'));
-  copyFileSync(join(workspace, 'pnpm-lock.yaml'), join(root, 'pnpm-lock.yaml'));
+  for (const file of [
+    'nx.json',
+    'pnpm-lock.yaml',
+    'vitest.config.ts',
+    'vitest.shared.ts',
+    'scripts/vitest.setup.ts',
+    'scripts/prepare-vitest.mjs',
+  ]) {
+    copyFileSync(join(workspace, file), join(root, file));
+  }
   writeJson(join(root, 'tsconfig.json'), {});
   writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n  - examples/*\n');
   writeFileSync(join(root, '.gitignore'), 'node_modules/\n.nx/\n');
@@ -401,11 +414,15 @@ test('runtime-contracts cache invalidates when adding tests to configless projec
           options: { command: "node -e \"console.log('checked')\"" },
           cache: true,
           outputs: [],
-          inputs: ['sharedGlobals', testDiscoveryInput],
+          inputs: ['sharedGlobals', 'vitest', testDiscoveryInput],
         },
       },
     },
   });
+
+  const vitestConfig = join(root, 'vitest.config.ts');
+  const initialTime = new Date();
+  utimesSync(vitestConfig, initialTime, initialTime);
 
   const cached =
     /nx run discovery-probe:check\s+\[(?:local cache|existing outputs match the cache[^\]]*)\]/;
@@ -417,6 +434,14 @@ test('runtime-contracts cache invalidates when adding tests to configless projec
   // Prime and confirm warm cache hit.
   runCheck();
   assert.match(runCheck(), cached);
+
+  await t.test('editing root vitest.config.ts invalidates cache', () => {
+    writeFileSync(vitestConfig, `${readFileSync(vitestConfig, 'utf8')}\n// changed\n`);
+    const changed = new Date(initialTime.getTime() + 2000);
+    utimesSync(vitestConfig, changed, changed);
+    assert.doesNotMatch(runCheck(), cached);
+    assert.match(runCheck(), cached);
+  });
 
   await t.test('adding a test file directly under a configless example root invalidates cache', () => {
     writeFileSync(join(exampleDir, 'regression.test.ts'), 'export const x = 1;\n');
