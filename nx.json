@@ -3,11 +3,11 @@
     "default": ["{projectRoot}/**/*", "sharedGlobals"],
     "production": [
       "default",
-      "!{projectRoot}/**/*.test.ts",
-      "!{projectRoot}/**/*.test.tsx",
-      "!{projectRoot}/**/*.spec.ts",
-      "!{projectRoot}/vitest.config.ts",
-      "!{projectRoot}/playwright.config.ts"
+      "!{projectRoot}/**/*.test.*",
+      "!{projectRoot}/**/*.spec.*",
+      "!{projectRoot}/**/*.e2e-spec.*",
+      "!{projectRoot}/vitest.config.*",
+      "!{projectRoot}/playwright.config.*"
     ],
     "sharedGlobals": [
       "{workspaceRoot}/package.json",
@@ -15,6 +15,12 @@
       "{workspaceRoot}/tsconfig.json",
       "{workspaceRoot}/pnpm-workspace.yaml"
     ],
+    "workspaceInstall": [
+      "sharedGlobals",
+      "{workspaceRoot}/.npmrc",
+      "{workspaceRoot}/**/package.json"
+    ],
+    "nxConfig": ["{workspaceRoot}/nx.json"],
     "toolchain": [
       {
         "runtime": "node --version"
@@ -22,12 +28,18 @@
     ],
     "buildTools": ["{workspaceRoot}/scripts/pure-class-decorators.mjs", "toolchain"],
     "vitest": [
-      "{workspaceRoot}/vitest.config.ts",
+      "{workspaceRoot}/vitest.config.*",
       "{workspaceRoot}/vitest.shared.ts",
       "{workspaceRoot}/scripts/vitest.setup.ts",
       "{workspaceRoot}/scripts/prepare-vitest.mjs",
       "toolchain"
-    ]
+    ],
+    "lintConfig": [
+      "{workspaceRoot}/eslint.config.mjs",
+      "{workspaceRoot}/oxlintrc.json",
+      "toolchain"
+    ],
+    "verificationScripts": ["{workspaceRoot}/scripts/**/*", "toolchain"]
   },
   "targetDefaults": {
     "build": {
@@ -59,13 +71,11 @@
         "default",
         "^production",
         { "dependentTasksOutputFiles": "**/dist/**/*" },
-        "{workspaceRoot}/eslint.config.mjs",
-        "{workspaceRoot}/oxlintrc.json",
+        "lintConfig",
         {
           "input": "production",
           "projects": ["@zeltjs/eslint-plugin"]
-        },
-        "toolchain"
+        }
       ],
       "outputs": []
     },

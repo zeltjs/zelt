@@ -59,7 +59,12 @@
             "dependentTasksOutputFiles": "**/dist/**/*"
           },
           "vitest",
-          "{workspaceRoot}/packages/studio-ui/ec-backend.extract.json"
+          {
+            "input": "production",
+            "projects": [
+              "@zeltjs/studio-ui"
+            ]
+          }
         ]
       }
     }

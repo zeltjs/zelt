@@ -63,16 +63,11 @@
             "dependentTasksOutputFiles": "**/dist/**/*"
           },
           "vitest",
-          "{workspaceRoot}/integration/ec-backend/src/**/*",
-          "{workspaceRoot}/integration/ec-backend/e2e/**/*",
+          "{workspaceRoot}/integration/ec-backend/**/*",
           {
             "input": "production",
             "projects": [
-              "@zeltjs/core",
-              "@zeltjs/auth-jwt",
-              "@zeltjs/kv",
-              "@zeltjs/eventbus",
-              "@zeltjs/rate-limit"
+              "@zeltjs/*"
             ]
           }
         ]

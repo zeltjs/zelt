@@ -4,7 +4,6 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -21,9 +20,6 @@ const temporaryRoot = join(workspace, '.tmp');
 const nxDirectory = join(workspace, 'node_modules', 'nx');
 const nxManifest = JSON.parse(readFileSync(join(nxDirectory, 'package.json'), 'utf8'));
 const nxBin = join(nxDirectory, nxManifest.bin.nx);
-const vitestDirectory = join(workspace, 'node_modules', 'vitest');
-const vitestManifest = JSON.parse(readFileSync(join(vitestDirectory, 'package.json'), 'utf8'));
-const vitestBin = join(vitestDirectory, vitestManifest.bin.vitest);
 
 const writeJson = (file, value) => writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
 
@@ -72,62 +68,26 @@ const gitEnv = cleanEnv({
 });
 
 const initGit = (cwd) =>
-  success(spawnSync('git', ['init', '--quiet', '--initial-branch=main'], { cwd, encoding: 'utf8', env: gitEnv }));
-
-test('Nx test targets cover every test project collected by root Vitest', () => {
-  const discoveredDirs = new Set();
-
-  for (const parent of ['packages', 'examples']) {
-    for (const entry of readdirSync(join(workspace, parent)).sort()) {
-      const dir = join(workspace, parent, entry);
-      if (readdirSync(dir).some((file) => /^vitest\.config\./.test(file))) {
-        discoveredDirs.add(`${parent}/${entry}`);
-      }
-    }
-  }
-
-  // Query root Vitest directly so projects without a dedicated vitest.config.ts
-  // cannot silently drop out of Nx execution when test files are added to them.
-  const vitestList = success(
-    spawnSync(process.execPath, [vitestBin, 'list', '--filesOnly'], {
-      cwd: workspace,
+  success(
+    spawnSync('git', ['init', '--quiet', '--initial-branch=main'], {
+      cwd,
       encoding: 'utf8',
-      timeout: 60000,
+      env: gitEnv,
     }),
   );
-  const listedFiles = vitestList
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  assert.ok(listedFiles.length > 0, 'root vitest list must collect workspace test files');
 
-  for (const line of listedFiles) {
-    const filePath = line.replace(/^\[[^\]]+\]\s+/, '');
-    const [parent, entry] = filePath.split('/');
-    if (parent === 'packages' || parent === 'examples') {
-      discoveredDirs.add(`${parent}/${entry}`);
-    }
-  }
-
-  const vitestProjects = [];
-  for (const relDir of [...discoveredDirs].sort()) {
-    const manifest = JSON.parse(readFileSync(join(workspace, relDir, 'package.json'), 'utf8'));
-    vitestProjects.push(manifest.name);
-    assert.match(
-      manifest.scripts?.test ?? '',
-      /^(?:pnpm -w run test:prepare && )?vitest run$/,
-      `${manifest.name} (${relDir}) test script must run full vitest suite`,
-    );
-  }
-
-  const nxTestProjects = new Set(
-    success(runNx(workspace, ['show', 'projects', '--with-target=test']))
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean),
+test('precommit runs uncached Vitest coverage check before Nx test execution', () => {
+  const manifest = JSON.parse(readFileSync(join(workspace, 'package.json'), 'utf8'));
+  const precommit = manifest.scripts?.precommit ?? '';
+  const coverageIndex = precommit.indexOf('pnpm run verify:test-coverage');
+  const nxTestIndex = precommit.search(/pnpm nx run-many -t test(?:\s|$)/);
+  assert.ok(coverageIndex >= 0, 'precommit must invoke pnpm run verify:test-coverage');
+  assert.ok(nxTestIndex > coverageIndex, 'verify:test-coverage must run before nx test');
+  assert.equal(
+    manifest.nx?.targets?.['verify:test-coverage'],
+    undefined,
+    'verify:test-coverage must stay uncached outside Nx',
   );
-  const missing = vitestProjects.filter((name) => !nxTestProjects.has(name));
-  assert.deepEqual(missing, []);
 });
 
 test('generated verification targets declare sound caching boundaries', () => {
@@ -357,52 +317,40 @@ test('test-only edits preserve downstream build, typecheck, and test caches whil
   });
 });
 
-test('runtime-contracts cache invalidates on root Vitest config edits and new configless project tests', async (t) => {
+test('workspaceInstall concept invalidates caches on .npmrc and any workspace manifest changes', async (t) => {
   const rootManifest = JSON.parse(readFileSync(join(workspace, 'package.json'), 'utf8'));
   const runtimeInputs = rootManifest.nx?.targets?.['test:runtime-contracts']?.inputs ?? [];
   assert.ok(
+    runtimeInputs.includes('workspaceInstall'),
+    'test:runtime-contracts must depend on the workspaceInstall concept',
+  );
+  assert.ok(
     runtimeInputs.includes('vitest'),
-    'test:runtime-contracts must include the vitest namedInput',
+    'test:runtime-contracts must depend on the vitest concept',
   );
-  const testDiscoveryInput = runtimeInputs.find(
-    (input) =>
-      typeof input === 'object' &&
-      input !== null &&
-      typeof input.runtime === 'string' &&
-      input.runtime.includes('git ls-files'),
-  );
-  assert.ok(testDiscoveryInput, 'test:runtime-contracts must declare a git ls-files runtime input');
 
-  const root = createTempWorkspace(t, 'precommit-test-discovery-');
+  const root = createTempWorkspace(t, 'precommit-install-concept-');
   initGit(root);
-  mkdirSync(join(root, 'scripts'));
   symlinkSync(
     join(workspace, 'node_modules'),
     join(root, 'node_modules'),
     process.platform === 'win32' ? 'junction' : 'dir',
   );
-  for (const file of [
-    'nx.json',
-    'pnpm-lock.yaml',
-    'vitest.config.ts',
-    'vitest.shared.ts',
-    'scripts/vitest.setup.ts',
-    'scripts/prepare-vitest.mjs',
-  ]) {
-    copyFileSync(join(workspace, file), join(root, file));
-  }
+  copyFileSync(join(workspace, 'nx.json'), join(root, 'nx.json'));
+  copyFileSync(join(workspace, 'pnpm-lock.yaml'), join(root, 'pnpm-lock.yaml'));
   writeJson(join(root, 'tsconfig.json'), {});
-  writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n  - examples/*\n');
+  writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - website\n');
   writeFileSync(join(root, '.gitignore'), 'node_modules/\n.nx/\n');
+  const npmrc = join(root, '.npmrc');
+  writeFileSync(npmrc, 'auto-install-peers=true\n');
 
-  const pkgDir = join(root, 'packages', 'no-config');
-  const exampleDir = join(root, 'examples', 'no-config');
-  mkdirSync(join(pkgDir, 'src'), { recursive: true });
-  mkdirSync(exampleDir, { recursive: true });
-  writeJson(join(pkgDir, 'package.json'), { name: '@zeltjs/no-config', version: '0.0.0' });
-  writeJson(join(exampleDir, 'package.json'), { name: '@examples/no-config', version: '0.0.0' });
+  const websiteDir = join(root, 'website');
+  mkdirSync(websiteDir, { recursive: true });
+  const websiteManifest = join(websiteDir, 'package.json');
+  writeJson(websiteManifest, { name: 'website', version: '0.0.0', dependencies: { a: '1.0.0' } });
+
   writeJson(join(root, 'package.json'), {
-    name: 'discovery-probe',
+    name: 'install-concept-probe',
     private: true,
     packageManager: 'pnpm@10.33.0',
     devDependencies: { nx: nxManifest.version },
@@ -414,43 +362,40 @@ test('runtime-contracts cache invalidates on root Vitest config edits and new co
           options: { command: "node -e \"console.log('checked')\"" },
           cache: true,
           outputs: [],
-          inputs: ['sharedGlobals', 'vitest', testDiscoveryInput],
+          inputs: ['workspaceInstall'],
         },
       },
     },
   });
 
-  const vitestConfig = join(root, 'vitest.config.ts');
   const initialTime = new Date();
-  utimesSync(vitestConfig, initialTime, initialTime);
+  utimesSync(npmrc, initialTime, initialTime);
+  utimesSync(websiteManifest, initialTime, initialTime);
 
   const cached =
-    /nx run discovery-probe:check\s+\[(?:local cache|existing outputs match the cache[^\]]*)\]/;
+    /nx run install-concept-probe:check\s+\[(?:local cache|existing outputs match the cache[^\]]*)\]/;
   const runCheck = () =>
     success(
-      runNx(root, ['run', 'discovery-probe:check', '--outputStyle=static'], { isolatedGit: true }),
+      runNx(root, ['run', 'install-concept-probe:check', '--outputStyle=static'], {
+        isolatedGit: true,
+      }),
     );
 
-  // Prime and confirm warm cache hit.
   runCheck();
   assert.match(runCheck(), cached);
 
-  await t.test('editing root vitest.config.ts invalidates cache', () => {
-    writeFileSync(vitestConfig, `${readFileSync(vitestConfig, 'utf8')}\n// changed\n`);
+  await t.test('editing .npmrc invalidates workspaceInstall cache', () => {
+    writeFileSync(npmrc, 'auto-install-peers=false\n');
     const changed = new Date(initialTime.getTime() + 2000);
-    utimesSync(vitestConfig, changed, changed);
+    utimesSync(npmrc, changed, changed);
     assert.doesNotMatch(runCheck(), cached);
     assert.match(runCheck(), cached);
   });
 
-  await t.test('adding a test file directly under a configless example root invalidates cache', () => {
-    writeFileSync(join(exampleDir, 'regression.test.ts'), 'export const x = 1;\n');
-    assert.doesNotMatch(runCheck(), cached);
-    assert.match(runCheck(), cached);
-  });
-
-  await t.test('adding a spec file under src/ in a configless package invalidates cache', () => {
-    writeFileSync(join(pkgDir, 'src', 'nested.spec.ts'), 'export const y = 1;\n');
+  await t.test('editing website/package.json invalidates workspaceInstall cache', () => {
+    writeJson(websiteManifest, { name: 'website', version: '0.0.0', dependencies: { a: '2.0.0' } });
+    const changed = new Date(initialTime.getTime() + 4000);
+    utimesSync(websiteManifest, changed, changed);
     assert.doesNotMatch(runCheck(), cached);
     assert.match(runCheck(), cached);
   });

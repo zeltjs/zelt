@@ -29,7 +29,8 @@
     "verify:tinyjs": "node scripts/verify-tinyjs-desktop.mjs",
     "test:runtime-contracts": "node --test scripts/verify-workspace-cli-bins.test.mjs scripts/verify-decorator-positions.test.mjs scripts/verify-dist-runtime-contracts.test.mjs scripts/verify-dist-tree-shaking.test.mjs scripts/pure-class-decorators.test.mjs scripts/verify-portable-context.test.mjs scripts/resolve-txiki-runtime.test.mjs scripts/prepare-integration-deps.test.mjs scripts/typecheck-project.test.mjs scripts/distribution-cache.test.mjs scripts/precommit-cache.test.mjs scripts/verify-inspection-entries.test.mjs",
     "typecheck": "node scripts/typecheck-workspace.mjs",
-    "precommit": "pnpm nx run @zeltjs/eslint-plugin:build && ./scripts/format-staged.sh && lint-staged && node scripts/typecheck-workspace.mjs --precommit && pnpm nx run-many -t throw-trace,lint:cycle,lint:core-layers,verify-dist,verify-dist:runtime-contracts,verify-dist:tree-shaking,check:no-neverthrow-leak --projects=zeltjs && pnpm nx run zeltjs:lint:eslint && oxlint . && pnpm nx run-many -t test:runtime-contracts,verify-generated:openapi,verify-generated:studio-snapshot --projects=zeltjs --parallel=1 && pnpm nx run website:verify:docs && pnpm nx run-many -t test --parallel=1 && npx precommit-verify save",
+    "precommit": "pnpm nx run @zeltjs/eslint-plugin:build && ./scripts/format-staged.sh && lint-staged && node scripts/typecheck-workspace.mjs --precommit && pnpm nx run-many -t throw-trace,lint:cycle,lint:core-layers,verify-dist,verify-dist:runtime-contracts,verify-dist:tree-shaking,check:no-neverthrow-leak --projects=zeltjs && pnpm nx run zeltjs:lint:eslint && oxlint . && pnpm nx run-many -t test:runtime-contracts,verify-generated:openapi,verify-generated:studio-snapshot --projects=zeltjs --parallel=1 && pnpm nx run website:verify:docs && pnpm run verify:test-coverage && pnpm nx run-many -t test --parallel=1 && npx precommit-verify save",
+    "verify:test-coverage": "node scripts/verify-test-coverage.mjs",
     "prepare": "pnpx lefthook install",
     "codepolicy:diff": "time codepolicy --filter=diff 2>&1 | tee codepolicy.diff.log",
     "throw-trace": "./scripts/throw-trace.sh",
@@ -89,9 +90,8 @@
         ],
         "inputs": [
           "sharedGlobals",
-          "{workspaceRoot}/eslint.config.mjs",
-          "{workspaceRoot}/oxlintrc.json",
-          "{workspaceRoot}/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+          "lintConfig",
+          "{workspaceRoot}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
           "!{workspaceRoot}/website/**/*",
           "!{workspaceRoot}/scripts/**/*",
           "!{workspaceRoot}/integration/**/*",
@@ -99,19 +99,13 @@
           {
             "input": "default",
             "projects": [
-              "@zeltjs/*"
-            ]
-          },
-          {
-            "input": "default",
-            "projects": [
+              "@zeltjs/*",
               "@examples/*"
             ]
           },
           {
             "dependentTasksOutputFiles": "**/dist/**/*"
-          },
-          "toolchain"
+          }
         ]
       },
       "lint:core-layers": {
@@ -124,10 +118,12 @@
         "inputs": [
           "sharedGlobals",
           "{workspaceRoot}/dependency-cruiser.config.cjs",
-          "{workspaceRoot}/packages/core/src/**/*",
-          "!{workspaceRoot}/packages/core/src/**/*.test.ts",
-          "{workspaceRoot}/packages/core/package.json",
-          "{workspaceRoot}/packages/core/tsconfig.json",
+          {
+            "input": "default",
+            "projects": [
+              "@zeltjs/core"
+            ]
+          },
           "toolchain"
         ]
       },
@@ -169,11 +165,13 @@
         "outputs": [],
         "inputs": [
           "sharedGlobals",
-          "{workspaceRoot}/scripts/throw-trace.sh",
-          "{workspaceRoot}/packages/**/*",
-          "!{workspaceRoot}/packages/**/*.test.ts",
-          "!{workspaceRoot}/packages/studio-ui/**/*.tsx",
-          "toolchain"
+          "verificationScripts",
+          {
+            "input": "default",
+            "projects": [
+              "@zeltjs/*"
+            ]
+          }
         ]
       },
       "test:runtime-contracts": {
@@ -204,18 +202,10 @@
           }
         ],
         "inputs": [
-          "sharedGlobals",
-          "{workspaceRoot}/.npmrc",
-          "{workspaceRoot}/nx.json",
-          "{workspaceRoot}/scripts/**/*",
-          "{workspaceRoot}/packages/*/package.json",
-          "{workspaceRoot}/packages/*/vitest.config.*",
-          "{workspaceRoot}/examples/*/package.json",
-          "{workspaceRoot}/examples/*/vitest.config.*",
-          "{workspaceRoot}/website/package.json",
-          {
-            "runtime": "git ls-files --cached --others --exclude-standard ':(glob)packages/*/**/*.test.*' ':(glob)packages/*/**/*.spec.*' ':(glob)packages/*/**/*.e2e-spec.*' ':(glob)examples/*/**/*.test.*' ':(glob)examples/*/**/*.spec.*' ':(glob)examples/*/**/*.e2e-spec.*'"
-          },
+          "workspaceInstall",
+          "nxConfig",
+          "vitest",
+          "verificationScripts",
           {
             "input": "production",
             "projects": [
@@ -239,8 +229,7 @@
           },
           {
             "dependentTasksOutputFiles": "**/generated/**/*"
-          },
-          "vitest"
+          }
         ]
       },
       "verify-dist:runtime-contracts": {
@@ -260,7 +249,7 @@
         ],
         "inputs": [
           "sharedGlobals",
-          "{workspaceRoot}/scripts/verify-dist-runtime-contracts.mjs",
+          "verificationScripts",
           {
             "input": "production",
             "projects": [
@@ -269,8 +258,7 @@
           },
           {
             "dependentTasksOutputFiles": "**/dist/**/*"
-          },
-          "toolchain"
+          }
         ]
       },
       "verify-dist": {
@@ -290,7 +278,7 @@
         ],
         "inputs": [
           "sharedGlobals",
-          "{workspaceRoot}/scripts/verify-dist-imports.mjs",
+          "verificationScripts",
           {
             "input": "production",
             "projects": [
@@ -299,8 +287,7 @@
           },
           {
             "dependentTasksOutputFiles": "**/dist/**/*"
-          },
-          "toolchain"
+          }
         ]
       },
       "verify-dist:tree-shaking": {
@@ -320,8 +307,7 @@
         ],
         "inputs": [
           "sharedGlobals",
-          "{workspaceRoot}/scripts/verify-dist-tree-shaking.mjs",
-          "{workspaceRoot}/scripts/tree-shaking-rules.mjs",
+          "verificationScripts",
           {
             "input": "production",
             "projects": [
@@ -330,8 +316,7 @@
           },
           {
             "dependentTasksOutputFiles": "**/dist/**/*"
-          },
-          "toolchain"
+          }
         ]
       },
       "check:no-neverthrow-leak": {
