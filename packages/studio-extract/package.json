@@ -48,5 +48,20 @@
   },
   "volta": {
     "extends": "../../package.json"
+  },
+  "nx": {
+    "targets": {
+      "test": {
+        "inputs": [
+          "default",
+          "^production",
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*"
+          },
+          "vitest",
+          "{workspaceRoot}/packages/studio-ui/ec-backend.extract.json"
+        ]
+      }
+    }
   }
 }

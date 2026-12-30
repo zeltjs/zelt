@@ -54,6 +54,17 @@
         "outputs": [
           "{projectRoot}/.typebuild/.tsbuildinfo"
         ]
+      },
+      "test": {
+        "inputs": [
+          "default",
+          "^production",
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*"
+          },
+          "vitest",
+          "{workspaceRoot}/integration/ec-backend/src/**/*"
+        ]
       }
     }
   }

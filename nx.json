@@ -1,7 +1,14 @@
 {
   "namedInputs": {
     "default": ["{projectRoot}/**/*", "sharedGlobals"],
-    "production": ["default", "!{projectRoot}/**/*.test.ts", "!{projectRoot}/vitest.config.ts"],
+    "production": [
+      "default",
+      "!{projectRoot}/**/*.test.ts",
+      "!{projectRoot}/**/*.test.tsx",
+      "!{projectRoot}/**/*.spec.ts",
+      "!{projectRoot}/vitest.config.ts",
+      "!{projectRoot}/playwright.config.ts"
+    ],
     "sharedGlobals": [
       "{workspaceRoot}/package.json",
       "{workspaceRoot}/pnpm-lock.yaml",
@@ -13,28 +20,32 @@
         "runtime": "node --version"
       }
     ],
-    "buildTools": ["{workspaceRoot}/scripts/pure-class-decorators.mjs", "toolchain"]
+    "buildTools": ["{workspaceRoot}/scripts/pure-class-decorators.mjs", "toolchain"],
+    "vitest": [
+      "{workspaceRoot}/vitest.config.ts",
+      "{workspaceRoot}/vitest.shared.ts",
+      "{workspaceRoot}/scripts/vitest.setup.ts",
+      "{workspaceRoot}/scripts/prepare-vitest.mjs",
+      "toolchain"
+    ]
   },
   "targetDefaults": {
     "build": {
       "cache": true,
       "dependsOn": ["^build"],
-      "inputs": ["default", "^default", "buildTools"],
+      "inputs": ["production", "^production", "buildTools"],
       "outputs": ["{projectRoot}/dist"]
     },
     "test": {
       "cache": true,
-      "dependsOn": ["build"],
+      "dependsOn": ["build", "^build"],
       "inputs": [
         "default",
-        "^default",
-        "{workspaceRoot}/vitest.config.ts",
-        "{workspaceRoot}/vitest.shared.ts",
-        "{workspaceRoot}/scripts/prepare-vitest.mjs",
-        {
-          "runtime": "node --version"
-        }
-      ]
+        "^production",
+        { "dependentTasksOutputFiles": "**/dist/**/*" },
+        "vitest"
+      ],
+      "outputs": []
     },
     "lint": {
       "cache": true,
@@ -46,16 +57,15 @@
       ],
       "inputs": [
         "default",
-        "^default",
+        "^production",
+        { "dependentTasksOutputFiles": "**/dist/**/*" },
         "{workspaceRoot}/eslint.config.mjs",
         "{workspaceRoot}/oxlintrc.json",
         {
-          "input": "default",
+          "input": "production",
           "projects": ["@zeltjs/eslint-plugin"]
         },
-        {
-          "runtime": "node --version"
-        }
+        "toolchain"
       ],
       "outputs": []
     },
@@ -64,7 +74,8 @@
       "dependsOn": ["build", "^typecheck"],
       "inputs": [
         "default",
-        "^default",
+        "^production",
+        { "dependentTasksOutputFiles": "**/dist/**/*" },
         "{workspaceRoot}/scripts/typecheck-project.mjs",
         "toolchain"
       ],
@@ -74,13 +85,11 @@
       "cache": true,
       "dependsOn": ["build"],
       "inputs": [
-        "default",
-        "^default",
+        "production",
+        "^production",
         { "dependentTasksOutputFiles": "**/dist/**/*" },
         "{workspaceRoot}/scripts/pack-distribution.mjs",
-        {
-          "runtime": "node --version"
-        }
+        "toolchain"
       ],
       "outputs": ["{projectRoot}/.artifacts/current.tgz", "{projectRoot}/.artifacts/current.json"]
     }

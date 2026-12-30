@@ -105,6 +105,40 @@
         "dependsOn": [
           "^build"
         ]
+      },
+      "verify:docs": {
+        "cache": true,
+        "outputs": [],
+        "dependsOn": [
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "build"
+          }
+        ],
+        "inputs": [
+          "default",
+          {
+            "input": "production",
+            "projects": [
+              "@zeltjs/*"
+            ]
+          },
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*"
+          },
+          {
+            "input": "default",
+            "projects": [
+              "@examples/*"
+            ]
+          },
+          "toolchain",
+          {
+            "runtime": "bun --version"
+          }
+        ]
       }
     }
   }

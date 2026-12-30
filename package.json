@@ -14,7 +14,8 @@
     "format": "biome check --write --unsafe .",
     "format:check": "biome check .",
     "lint": "nx run @zeltjs/eslint-plugin:build && pnpm run lint:built",
-    "lint:built": "node --max-old-space-size=5120 ./node_modules/eslint/bin/eslint.js . && oxlint . && pnpm lint:core-layers",
+    "lint:eslint": "node --max-old-space-size=5120 ./node_modules/eslint/bin/eslint.js .",
+    "lint:built": "pnpm run lint:eslint && oxlint . && pnpm lint:core-layers",
     "lint:core-layers": "depcruise --config dependency-cruiser.config.cjs --output-type err packages/core/src",
     "lint:cycle": "madge --circular --extensions ts --exclude '/[.](typebuild|artifacts)/' packages/",
     "lint:fix": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js . --fix && oxlint . --fix",
@@ -26,9 +27,9 @@
     "test:integration": "./integration/scripts/run-tests.sh dist",
     "verify:txiki": "node scripts/verify-txiki-runtime.mjs",
     "verify:tinyjs": "node scripts/verify-tinyjs-desktop.mjs",
-    "test:runtime-contracts": "node --test scripts/verify-workspace-cli-bins.test.mjs scripts/verify-decorator-positions.test.mjs scripts/verify-dist-runtime-contracts.test.mjs scripts/verify-dist-tree-shaking.test.mjs scripts/pure-class-decorators.test.mjs scripts/verify-portable-context.test.mjs scripts/resolve-txiki-runtime.test.mjs scripts/prepare-integration-deps.test.mjs scripts/typecheck-project.test.mjs scripts/distribution-cache.test.mjs scripts/verify-inspection-entries.test.mjs",
+    "test:runtime-contracts": "node --test scripts/verify-workspace-cli-bins.test.mjs scripts/verify-decorator-positions.test.mjs scripts/verify-dist-runtime-contracts.test.mjs scripts/verify-dist-tree-shaking.test.mjs scripts/pure-class-decorators.test.mjs scripts/verify-portable-context.test.mjs scripts/resolve-txiki-runtime.test.mjs scripts/prepare-integration-deps.test.mjs scripts/typecheck-project.test.mjs scripts/distribution-cache.test.mjs scripts/precommit-cache.test.mjs scripts/verify-inspection-entries.test.mjs",
     "typecheck": "node scripts/typecheck-workspace.mjs",
-    "precommit": "pnpm nx run @zeltjs/eslint-plugin:build && ./scripts/format-staged.sh && lint-staged && node scripts/typecheck-workspace.mjs --precommit && pnpm lint:cycle && pnpm test:runtime-contracts && pnpm verify-dist:runtime-contracts && pnpm run lint:built && pnpm verify-generated:openapi && pnpm verify-generated:studio-snapshot --prepared && pnpm --filter website verify:docs && pnpm verify-dist && pnpm verify-dist:tree-shaking && pnpm check:no-neverthrow-leak && pnpm throw-trace && pnpm run test:built && npx precommit-verify save",
+    "precommit": "pnpm nx run @zeltjs/eslint-plugin:build && ./scripts/format-staged.sh && lint-staged && node scripts/typecheck-workspace.mjs --precommit && pnpm nx run-many -t throw-trace,lint:cycle,lint:core-layers,verify-dist,verify-dist:runtime-contracts,verify-dist:tree-shaking,check:no-neverthrow-leak --projects=zeltjs && pnpm nx run zeltjs:lint:eslint && oxlint . && pnpm nx run-many -t test:runtime-contracts,verify-generated:openapi,verify-generated:studio-snapshot --projects=zeltjs --parallel=1 && pnpm nx run website:verify:docs && pnpm nx run-many -t test --parallel=1 && npx precommit-verify save",
     "prepare": "pnpx lefthook install",
     "codepolicy:diff": "time codepolicy --filter=diff 2>&1 | tee codepolicy.diff.log",
     "throw-trace": "./scripts/throw-trace.sh",
@@ -63,6 +64,383 @@
             ],
             "target": "typecheck"
           }
+        ]
+      },
+      "lint:eslint": {
+        "executor": "nx:run-script",
+        "options": {
+          "script": "lint:eslint"
+        },
+        "cache": true,
+        "outputs": [],
+        "dependsOn": [
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "build"
+          },
+          {
+            "projects": [
+              "@examples/tinyjs-desktop"
+            ],
+            "target": "build"
+          }
+        ],
+        "inputs": [
+          "sharedGlobals",
+          "{workspaceRoot}/*.{ts,tsx}",
+          "{workspaceRoot}/eslint.config.mjs",
+          "{workspaceRoot}/oxlintrc.json",
+          {
+            "input": "default",
+            "projects": [
+              "@zeltjs/*"
+            ]
+          },
+          {
+            "input": "default",
+            "projects": [
+              "@examples/*"
+            ]
+          },
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*"
+          },
+          "toolchain"
+        ]
+      },
+      "lint:core-layers": {
+        "executor": "nx:run-script",
+        "options": {
+          "script": "lint:core-layers"
+        },
+        "cache": true,
+        "outputs": [],
+        "inputs": [
+          "sharedGlobals",
+          "{workspaceRoot}/dependency-cruiser.config.cjs",
+          {
+            "input": "production",
+            "projects": [
+              "@zeltjs/core"
+            ]
+          },
+          "toolchain"
+        ]
+      },
+      "lint:cycle": {
+        "executor": "nx:run-script",
+        "options": {
+          "script": "lint:cycle"
+        },
+        "cache": true,
+        "outputs": [],
+        "dependsOn": [
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "build"
+          }
+        ],
+        "inputs": [
+          "sharedGlobals",
+          {
+            "input": "default",
+            "projects": [
+              "@zeltjs/*"
+            ]
+          },
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*"
+          },
+          "toolchain"
+        ]
+      },
+      "throw-trace": {
+        "executor": "nx:run-script",
+        "options": {
+          "script": "throw-trace"
+        },
+        "cache": true,
+        "outputs": [],
+        "inputs": [
+          "sharedGlobals",
+          "{workspaceRoot}/scripts/throw-trace.sh",
+          {
+            "input": "production",
+            "projects": [
+              "@zeltjs/*"
+            ]
+          },
+          "toolchain"
+        ]
+      },
+      "test:runtime-contracts": {
+        "executor": "nx:run-script",
+        "options": {
+          "script": "test:runtime-contracts"
+        },
+        "cache": true,
+        "outputs": [],
+        "dependsOn": [
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "build"
+          },
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "distribution"
+          },
+          {
+            "projects": [
+              "@examples/tinyjs-desktop"
+            ],
+            "target": "build"
+          }
+        ],
+        "inputs": [
+          "sharedGlobals",
+          "{workspaceRoot}/nx.json",
+          "{workspaceRoot}/scripts/**/*",
+          {
+            "input": "production",
+            "projects": [
+              "@zeltjs/*"
+            ]
+          },
+          {
+            "input": "default",
+            "projects": [
+              "@examples/tinyjs-desktop"
+            ]
+          },
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*"
+          },
+          {
+            "dependentTasksOutputFiles": "**/.artifacts/current.json"
+          },
+          {
+            "dependentTasksOutputFiles": "**/backend/**/*"
+          },
+          {
+            "dependentTasksOutputFiles": "**/generated/**/*"
+          },
+          "toolchain"
+        ]
+      },
+      "verify-dist:runtime-contracts": {
+        "executor": "nx:run-script",
+        "options": {
+          "script": "verify-dist:runtime-contracts"
+        },
+        "cache": true,
+        "outputs": [],
+        "dependsOn": [
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "build"
+          }
+        ],
+        "inputs": [
+          "sharedGlobals",
+          "{workspaceRoot}/scripts/verify-dist-runtime-contracts.mjs",
+          {
+            "input": "production",
+            "projects": [
+              "@zeltjs/*"
+            ]
+          },
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*"
+          },
+          "toolchain"
+        ]
+      },
+      "verify-dist": {
+        "executor": "nx:run-script",
+        "options": {
+          "script": "verify-dist"
+        },
+        "cache": true,
+        "outputs": [],
+        "dependsOn": [
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "build"
+          }
+        ],
+        "inputs": [
+          "sharedGlobals",
+          "{workspaceRoot}/scripts/verify-dist-imports.mjs",
+          {
+            "input": "production",
+            "projects": [
+              "@zeltjs/*"
+            ]
+          },
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*"
+          },
+          "toolchain"
+        ]
+      },
+      "verify-dist:tree-shaking": {
+        "executor": "nx:run-script",
+        "options": {
+          "script": "verify-dist:tree-shaking"
+        },
+        "cache": true,
+        "outputs": [],
+        "dependsOn": [
+          {
+            "projects": [
+              "@zeltjs/core"
+            ],
+            "target": "build"
+          }
+        ],
+        "inputs": [
+          "sharedGlobals",
+          "{workspaceRoot}/scripts/verify-dist-tree-shaking.mjs",
+          "{workspaceRoot}/scripts/tree-shaking-rules.mjs",
+          {
+            "input": "production",
+            "projects": [
+              "@zeltjs/core"
+            ]
+          },
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*"
+          },
+          "toolchain"
+        ]
+      },
+      "check:no-neverthrow-leak": {
+        "executor": "nx:run-script",
+        "options": {
+          "script": "check:no-neverthrow-leak"
+        },
+        "cache": true,
+        "outputs": [],
+        "dependsOn": [
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "build"
+          }
+        ],
+        "inputs": [
+          "sharedGlobals",
+          {
+            "input": "production",
+            "projects": [
+              "@zeltjs/*"
+            ]
+          },
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*.d.ts"
+          },
+          "toolchain"
+        ]
+      },
+      "verify-generated:openapi": {
+        "executor": "nx:run-script",
+        "options": {
+          "script": "verify-generated:openapi"
+        },
+        "cache": true,
+        "outputs": [],
+        "dependsOn": [
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "build"
+          }
+        ],
+        "inputs": [
+          "sharedGlobals",
+          {
+            "input": "default",
+            "projects": [
+              "@examples/hello"
+            ]
+          },
+          {
+            "input": "production",
+            "projects": [
+              "@zeltjs/*"
+            ]
+          },
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*"
+          },
+          {
+            "runtime": "git ls-files -s examples/hello/generated/openapi.json"
+          },
+          "toolchain"
+        ]
+      },
+      "verify-generated:studio-snapshot": {
+        "executor": "nx:run-commands",
+        "options": {
+          "command": "./scripts/verify-generated-studio-snapshot.sh --prepared"
+        },
+        "cache": true,
+        "outputs": [],
+        "dependsOn": [
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "build"
+          },
+          {
+            "projects": [
+              "@zeltjs/*"
+            ],
+            "target": "distribution"
+          }
+        ],
+        "inputs": [
+          "sharedGlobals",
+          "{workspaceRoot}/scripts/verify-generated-studio-snapshot.sh",
+          "{workspaceRoot}/scripts/pack-distribution.mjs",
+          "{workspaceRoot}/scripts/prepare-integration-deps.mjs",
+          "{workspaceRoot}/integration/scripts/switch-mode.sh",
+          "{workspaceRoot}/integration/ec-backend/src/**/*",
+          "{workspaceRoot}/integration/ec-backend/package.extra.json",
+          "{workspaceRoot}/integration/ec-backend/tsconfig.json",
+          "{workspaceRoot}/packages/studio-ui/ec-backend.extract.json",
+          "{workspaceRoot}/packages/studio-ui/test-fixtures/ec-backend.snapshot.json",
+          {
+            "input": "production",
+            "projects": [
+              "@zeltjs/*"
+            ]
+          },
+          {
+            "dependentTasksOutputFiles": "**/dist/**/*"
+          },
+          {
+            "dependentTasksOutputFiles": "**/.artifacts/current.json"
+          },
+          {
+            "runtime": "git ls-files -s packages/studio-ui/test-fixtures/ec-backend.snapshot.json"
+          },
+          "toolchain"
         ]
       }
     }

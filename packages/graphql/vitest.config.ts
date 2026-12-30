@@ -11,7 +11,8 @@ export default mergeConfig(
       server: { deps: { inline: ['graphql-http'] } },
       include: ['src/**/*.test.ts'],
       passWithNoTests: true,
-      testTimeout: 30_000,
+      // Code-first tests build multiple TypeScript programs concurrently across workers.
+      testTimeout: 60_000,
     },
     resolve: {
       alias: [
