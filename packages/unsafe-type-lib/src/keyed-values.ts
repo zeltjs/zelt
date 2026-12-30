@@ -37,11 +37,9 @@ export type ObjectFromNonEmptyKeyedValues<
   TItems extends readonly KeyedItem[],
   TMethod extends PropertyKey,
 > = {
-  readonly [
-    TItem in TItems[number] as IsEmptyObject<KeyedMethodValue<TItem, TMethod>> extends true
-      ? never
-      : TItem['key']
-  ]: KeyedMethodValue<TItem, TMethod>;
+  readonly [TItem in TItems[number] as IsEmptyObject<KeyedMethodValue<TItem, TMethod>> extends true
+    ? never
+    : TItem['key']]: KeyedMethodValue<TItem, TMethod>;
 };
 
 const isEmptyObject = (value: object): boolean => Object.keys(value).length === 0;
@@ -134,7 +132,9 @@ export const unsafeKeyedValues = async <
 export const unsafeGetKeyedValueEntriesForClass = <
   const TMethod extends PropertyKey,
   const TItems extends readonly KeyedItem[],
-  const TClass extends abstract new (...args: never[]) => TItems[number],
+  const TClass extends abstract new (
+    ...args: never[]
+  ) => TItems[number],
 >(
   items: TItems,
   values: MapFromKeyedValues<TItems, TMethod>,

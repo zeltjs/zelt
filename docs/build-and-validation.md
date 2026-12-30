@@ -76,13 +76,14 @@ For a single package and its dependencies use
 before bundling. The CLI copies the UI during its build so that a restored CLI
 contains the same assets as a clean build.
 
-`pnpm lint` prepares packages before running `vp check` and the core layer
-check. Vite+ runs Oxfmt, Oxlint (including the local and shared JavaScript
-plugins) and TypeScript diagnostics. The project checks still own incremental
-declaration output. Run `pnpm exec vp run --dry-run validation` to inspect
-which checks will run again and `pnpm exec vp run --dry-run suite` for the
-Vitest suite. The isolated installation and distribution tests use explicit
-inputs because they create and delete temporary workspaces. Vitest also
-uses explicit inputs to avoid tracing temporary files from its workers.
-Staged formatting, generated-file comparisons and the verification footer
-run outside the cache.
+`pnpm format:check` runs Biome. `pnpm lint` builds the local plugin and runs
+ESLint, Oxlint and the core layer check. Precommit checks staged files without
+rewriting them. Vite+ schedules the existing checks. Run
+`pnpm exec vp run --dry-run validation` to inspect which checks will run
+again and `pnpm exec vp run --dry-run suite` for the Vitest suite.
+Vite+ tracks files read by each check, including files opened by test workers.
+Temporary test workspaces under `.tmp/` are excluded from the fingerprint.
+The distribution cache test launches its own tracked builds. Run it directly
+on every precommit because nesting file trackers prevents the inner cache
+from recording hits. Generated-file comparisons and the verification footer
+also run outside the cache.

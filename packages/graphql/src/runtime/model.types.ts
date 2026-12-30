@@ -2,7 +2,10 @@ import type { Invocation } from './invocation/main';
 import type { GraphqlOutputValue } from './value/main';
 import { renderOutputValue } from './value/main';
 
-export type { GraphqlModelScalar, GraphqlOutputValue } from './value/main';
+export type {
+  GraphqlModelScalar,
+  GraphqlOutputValue,
+} from './value/main';
 export { MAX_LIST_DEPTH, renderOutputValue } from './value/main';
 export type GraphqlModelBinding = Invocation;
 

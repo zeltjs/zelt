@@ -160,7 +160,10 @@ export {
   requestContext,
   ValidationFailedException,
 } from './features/http/request';
-export type { MiddlewareValueOf, ParsedBody } from './features/http/request/injection';
+export type {
+  MiddlewareValueOf,
+  ParsedBody,
+} from './features/http/request/injection';
 export { middlewareOptions, middlewareValue, request } from './features/http/request/injection';
 export type {
   ExtractRequestBody,

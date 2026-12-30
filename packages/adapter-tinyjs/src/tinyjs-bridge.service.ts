@@ -40,7 +40,6 @@ export class TinyjsBridgeService {
         this.assertActive('initialize tinyjs app', adaptor);
         adaptor.attach(native);
         // tinyjs awaits done before exiting; keep runtime cleanup in that lifetime.
-        // oxlint-disable-next-line typescript/no-misused-promises
         native.done = native.done.finally(this.runtimeShutdown.shutdown);
       },
     };

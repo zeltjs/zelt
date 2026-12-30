@@ -26,9 +26,7 @@ test('workspace CLI bins survive installation before distribution files exist', 
     for (const file of stdout.split('\0').filter(Boolean)) {
       const target = path.join(cwd, file);
       await mkdir(path.dirname(target), { recursive: true });
-      await copyFile(path.join(root, file), target).catch((error) => {
-        if (error.code !== 'ENOENT') throw error;
-      });
+      await copyFile(path.join(root, file), target);
     }
     await exec('git', ['init', '--quiet'], { cwd });
     await assert.rejects(access(path.join(cwd, 'packages/cli/dist/cli.js')), { code: 'ENOENT' });

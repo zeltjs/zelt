@@ -4,7 +4,8 @@ import { createContextStorage, inject, LifecycleManager } from '@zeltjs/core';
 export abstract class DatabaseService<
   TDatabase,
   TReady extends { client: TDatabase } = { client: TDatabase },
-> implements Lifecycle<TReady> {
+> implements Lifecycle<TReady>
+{
   // protected so a subclass can stash resources (e.g. a raw connection
   // handle) needed by shutdown() without a definite-assignment field.
   protected readonly ready: ReadyValue<TReady>;

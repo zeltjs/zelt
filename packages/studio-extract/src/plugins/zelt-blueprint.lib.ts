@@ -180,10 +180,12 @@ const chainOf = (input: BlueprintInput, site: RouteSite, appId: string): readonl
   ...usesOn(site.cls, site.methodName).map((use) => useEntry(input, site.method.id, use)),
   ...site.cls.authorized
     .filter((authorized) => authorized.methodName === site.methodName)
-    .map((authorized): ChainEntry => ({
-      to: null,
-      site: decoratorSiteAt(input, site.method.id, authorized.position),
-    })),
+    .map(
+      (authorized): ChainEntry => ({
+        to: null,
+        site: decoratorSiteAt(input, site.method.id, authorized.position),
+      }),
+    ),
 ];
 
 const chainMaterials = (

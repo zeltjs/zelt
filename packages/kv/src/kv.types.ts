@@ -2,7 +2,7 @@
 export type NonEmptyString<S extends string> = S extends '' ? never : S;
 
 /** undefined を除外した値型 */
-// oxlint-disable-next-line typescript/no-empty-object-type -- Defined intentionally uses {} to mean "any non-undefined value"
+// biome-ignore lint/complexity/noBannedTypes: Defined intentionally uses {} to mean "any non-undefined value"
 export type Defined = {} | null;
 
 /** Top-level adaptor. namespace で view を取り出すまで data ops は不可。 */

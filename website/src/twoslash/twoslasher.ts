@@ -57,7 +57,7 @@ const twoslashOptions = {
     baseUrl: rootDir,
     // @zeltjs/* packages: resolved via explicit paths because pnpm's strict
     // node_modules structure doesn't work with Twoslash VFS.
-    // Corresponding devDependencies in package.json ensure Vite+ builds them first.
+    // Corresponding devDependencies in package.json ensure nx builds them first.
     paths: {
       '@zeltjs/core/async-context': ['./packages/core/dist/async-context/index.d.ts'],
       '@zeltjs/adapter-tinyjs/renderer': ['./packages/adapter-tinyjs/dist/renderer/index.d.ts'],

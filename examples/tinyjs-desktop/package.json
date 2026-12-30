@@ -10,7 +10,7 @@
     "package": "pnpm build && tinyjs build",
     "typecheck": "pnpm generate:client && pnpm run typecheck:generated",
     "typecheck:generated": "tsc --noEmit",
-    "lint": "vp lint ."
+    "lint": "node --max-old-space-size=3072 ../../node_modules/eslint/bin/eslint.js . && oxlint ."
   },
   "dependencies": {
     "@zeltjs/core": "workspace:*",

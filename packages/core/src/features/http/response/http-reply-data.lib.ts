@@ -10,11 +10,9 @@ import type {
 } from './http-reply.types';
 import { HTTP_REPLY_BRAND } from './http-reply.types';
 
-export abstract class ReplyData<
-  T,
-  S extends HttpStatusCode,
-  F extends HttpReplyFormat,
-> implements HttpReply<T, S, F> {
+export abstract class ReplyData<T, S extends HttpStatusCode, F extends HttpReplyFormat>
+  implements HttpReply<T, S, F>
+{
   get [HTTP_REPLY_BRAND](): true {
     return true;
   }

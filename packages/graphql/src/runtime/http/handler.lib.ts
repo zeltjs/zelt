@@ -124,8 +124,9 @@ const presentFieldErrors = (
   logger: LoggerService,
   captured: CapturedContext,
 ): readonly GraphQLError[] => {
-  const classified = errors.map((error): ClassifiedFieldError =>
-    error.path ? classifyFieldError(error) : { kind: 'public', error },
+  const classified = errors.map(
+    (error): ClassifiedFieldError =>
+      error.path ? classifyFieldError(error) : { kind: 'public', error },
   );
   if (internalErrors === 'rethrow') {
     const internal = classified.find((entry) => entry.kind === 'internal');

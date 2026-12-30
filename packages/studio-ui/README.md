@@ -82,7 +82,7 @@ routeを登録したmethodのE2E対応はrequestに基づき、method実行の�
 ```sh
 pnpm --filter @zeltjs/studio-ui typecheck
 pnpm --filter @zeltjs/studio-ui lint
-pnpm exec vp check packages/studio-ui
+pnpm exec biome check packages/studio-ui
 pnpm --filter @zeltjs/studio-ui test
 pnpm --filter @zeltjs/studio-ui build
 pnpm --filter @zeltjs/studio-ui exec playwright install chromium

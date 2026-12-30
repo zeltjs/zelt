@@ -14,7 +14,7 @@ catalog:
   tsx: 4.23.15
   typescript: 6.0.3
   valibot: 1.5.0
-  vitest: 5.1.2
+  vitest: 5.0.5
 
 catalogs:
   # peerDependencies 用: consumer 側の柔軟性を保つため範囲指定を維持する

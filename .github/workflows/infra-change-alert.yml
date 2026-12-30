@@ -20,9 +20,11 @@ jobs:
           INFRA_PATTERNS=(
             # Linter/Formatter configs
             '.eslintrc*'
-            'lint.config.mjs'
+            'eslint.config.*'
             '.eslintignore'
             '.prettierignore'
+            'biome.json'
+            'oxlintrc.json'
 
             # TypeScript config
             'tsconfig*.json'

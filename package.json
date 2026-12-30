@@ -11,24 +11,24 @@
   "scripts": {
     "build": "vp run --cache -F '@zeltjs/*' -F '@examples/*' -F website build",
     "check:no-neverthrow-leak": "grep -r 'neverthrow' packages/*/dist/*.d.ts 2>/dev/null && echo 'WARN: neverthrow leaked to public API' || true",
-    "format": "vp fmt",
-    "format:check": "vp fmt --check",
-    "lint": "pnpm run test:prepare && pnpm run lint:built",
-    "lint:built": "vp check && pnpm lint:core-layers",
+    "format": "biome check --write --unsafe .",
+    "format:check": "biome check .",
+    "lint": "vp run --cache @zeltjs/eslint-plugin#build && pnpm run lint:built",
+    "lint:built": "node --max-old-space-size=5120 ./node_modules/eslint/bin/eslint.js . && oxlint . && pnpm lint:core-layers",
     "lint:core-layers": "depcruise --config dependency-cruiser.config.cjs --output-type err packages/core/src",
     "lint:cycle": "madge --circular --extensions ts --exclude '/[.](typebuild|artifacts)/' packages/",
-    "lint:fix": "pnpm run test:prepare && vp check --fix",
+    "lint:fix": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js . --fix && oxlint . --fix",
     "knip": "knip",
     "codepolicy": "time codepolicy --filter=all 2>&1 | tee codepolicy.log",
     "test": "pnpm run test:prepare && pnpm run test:built",
-    "test:built": "vp test run",
+    "test:built": "vitest run",
     "test:prepare": "vp run --cache -F '@zeltjs/*' build",
     "test:integration": "./integration/scripts/run-tests.sh dist",
     "verify:txiki": "node scripts/verify-txiki-runtime.mjs",
     "verify:tinyjs": "node scripts/verify-tinyjs-desktop.mjs",
     "test:runtime-contracts": "node --test scripts/verify-decorator-positions.test.mjs scripts/verify-dist-runtime-contracts.test.mjs scripts/verify-dist-tree-shaking.test.mjs scripts/pure-class-decorators.test.mjs scripts/verify-portable-context.test.mjs scripts/resolve-txiki-runtime.test.mjs scripts/prepare-integration-deps.test.mjs scripts/typecheck-project.test.mjs scripts/verify-inspection-entries.test.mjs scripts/lint-policy.test.mjs",
     "typecheck": "node scripts/typecheck-workspace.mjs",
-    "precommit": "lint-staged && pnpm run build && vp run --cache -F '@zeltjs/*' distribution && node scripts/typecheck-workspace.mjs --precommit && vp run validation && vp run suite && pnpm verify-generated:openapi && pnpm verify-generated:studio-snapshot --prepared && pnpm check:no-neverthrow-leak && pnpm exec precommit-verify save",
+    "precommit": "vp run --cache @zeltjs/eslint-plugin#build && pnpm format:check && lint-staged && pnpm run build && vp run --cache -F '@zeltjs/*' distribution && node scripts/typecheck-workspace.mjs --precommit && node --test scripts/distribution-cache.test.mjs && vp run validation && vp run suite && pnpm verify-generated:openapi && pnpm verify-generated:studio-snapshot --prepared && pnpm check:no-neverthrow-leak && pnpm exec precommit-verify save",
     "prepare": "pnpx lefthook install",
     "codepolicy:diff": "time codepolicy --filter=diff 2>&1 | tee codepolicy.diff.log",
     "throw-trace": "./scripts/throw-trace.sh",
@@ -37,28 +37,31 @@
     "verify-dist:tree-shaking": "node scripts/verify-dist-tree-shaking.mjs",
     "verify-generated:openapi": "pnpm --filter @examples/hello generate:openapi && git diff --exit-code -- examples/hello/generated/openapi.json",
     "verify-generated:studio-snapshot": "./scripts/verify-generated-studio-snapshot.sh",
-    "lint:packages": "pnpm lint",
+    "lint:packages": "vp run --cache @zeltjs/eslint-plugin#build && vp run --concurrency-limit 2 -F '@zeltjs/*' -F '@examples/*' lint",
     "distribution": "vp run --cache -F '@zeltjs/*' build && vp run --cache -F '@zeltjs/*' distribution",
     "test:cold-cli": "node --test scripts/verify-workspace-cli-bins.test.mjs"
   },
   "devDependencies": {
     "@9wick/eslint-plugin-strict-type-rules": "^1.5.0",
+    "@biomejs/biome": "2.6.4",
     "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
     "@rollup/plugin-swc": "0.4.1",
     "@swc/core": "1.16.21",
     "@types/node": "catalog:",
-    "@vitest/coverage-v8": "5.1.2",
+    "@vitest/coverage-v8": "5.0.5",
     "@zeltjs/eslint-plugin": "workspace:*",
     "codepolicy": "0.2.2",
     "dependency-cruiser": "18.7.0",
     "eslint": "10.14.0",
     "eslint-plugin-import-x": "4.17.1",
+    "eslint-plugin-oxlint": "1.90.0",
     "eslint-plugin-sonarjs": "4.2.2",
     "knip": "6.10.0",
     "lefthook": "2.2.2",
     "lint-staged": "17.6.0",
     "madge": "8.0.0",
     "magic-string": "1.4.5",
+    "oxlint": "1.90.0",
     "precommit-verify": "0.1.9",
     "rolldown": "1.2.16",
     "throw-trace": "0.2.0",
@@ -66,7 +69,7 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1",
     "unplugin-swc": "2.0.0",
-    "vitest": "catalog:",
+    "vitest": "5.0.5",
     "vite-plus": "1.12.0"
   },
   "volta": {
@@ -75,7 +78,10 @@
     "pnpm": "10.33.0"
   },
   "lint-staged": {
-    "*.{js,mjs,cjs,tsx,ts,jsx,json,jsonc}": "vp fmt --no-error-on-unmatched-pattern"
+    "*.{ts,tsx,js,jsx}": [
+      "eslint",
+      "oxlint"
+    ]
   },
   "pnpm": {
     "onlyBuiltDependencies": [

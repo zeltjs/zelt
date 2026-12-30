@@ -37,10 +37,7 @@ export class ProductService {
         .where(where)
         .limit(opts.limit)
         .offset((opts.page - 1) * opts.limit),
-      this.drizzle.db
-        .select({ count: sql<number>`count(*)` })
-        .from(products)
-        .where(where),
+      this.drizzle.db.select({ count: sql<number>`count(*)` }).from(products).where(where),
     ]);
 
     return { items, total: countResult[0]?.count ?? 0 };
