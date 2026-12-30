@@ -143,6 +143,10 @@ describe('analyzeVitest', () => {
       ['reads the label', 'ThingService > make', 'skip'],
       ['calls a module function', 'ThingService', 'normal'],
     ]);
+    for (const item of cases) {
+      const lines = FILES[item.location.filePath]?.split('\n');
+      expect(lines?.[item.location.startLine - 1]).toContain(item.name);
+    }
     expect(cases[0]?.registration).toBe('app/thing.service.test.ts:17');
   });
 

@@ -26,8 +26,7 @@
   ],
   "scripts": {
     "build": "tsdown",
-    "typecheck": "node ../../scripts/typecheck-project.mjs",
-    "distribution": "node ../../scripts/pack-distribution.mjs"
+    "typecheck": "node ../../scripts/typecheck-project.mjs"
   },
   "devDependencies": {
     "@needle-di/core": "catalog:"

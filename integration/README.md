@@ -37,24 +37,23 @@ integration/
 ./integration/scripts/run-tests.sh dist hello-world
 ```
 
-Always use `run-tests.sh` as the integration test entry point. Vite+ builds the local
-packages and creates immutable distributions with `pnpm pack`. The script generates
-consumer manifests, resolves each mode against its saved lockfile, and installs
-with `--frozen-lockfile` before running `tsc --noEmit` and every test.
+Use `run-tests.sh` to prepare each app, type-check it and run its tests.
+`dist` links the built workspace packages. The app shares Hono and Valibot
+with the linked packages to keep runtime class identities consistent.
+`pack` creates temporary tarballs for the selected installation and removes
+them after pnpm finishes. Re-run setup before reinstalling in that mode.
+`public` resolves the published packages from the registry.
 
-`dist` installs the unpacked distribution directory; `pack` installs its tarball.
-Both contain pnpm's publish manifest, with `workspace:` and `catalog:` resolved.
-Artifacts live under each package's `.artifacts/<content-hash>` and are never
-patched after installation. Development `dist/` files are not installation inputs.
+The [package smoke test](../docs/build-and-validation.md#isolated-package-smoke-test)
+runs in a separate CI job without a checkout. It covers installation and
+execution when only the public packages are available.
 
 Each consumer retains mode-specific lockfiles under `.zelt/locks/`. pnpm reconciles
 the active installation when switching modes; validation never deletes
 `node_modules` or modifies pnpm's virtual store. The first preparation resolves
 that mode's dependencies; subsequent preparations preserve its resolved versions.
 
-Do not run an integration consumer directly until it has been prepared for the
-current artifacts. Its installed distribution is intentionally isolated from later
-workspace builds. Installation failures and test failures are reported directly.
+Use the runner again after changing modes or rebuilding workspace dependencies.
 
 Native dependencies use their normal pnpm install lifecycle. Installation and
 execution must use the root-pinned Node version; CI reads the same pin.
@@ -63,8 +62,8 @@ execution must use the root-pinned Node version; CI reads the same pin.
 
 | Mode | Description | Use Case |
 |------|-------------|----------|
-| `dist` | Installs immutable unpacked distributions | Development |
-| `pack` | Installs immutable pnpm-packed tarballs | Pre-release validation |
+| `dist` | Links workspace packages | Development |
+| `pack` | Installs temporary pnpm-packed tarballs | Pre-release validation |
 | `public` | Uses npm registry versions | Regression testing |
 | `all` | Runs tests in all modes sequentially | Full validation |
 

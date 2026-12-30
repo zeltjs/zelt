@@ -44,6 +44,12 @@ describe('resolveExtractConfig', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.config.root).toBe(REPO_ROOT);
+    expect(result.config.isSourceTextAllowed('integration/ec-backend/src/config/secret.ts')).toBe(
+      false,
+    );
+    expect(result.config.isSourceTextAllowed('integration/ec-backend/src/usecase/example.ts')).toBe(
+      true,
+    );
     expect(result.config.tsconfig).toBe(join(REPO_ROOT, 'integration/ec-backend/tsconfig.json'));
     expect(result.config.sourceModules['@zeltjs/core']).toBe(
       join(REPO_ROOT, 'packages/core/src/index.ts'),

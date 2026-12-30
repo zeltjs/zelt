@@ -97,6 +97,18 @@ const named = (facts: CoreFacts) => {
 };
 
 describe('buildCoreFacts', () => {
+  it('reports the exact lines, signature and body of a multiline method', () => {
+    const method = 'run(): number {\n    return 42;\n  }';
+    const facts = buildFacts({ 'app/example.ts': `export class Example {\n  ${method}\n}` });
+    expect(facts.declarations.map((declaration) => declaration.source)).toMatchObject([
+      {
+        location: { filePath: 'app/example.ts', startLine: 2, endLine: 4 },
+        signature: 'run(): number',
+        excerpt: { kind: 'code', text: method },
+      },
+    ]);
+  });
+
   it('splits classes into their own group and puts the rest in the file group', () => {
     const out = named(
       buildFacts({

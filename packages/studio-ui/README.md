@@ -9,13 +9,13 @@ test fixtureを `snapshot.json` として配信します（[vite.config.ts](vite
 `test-fixtures/ec-backend.snapshot.json`は生成物です。手で編集せず、[ec-backend.extract.json](ec-backend.extract.json)を入力に生成し直してください（出力先はconfigの`output`）。
 
 ```sh
-pnpm exec vp run --cache -t @zeltjs/cli#build
+./integration/scripts/switch-mode.sh dist ec-backend
 node packages/cli/dist/cli.js studio extract --config packages/studio-ui/ec-backend.extract.json
 ```
 
 appを読み込む子プロセスのentryはcliのbuild成果物（`dist/studio-extract/zelt-inspect-entry.js`）なので、
 buildしたcliから実行します。ルートの`pnpm verify-generated:studio-snapshot`が、この再生成とfixtureの
-差分検出をまとめて行います。
+差分検出を一時ファイルで行い、保存済みの fixture は書き換えません。
 
 同じ入力なら何度生成しても同じJSON（同じ`snapshotId`）になります。生成結果が期待と違うときは、JSONではなくconfigか抽出器を直します。
 

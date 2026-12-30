@@ -6,16 +6,17 @@
   Consumer checks use the public declarations installed from distribution artifacts.
 - pnpm owns dependency installation, linking, lockfiles, and native build lifecycles.
   Validation scripts never edit files inside `node_modules` or inspect `.pnpm` layout.
-- Local integration consumers install immutable distribution artifacts. A changed
-  artifact has a different path; existing artifacts are never overwritten.
+- Local integration apps link the workspace packages. The CLI loads the same
+  example for Studio extraction. The UI reads only its saved snapshot.
 - Integration modes retain their own dependency resolution. Switching modes selects the matching
   lockfile and asks pnpm to reconcile the active installation.
 - Studio identifies packages using package metadata and module resolution, including
   workspace symlinks. Packaging fixtures must not compensate for resolver failures.
 - Vite+ orders workspace scripts and tracks file reads and writes. A cache hit and a real task
   execution must leave the same outputs; correctness must not require a build hook.
-- Each distribution archive must match the current package name, version,
-  built files and CLI launchers. Its index must identify the archive by SHA-256.
+- The package smoke job installs public tarballs without a repository checkout.
+  The consumer must resolve exports and types, run the CLIs and serve an
+  in-process HTTP request without access to workspace dependencies.
 - Installation and execution use the same Node runtime. Native dependencies use
   their supported installation lifecycle rather than an application postinstall rebuild.
 - All GitHub workflows share the root-pinned Node/pnpm setup. Store caches include
@@ -51,14 +52,30 @@ while checking source: this preserves declaration merging in its tests after the
 compiler output is moved away from the published entry. Consumer checks still
 resolve the packaged declarations without that source mapping.
 
-Vite+ caches the current distribution archive and its index, not the whole artifact
-history. Integration preparation explicitly materializes immutable installable
-packages from that archive after either a cache hit or a real pack. The website and
-tinyjs builds own their generated files independently of library `dist/`.
+## Isolated package smoke test
+
+The CI build runs `pnpm run prepare:package-smoke` after building the workspace.
+It creates a fresh `.tmp/package-smoke/` with a consumer, the pinned toolchain
+and one tarball per public package. The upload expires after one day. The
+second job downloads only that directory and runs `pnpm install` and
+`pnpm test`. Local tarball overrides keep transitive Zelt imports on the PR.
+
+For a local check, copy the prepared directory to a clean environment with
+the pinned Node and pnpm versions and no ancestor workspace. Running the app
+inside the checkout can hide missing dependencies. Use a fresh directory on
+every run. The smoke test checks ESM and CommonJS resolution, imports Node
+compatible entry points, generates a client with `zelt-hono`, checks public
+types with TypeScript, and runs the decorated application with both `tsx`
+and Node.js using the output of `tsc`. On runtimes without `Symbol.metadata`,
+the test also verifies that importing the compiled controller fails with a
+diagnostic before retrying with a metadata preload in a fresh process. It
+does not start a server or run Electron, Bun or Workers.
+
+## Integration and project checks
 
 Mode lockfiles are generated consumer state under `.zelt/locks/`. Initial
 preparation resolves that mode's dependencies; later preparation retains pnpm's
-resolved choices while updating local artifact references. Installation then uses
+resolved choices while updating local package references. Installation then uses
 the prepared lockfile with `--frozen-lockfile`. This does not claim reproducible
 third-party resolution across fresh checkouts without those generated lockfiles.
 
@@ -89,7 +106,7 @@ rewriting them. Vite+ schedules the existing checks. Run
 again and `pnpm exec vp run --dry-run suite` for the Vitest suite.
 Vite+ tracks files read by each check, including files opened by test workers.
 Temporary test workspaces under `.tmp/` are excluded from the fingerprint.
-After `pnpm run distribution`, run `pnpm exec vp run verify-distribution`
-to compare each archive with the workspace. A rebuild and a cache hit must
-satisfy the same checks. Generated-file comparisons and the verification
-footer run outside the cache.
+Generated-file comparisons and the verification footer run outside the cache.
+The Studio check extracts the EC example to a temporary file and compares
+it with the committed snapshot. Extractor tests own line ranges, excerpts
+and source visibility. UI tests only consume the snapshot.

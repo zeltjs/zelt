@@ -13,8 +13,8 @@ if [[ -z "$MODE" ]]; then
   echo "Usage: $0 <mode> [target]"
   echo ""
   echo "Modes:"
-  echo "  dist    Use immutable local distribution directories"
-  echo "  pack    Use immutable packed tarballs"
+  echo "  dist    Link local workspace builds"
+  echo "  pack    Install temporary tarballs"
   echo "  public  Use npm registry (latest versions)"
   echo ""
   echo "Target: all (default) or specific integration test directory"
@@ -23,7 +23,6 @@ fi
 
 PACKAGES=(
   "core"
-  "unsafe-type-lib"
   "adapter-node"
   "adapter-bun"
   "adapter-cloudflare-workers"
@@ -114,7 +113,10 @@ generate_package_json() {
   case "$mode" in
     dist|pack)
       for pkg in "${PACKAGES[@]}"; do
-        local spec="${ARTIFACT_SPECS[$pkg]}"
+        local spec="link:../../packages/$pkg"
+        if [[ "$mode" == pack ]]; then
+          spec="file:$PACK_DIR/zeltjs-$pkg.tgz"
+        fi
         deps="$deps\"@zeltjs/$pkg\": \"$spec\","
         overrides="$overrides\"@zeltjs/$pkg\": \"$spec\","
       done
@@ -139,40 +141,21 @@ generate_package_json() {
   types_node_ver=$(get_catalog_version "@types/node")
   typescript_ver=$(get_catalog_version "typescript")
 
+  # Linked Zelt packages and the app need the same runtime classes for instanceof.
+  if [[ "$mode" == dist ]]; then
+    hono_ver="link:../../packages/core/node_modules/hono"
+    valibot_ver="link:../../packages/validator-valibot/node_modules/valibot"
+    to_json_schema_ver="link:../../packages/validator-valibot/node_modules/@valibot/to-json-schema"
+  fi
+
   local volta_section
   volta_section=$(get_volta_section)
 
-  if [[ "$mode" == "public" ]]; then
-    cat <<EOF
-{
-  "name": "@integration/$name",
-  "version": "0.0.0",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "test": "vitest run",
-    "test:watch": "vitest"
-  },
-  "dependencies": {
-    $deps
-  },
-  "devDependencies": {
-    "vitest": "3.2.4",
-    "valibot": "$valibot_ver",
-    "@valibot/to-json-schema": "$to_json_schema_ver",
-    "hono": "$hono_ver",
-    "@types/node": "$types_node_ver",
-    "typescript": "$typescript_ver"
-  },
-  "volta": {
-$volta_section
-  },
-  "pnpm": { "onlyBuiltDependencies": ["better-sqlite3", "esbuild"] }
-}
-EOF
-  else
-    # pnpm pack has already resolved workspace: and catalog: in the artifacts.
-    cat <<EOF
+  local override_field=""
+  if [[ "$mode" != public ]]; then
+    override_field=", \"overrides\": {$overrides}"
+  fi
+  cat <<EOF
 {
   "name": "@integration/$name",
   "version": "0.0.0",
@@ -197,38 +180,10 @@ EOF
 $volta_section
   },
   "pnpm": {
-    "onlyBuiltDependencies": ["better-sqlite3", "esbuild"],
-    "overrides": {
-      $overrides
-    }
+    "onlyBuiltDependencies": ["better-sqlite3", "esbuild"]$override_field
   }
 }
 EOF
-  fi
-}
-
-# Distribution generation is an explicit Vite+ target, including on cache hits.
-declare -A ARTIFACT_SPECS=()
-prepare_distributions() {
-  if [[ "$PREPARATION" != --prepared ]]; then
-    (cd "$ROOT_DIR" && pnpm run distribution)
-  fi
-  local specs
-  specs=$(run_at_root node --input-type=module - "$MODE" "${PACKAGES[@]}" <<'NODE'
-import { materializeDistribution } from './scripts/pack-distribution.mjs';
-const [mode, ...packages] = process.argv.slice(2);
-for (const name of packages) {
-  const base = `packages/${name}/.artifacts`;
-  const artifact = materializeDistribution(`packages/${name}`);
-  const path = mode === 'pack' ? artifact.tarball : artifact.directory;
-  console.log(`${name}\tfile:../../${base}/${path}`);
-}
-NODE
-  )
-  local name spec
-  while IFS=$'\t' read -r name spec; do
-    ARTIFACT_SPECS["$name"]="$spec"
-  done <<< "$specs"
 }
 
 # Per-directory setup (generate package.json + install)
@@ -278,16 +233,22 @@ setup_integration_dir() {
 
 main() {
   case "$MODE" in
-    dist)
-      prepare_distributions
+    dist|pack)
+      if [[ "$PREPARATION" != --prepared ]]; then
+        run_at_root pnpm run test:prepare
+      fi
+      if [[ "$MODE" == pack ]]; then
+        mkdir -p "$ROOT_DIR/.tmp"
+        PACK_DIR=$(mktemp -d "$ROOT_DIR/.tmp/integration-pack-XXXXXXXX")
+        trap 'rm -rf "$PACK_DIR"' EXIT
+        local filters=()
+        for pkg in "${PACKAGES[@]}"; do
+          filters+=(--filter "@zeltjs/$pkg")
+        done
+        run_at_root pnpm -r "${filters[@]}" pack --out "$PACK_DIR/%s.tgz"
+      fi
       for dir in $(get_integration_dirs); do
-        setup_integration_dir "dist" "$dir"
-      done
-      ;;
-    pack)
-      prepare_distributions
-      for dir in $(get_integration_dirs); do
-        setup_integration_dir "pack" "$dir"
+        setup_integration_dir "$MODE" "$dir"
       done
       ;;
     public)
