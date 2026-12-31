@@ -4,7 +4,12 @@ import type { HttpMetadata, RouteInfo } from './generator.types';
 
 type ModuleSelectionResult =
   | { ok: true; readonly value: HttpMetadata }
-  | { ok: false; readonly error: { kind: 'module_not_mounted' } };
+  | {
+      ok: false;
+      readonly error:
+        | { kind: 'module_not_mounted' }
+        | { kind: 'symbol_method'; readonly details: string };
+    };
 
 const contains = (node: HttpStaticCapabilities, target: HttpModuleRef): boolean =>
   node.module === target || node.getChildren().some((child) => contains(child, target));
@@ -24,7 +29,14 @@ export const selectModuleControllers = (
     { controller: ControllerClass; name: string; basePath: string; routes: RouteInfo[] }
   >();
   for (const { controller, basePath, method, path, fullPath, methodName } of routes) {
-    if (typeof methodName !== 'string') continue;
+    if (typeof methodName !== 'string')
+      return {
+        ok: false,
+        error: {
+          kind: 'symbol_method',
+          details: `${method} ${fullPath} uses ${controller.name}[${String(methodName)}]. Use a string method name for client generation.`,
+        },
+      };
     const info = controllers.get(controller) ?? {
       controller,
       name: controller.name,

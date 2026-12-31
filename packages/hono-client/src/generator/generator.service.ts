@@ -23,7 +23,10 @@ export class GeneratorService {
       throw new ZeltPluginConfigurationError({
         pluginName: 'hono-client',
         reason: 'invalid_app',
-        details: 'module has no controllers mounted in app.http',
+        details:
+          result.error.kind === 'symbol_method'
+            ? result.error.details
+            : 'module has no controllers mounted in app.http',
       });
     return this.generateFromMetadata(result.value, options);
   }

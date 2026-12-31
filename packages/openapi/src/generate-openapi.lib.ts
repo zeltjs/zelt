@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { HttpStaticCapabilities } from '@zeltjs/core';
-import { resolveRoutes, ZeltDecoratorUsageError } from '@zeltjs/core';
+import { resolveRoutes, ZeltDecoratorUsageError, ZeltPluginConfigurationError } from '@zeltjs/core';
 import type {
   ClassMetadata,
   InspectOptions,
@@ -362,11 +362,16 @@ type ControllerWithMeta = {
   readonly typeMetadata: ClassMetadata;
 };
 
-/** @throws {ZeltRouteConfigurationError | ZeltDecoratorUsageError} */
+/** @throws {ZeltPluginConfigurationError | ZeltRouteConfigurationError | ZeltDecoratorUsageError} */
 const groupRoutes = (app: HttpStaticCapabilities) => {
   const byClass = new Map<ControllerClass, { basePath: string; routes: RouteInfo[] }>();
   for (const { controller, basePath, method, path, fullPath, methodName } of resolveRoutes(app)) {
-    if (typeof methodName !== 'string') continue;
+    if (typeof methodName !== 'string')
+      throw new ZeltPluginConfigurationError({
+        pluginName: 'openapi',
+        reason: 'invalid_app',
+        details: `${method} ${fullPath} uses ${controller.name}[${String(methodName)}]. Use a string method name for OpenAPI generation.`,
+      });
     const routes = byClass.get(controller)?.routes ?? [];
     routes.push({ method, path, fullPath, methodName });
     byClass.set(controller, { basePath, routes });
@@ -378,7 +383,7 @@ const buildInspectOptions = (options: GenerateOpenApiOptions): InspectOptions =>
     ? { tsconfig: options.tsconfig, expandStrategy: 'always' }
     : { expandStrategy: 'always' };
 
-/** @throws {ZeltRouteConfigurationError | ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError} */
+/** @throws {ZeltPluginConfigurationError | ZeltRouteConfigurationError | ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError} */
 const resolveControllersWithMetadata = async (
   app: HttpStaticCapabilities,
   options: GenerateOpenApiOptions,

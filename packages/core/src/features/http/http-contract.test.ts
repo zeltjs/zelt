@@ -273,3 +273,40 @@ it.each(['replace', 'throw', 'HEAD', 'cancel', 'wrap', 'invalid'])(
     expect(aborted).toHaveBeenCalledOnce();
   },
 );
+
+it.each(['assign', 'json', 'pass'])('isolates downstream headers for Hono %s', async (mode) => {
+  const bridge = fromHonoMiddleware(async (c, next) => {
+    if (mode === 'pass') {
+      c.header('Set-Cookie', 'first=1', { append: true });
+      c.header('Set-Cookie', 'second=2', { append: true });
+    }
+    await next();
+    if (mode === 'assign') c.res = new Response('no', { status: 403 });
+    if (mode === 'json') return c.json({ error: 1 }, 403);
+    return undefined;
+  });
+  @Controller('/')
+  class Page {
+    @Get('/') page() {
+      return response()
+        .header('Set-Cookie', 'session=abc')
+        .header('ETag', 'old')
+        .header('Content-Length', '5')
+        .text('hello');
+    }
+  }
+  const runtime = await createApp([
+    http({ controllers: [Page], middlewares: [bridge] }),
+  ]).createRuntime();
+  onTestFinished(() => runtime.shutdown());
+  const result = await runtime.http.request('/');
+  if (mode === 'pass') {
+    expect(result.headers.getSetCookie()).toEqual(['session=abc', 'first=1', 'second=2']);
+    expect(await result.text()).toBe('hello');
+    return;
+  }
+  expect(result.status).toBe(403);
+  expect(await result.text()).toBe(mode === 'assign' ? 'no' : '{"error":1}');
+  for (const name of ['Set-Cookie', 'ETag', 'Content-Length'])
+    expect(result.headers.get(name)).toBeNull();
+});

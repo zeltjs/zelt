@@ -5,6 +5,8 @@
 
 Generated paths come from `resolveRoutes(app.http)`. Response types come from controller return types. Arbitrary middleware changes to status or body cannot be inferred. Express public response changes in the controller, for example with `response().status(400).json(...)`.
 
+If a selected route uses a symbol as its method name, OpenAPI and Hono Client generation stops with an error identifying the HTTP method, path and controller method. Use a string method name for generated routes. Hono Client checks only the selected module and its descendants when you specify a module.
+
 Zelt automatically generates OpenAPI 3.1 specifications from your controllers — no decorators or annotations required.
 
 ## Overview

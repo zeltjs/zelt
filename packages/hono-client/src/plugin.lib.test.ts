@@ -1,8 +1,8 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-
 import { Controller, createApp, Get, http } from '@zeltjs/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { GeneratorService } from './generator';
 
 import { hiddenController } from './generator/test/fixtures/aliased.controller';
 import type { HonoClientPluginOptions } from './plugin.lib';
@@ -117,4 +117,24 @@ describe('honoClientPlugin', () => {
       }),
     ).rejects.toThrow('module has no controllers mounted');
   });
+});
+
+it('reports symbol routes only in selected client modules', async () => {
+  const key = Symbol('read');
+  @Controller('/items')
+  class Items {
+    @Get('/') [key]() {
+      return { id: 1 };
+    }
+  }
+  const symbols = http({ path: '/admin', controllers: [Items] });
+  const root = http({ path: '/api', children: [commands, symbols] }).blueprint();
+  const options = { distDir: resolve('.tmp') };
+  const service = new GeneratorService();
+  await expect(service.generateFromApp(root, options)).rejects.toThrow(
+    /GET \/api\/admin\/items.*Items.*Symbol\(read\)/,
+  );
+  await expect(service.generateFromApp(root, options, commands)).resolves.toContain(
+    '/api/commands/users',
+  );
 });

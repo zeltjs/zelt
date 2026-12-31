@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createApp, http } from '@zeltjs/core';
+import { Controller, createApp, Get, http } from '@zeltjs/core';
 import type { MethodInfo, TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
@@ -207,6 +207,30 @@ it('keeps distinct response schemas for same-named controllers at different moun
     } finally {
       await runtime.shutdown();
     }
+  } finally {
+    await rm(distDir, { recursive: true, force: true });
+  }
+}, 30000);
+
+it('reports symbol routes instead of publishing incomplete OpenAPI paths', async () => {
+  const action = Symbol('action');
+  @Controller('/items')
+  class Items {
+    @Get('/current') [action]() {
+      return { id: 1 };
+    }
+  }
+  const root = resolve(__dirname, '../../../.tmp');
+  await mkdir(root, { recursive: true });
+  const distDir = await mkdtemp(join(root, 'openapi-'));
+  try {
+    const api = http({ path: '/api', controllers: [Items] });
+    await expect(
+      generateOpenApi(api.blueprint(), {
+        distDir,
+        tsconfig: resolve(__dirname, '../tsconfig.json'),
+      }),
+    ).rejects.toThrow(/GET \/api\/items\/current.*Items.*Symbol\(action\)/);
   } finally {
     await rm(distDir, { recursive: true, force: true });
   }
