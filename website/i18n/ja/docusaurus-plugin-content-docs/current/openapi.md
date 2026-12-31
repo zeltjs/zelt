@@ -3,7 +3,7 @@
 
 # OpenAPI
 
-`resolveRoutes(app.http)` からルート、適用される Middleware、ErrorHandler を読み取ります。同じステータスとメディアタイプの異なる応答は `oneOf` にまとめます。生の `Response` や `unknown` は発生元付きの `default` 応答になります。
+`resolveRoutes(app.http)` からルート、適用される Middleware、ErrorHandler を読み取ります。同じステータスとメディアタイプの異なる応答は 重複して一致できるよう `anyOf` にまとめます。全候補で必須の `code` が異なる文字列リテラルなら `oneOf` を使います。生の `Response` や `unknown` は発生元付きの `default` 応答になります。
 
 OpenAPI と Hono Client は、生成対象に symbol メソッドがあると、HTTP メソッド、パス、対象メソッド名を表示して生成を中止します。生成するルートには文字列のメソッド名を使ってください。Hono Client でモジュールを指定した場合、対象外のルートは検査しません。
 

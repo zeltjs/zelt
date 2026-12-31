@@ -103,3 +103,58 @@ export const api = http({
   ],
 });
 export const root = http({ children: [api, http({ controllers: [External] })] });
+
+@Controller('/boundary')
+export class Boundary {
+  @Get('/') fail(): never {
+    throw new Error('inner');
+  }
+  @Post('/') async read(req = request(Order)) {
+    return req.body();
+  }
+}
+
+@Middleware
+export class Parent {
+  use(next: Next) {
+    if (request().header('fail')) throw new Error('parent');
+    return next();
+  }
+}
+
+@ErrorHandler
+export class Terminal {
+  onError() {
+    return response()
+      .status(422)
+      .json({ code: 'INNER' as const });
+  }
+}
+@ErrorHandler
+export class Rethrow {
+  onError(error: Error): never {
+    throw error;
+  }
+}
+@ErrorHandler
+export class AsyncRethrow {
+  async onError(error: Error): Promise<never> {
+    throw error;
+  }
+}
+export const boundaries = http({
+  children: [
+    http({
+      path: '/outer',
+      middlewares: [Parent],
+      children: [http({ controllers: [Boundary], errorHandlers: [Terminal] })],
+    }),
+    http({ path: '/sync', controllers: [Boundary], errorHandlers: [Rethrow, Terminal] }),
+    http({ path: '/async', controllers: [Boundary], errorHandlers: [AsyncRethrow, Terminal] }),
+    http({
+      path: '/handled',
+      errorHandlers: [Conflict, AppErrors],
+      children: [http({ controllers: [Boundary], errorHandlers: [Rethrow, Terminal] })],
+    }),
+  ],
+});

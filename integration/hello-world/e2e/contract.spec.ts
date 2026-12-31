@@ -6,7 +6,16 @@ import { generateOpenApi } from '@zeltjs/openapi';
 import { valibotAdapter } from '@zeltjs/validator-valibot/openapi';
 import ts from 'typescript';
 import { expect, it, onTestFinished } from 'vitest';
-import { AppErrors, api, Conflict, External, Order, root } from '../src/contract.controller';
+import {
+  AppErrors,
+  api,
+  Boundary,
+  boundaries,
+  Conflict,
+  External,
+  Order,
+  root,
+} from '../src/contract.controller';
 
 const projectRoot = resolve(__dirname, '..');
 const tsconfig = join(projectRoot, 'tsconfig.json');
@@ -68,7 +77,8 @@ it('checks strict and permissive contracts in OpenAPI, standard and portable cli
   const responses = doc.paths['/api/orders'].post.responses;
   const statuses = [201, 400, 401, 403, 409, 415, 429, 500, 503];
   expect(Object.keys(responses).map(Number)).toEqual(statuses);
-  for (const status of [400, 401, 503])
+  expect(responses[401].content['application/json'].schema.anyOf).toHaveLength(2);
+  for (const status of [400, 503])
     expect(responses[status].content['application/json'].schema.oneOf).toHaveLength(2);
   expect(JSON.stringify(doc)).not.toMatch(
     /INTERNAL_ERROR|VALIDATION_FAILED|BAD_REQUEST|UNSUPPORTED_MEDIA_TYPE/,
@@ -113,6 +123,10 @@ it('checks strict and permissive contracts in OpenAPI, standard and portable cli
       );
     }
   }
+  checkFiles(files);
+}, 60000);
+
+const checkFiles = (files: string[]) => {
   const program = ts.createProgram(files, {
     strict: true,
     skipLibCheck: true,
@@ -126,4 +140,110 @@ it('checks strict and permissive contracts in OpenAPI, standard and portable cli
       .getPreEmitDiagnostics(program)
       .map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')),
   ).toEqual([]);
+};
+
+it('follows each throwing scope, skipping siblings after rethrow', async () => {
+  const runtime = await createApp([boundaries]).createRuntime();
+  onTestFinished(() => runtime.shutdown());
+  expect((await runtime.http.request('/outer/boundary')).status).toBe(422);
+  expect((await runtime.http.request('/outer/boundary', { headers: { fail: 'yes' } })).status).toBe(
+    500,
+  );
+  for (const name of ['sync', 'async', 'handled'])
+    expect((await runtime.http.request(`/${name}/boundary`)).status).toBe(500);
+  const distDir = await output();
+  const options = { distDir, tsconfig, schemaAdapter: valibotAdapter, schemaResolver: loadModule };
+  await expect(generateOpenApi(boundaries, { ...options, strict: true })).rejects.toThrow(
+    /outer.*DefaultErrorHandler/,
+  );
+  await generateOpenApi(boundaries, options);
+  const doc = JSON.parse(await readFile(join(distDir, 'openapi.json'), 'utf8'));
+  expect(Object.keys(doc.paths['/outer/boundary'].post.responses)).toEqual([
+    '200',
+    '422',
+    '500',
+    'default',
+  ]);
+  for (const name of ['sync', 'async'])
+    expect(Object.keys(doc.paths[`/${name}/boundary`].get.responses)).toEqual(['500', 'default']);
+  expect(Object.keys(doc.paths['/handled/boundary'].get.responses)).toEqual([
+    '400',
+    '409',
+    '415',
+    '500',
+  ]);
+  const files = [];
+  for (const portable of [false, true]) {
+    const code = await new GeneratorService().generateFromApp(boundaries, {
+      distDir,
+      tsconfig,
+      projectRoot,
+      portable,
+      loadModule,
+    });
+    const file = join(distDir, `scope-${portable}.ts`);
+    files.push(file);
+    await writeFile(
+      file,
+      code +
+        `
+      import type {UnknownResponses,ErrorResponses} from '@zeltjs/hono-client';
+      type Assert<T extends true> = T;
+      type Same<A,B> = [A,B] extends [B,A] ? true:false;
+      type UnknownCheck = Assert<Same<UnknownResponses<AppType>['path'],'/outer/boundary'|'/sync/boundary'|'/async/boundary'>>;
+      type Status<P> = Extract<ErrorResponses<AppType>,{path:P;method:'GET'}>['status'];
+      type Outer = Assert<Same<Status<'/outer/boundary'>,422|500>>;
+      type Post = Assert<Same<Extract<ErrorResponses<AppType>,{path:'/outer/boundary';method:'POST'}>['status'],422|500>>;
+      type Sync = Assert<Same<Status<'/sync/boundary'>,500>>;
+      type Async = Assert<Same<Status<'/async/boundary'>,500>>;
+      type Handled = Assert<Same<Status<'/handled/boundary'>,400|409|415|500>>;
+    `,
+    );
+  }
+  checkFiles(files);
+}, 60000);
+
+it('imports middleware through its public package subpath in both clients', async () => {
+  const distDir = await output();
+  const pkg = join(distDir, 'node_modules', 'contract-probe');
+  await mkdir(join(pkg, 'dist'), { recursive: true });
+  await writeFile(
+    join(pkg, 'package.json'),
+    JSON.stringify({
+      name: 'contract-probe',
+      type: 'module',
+      exports: { './middleware': './dist/guard.ts' },
+    }),
+  );
+  const entry = join(pkg, 'dist', 'guard.ts');
+  await writeFile(
+    entry,
+    `import {Middleware,response} from '@zeltjs/core';
+    @Middleware
+    export class Guard { use(){return response().status(403).json({code:'DENIED'});} }`,
+  );
+  const { Guard } = await loadModule(entry);
+  const app = http({ controllers: [Boundary], middlewares: [Guard] });
+  const files = [];
+  for (const portable of [false, true]) {
+    const code = await new GeneratorService().generateFromApp(app, {
+      distDir,
+      tsconfig,
+      projectRoot,
+      portable,
+      loadModule,
+    });
+    if (!portable) expect(code).toContain("from 'contract-probe/middleware'");
+    const file = join(distDir, `probe-${portable}.ts`);
+    files.push(file);
+    await writeFile(
+      file,
+      code +
+        `
+      import type {ErrorResponses} from '@zeltjs/hono-client';
+      const forbidden:ErrorResponses<AppType>['status']=403;
+    `,
+    );
+  }
+  checkFiles(files);
 }, 60000);

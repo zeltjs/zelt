@@ -399,7 +399,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "$ref": "#/components/schemas/InterceptorsController_transform_Response"
                     },
@@ -435,7 +435,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "$ref": "#/components/schemas/InterceptorsController_transformAsync_Response"
                     },
@@ -471,7 +471,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "$ref": "#/components/schemas/InterceptorsController_transformStream_Response"
                     },
@@ -507,7 +507,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "$ref": "#/components/schemas/InterceptorsController_status_Response"
                     },
@@ -534,7 +534,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "$ref": "#/components/schemas/middleware_StatusMiddleware_500"
                     },

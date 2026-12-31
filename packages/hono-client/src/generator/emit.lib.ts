@@ -19,24 +19,33 @@ export const toRelativeImport = (distDir: string, modulePath: string): string =>
 
 const renderImport = (distDir: string, c: SourceBinding): string => {
   const binding = c.source.exportName === c.name ? c.name : `${c.source.exportName} as ${c.name}`;
-  return `import type { ${binding} } from '${c.packageName ?? toRelativeImport(distDir, c.source.filePath)}';`;
+  return `import type { ${binding} } from '${c.source.specifier ?? toRelativeImport(distDir, c.source.filePath)}';`;
 };
 
 const renderRouteLine = (ctx: EmitContext, c: ControllerWithSource, r: RouteInfo): string => {
-  const render = (classes: readonly ControllerClass[], method: string) =>
+  const binding = (cls: ControllerClass) => ctx.dependencies?.get(cls)?.name ?? cls.name;
+  const chain = (groups: readonly (readonly ControllerClass[])[]) =>
     '[' +
-    classes
+    groups
       .map(
-        (cls) =>
-          `['${cls.name}', typeof ${ctx.dependencies?.get(cls)?.name ?? cls.name}.prototype.${method}]`,
+        (group) =>
+          '[' +
+          group
+            .map((cls) => `['${cls.name}', typeof ${binding(cls)}.prototype.onError]`)
+            .join(', ') +
+          ']',
       )
       .join(', ') +
     ']';
   const handlers = r.sources?.errorHandlers ?? [];
-  const middlewares = r.sources?.middlewares ?? [];
+  const middlewareTypes =
+    r.sources?.middlewares.map(
+      ({ middleware: cls, errorHandlers }) =>
+        `['${cls.name}', typeof ${binding(cls)}.prototype.use, ${chain(errorHandlers)}]`,
+    ) ?? [];
   const extra =
-    middlewares.length || handlers.length
-      ? `, ${render(middlewares, 'use')}, ${render(handlers, 'onError')}`
+    middlewareTypes.length || handlers.length
+      ? `, [${middlewareTypes.join(', ')}], ${chain(handlers)}`
       : '';
   return `  Route<'${r.method}', '${r.fullPath}', typeof ${c.name}.prototype.${r.methodName}${extra}>,`;
 };

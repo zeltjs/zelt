@@ -1,6 +1,7 @@
 export { getClassMetadata } from '../runtime/index';
 export { getClassDeclarationPosition } from './class-declaration.lib';
 export {
+  getClassImport,
   getClassSource,
   normalizePackageName,
   packageFromPath,

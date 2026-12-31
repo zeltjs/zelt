@@ -3,7 +3,7 @@
 
 # OpenAPI
 
-Zelt reads each route, its middleware and its error handlers from `resolveRoutes(app.http)`. Different schemas for the same status and media type appear under `oneOf`. Native `Response` and `unknown` produce a `default` response identifying their sources.
+Zelt reads each route, its middleware and its error handlers from `resolveRoutes(app.http)`. Different schemas for the same status and media type use `anyOf` to allow overlapping matches. When each schema requires a distinct literal `code`, Zelt uses `oneOf`. Native `Response` and `unknown` produce a `default` response identifying their sources.
 
 If a selected route uses a symbol as its method name, OpenAPI and Hono Client generation stops with an error identifying the HTTP method, path and controller method. Use a string method name for generated routes. Hono Client checks only the selected module and its descendants when you specify a module.
 

@@ -1,12 +1,11 @@
 import type { ClassSource, InspectError, SourceContext } from '@zeltjs/decorator-metadata/inspect';
-import { getClassSource, packageFromPath } from '@zeltjs/decorator-metadata/inspect';
+import { getClassImport } from '@zeltjs/decorator-metadata/inspect';
 
 import type { ControllerClass, ControllerRouteInfo, HttpMetadata } from './generator.types';
 
 export type SourceBinding = {
   readonly name: string;
-  readonly source: ClassSource;
-  readonly packageName?: string;
+  readonly source: ClassSource & { readonly specifier?: string };
 };
 export type ControllerWithSource = ControllerRouteInfo & SourceBinding;
 type ControllerSourceError = {
@@ -31,7 +30,9 @@ const responseClasses = (metadata: HttpMetadata) =>
   new Set(
     metadata.controllers.flatMap((c) =>
       c.routes.flatMap(({ sources }) =>
-        sources ? [...sources.middlewares, ...sources.errorHandlers] : [],
+        sources
+          ? [...sources.middlewares.map((m) => m.middleware), ...sources.errorHandlers.flat()]
+          : [],
       ),
     ),
   );
@@ -56,27 +57,29 @@ export const resolveControllerSources = async (
     ...ctx.metadata.controllers.map((c) => c.name),
   ]);
   for (const cls of responseClasses(ctx.metadata)) {
-    const source = await getClassSource(cls, ctx);
+    const source = await getClassImport(cls, ctx);
     if (source.isErr())
       return {
         ok: false,
         error: { kind: 'source_resolution_failed', name: cls.name, detail: source.error },
       };
-    const pkg = packageFromPath(source.value.filePath, ctx);
+
     dependencies.set(cls, {
       name: bindingName(cls.name, names),
       source: source.value,
-      ...(pkg && { packageName: pkg.name }),
     });
   }
   for (const info of ctx.metadata.controllers) {
-    const result = await getClassSource(info.controller, ctx);
+    const result = await getClassImport(info.controller, ctx);
     if (result.isErr())
       return {
         ok: false,
         error: { kind: 'source_resolution_failed', name: info.name, detail: result.error },
       };
-    sources.push({ ...info, source: result.value });
+    sources.push({
+      ...info,
+      source: result.value,
+    });
   }
   return { ok: true, value: { controllers: sources, dependencies } };
 };

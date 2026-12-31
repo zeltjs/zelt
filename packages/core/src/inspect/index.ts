@@ -65,7 +65,7 @@ const methodReader = (cached: CachedProgram) => (cls: { name: string }, method: 
   return member && cached.checker.getTypeOfSymbol(member).getCallSignatures().at(-1);
 };
 
-export const createResponseInspector = (cached: CachedProgram) => {
+const createSourceReader = (cached: CachedProgram) => {
   const { checker } = cached;
   const branches = createBranchReader(cached);
   const requestErrors = getExportedType(cached, '@zeltjs/core', 'RequestErrorReply');
@@ -82,34 +82,67 @@ export const createResponseInspector = (cached: CachedProgram) => {
       .some((param) =>
         requestBrand(checker.getNonNullableType(checker.getTypeOfSymbol(param)), cached.ts),
       );
+  return { returns, read, usesBody, signatureOf, requestErrors };
+};
+
+const chainReader = (
+  cached: CachedProgram,
+  { returns, read }: ReturnType<typeof createSourceReader>,
+) => {
+  const inspectChain = (
+    groups: ReturnType<typeof routeResponseSources>['errorHandlers'],
+    sources: Map<object, ResponseSource>,
+  ) => {
+    for (const group of groups) {
+      for (const cls of group) {
+        const type = returns(cls, 'onError');
+        if (!type) {
+          sources.set(cls, { source: `errorHandler:${cls.name}`, responses: [null] });
+          continue;
+        }
+        if (type.flags & cached.ts.TypeFlags.Never) break;
+        sources.set(cls, {
+          source: `errorHandler:${cls.name}`,
+          responses: read(type, 'errorHandler'),
+        });
+        if (!cached.checker.isTypeAssignableTo(cached.checker.getUndefinedType(), type))
+          return false;
+      }
+    }
+    return true;
+  };
+  return inspectChain;
+};
+
+export const createResponseInspector = (cached: CachedProgram) => {
+  const reader = createSourceReader(cached);
+  const { returns, read, usesBody, signatureOf, requestErrors } = reader;
+  const inspectChain = chainReader(cached, reader);
   return (route: ResolvedRoute): ResponseSource[] => {
-    const signature = signatureOf(route.controller, String(route.methodName));
     const { middlewares, errorHandlers, fallback } = routeResponseSources(route);
     const sources: ResponseSource[] = [
       {
         source: 'controller',
-        responses: read(
-          signature && checker.getAwaitedType(signature.getReturnType()),
-          'controller',
-        ),
+        responses: read(returns(route.controller, String(route.methodName)), 'controller'),
       },
     ];
-    for (const cls of middlewares) {
+    const handlers = new Map<object, ResponseSource>();
+    const controllerFallback = inspectChain(errorHandlers, handlers);
+    let needsFallback = controllerFallback;
+    for (const { middleware, errorHandlers: groups } of middlewares) {
       sources.push({
-        source: `middleware:${cls.name}`,
-        responses: read(returns(cls, 'use'), 'middleware'),
+        source: `middleware:${middleware.name}`,
+        responses: read(returns(middleware, 'use'), 'middleware'),
       });
+      if (inspectChain(groups, handlers)) needsFallback = true;
     }
-    for (const cls of errorHandlers) {
-      const type = returns(cls, 'onError');
-      sources.push({ source: `errorHandler:${cls.name}`, responses: read(type, 'errorHandler') });
-      if (type && !checker.isTypeAssignableTo(checker.getUndefinedType(), type)) return sources;
-    }
-    sources.push({
-      source: `errorHandler:${fallback.name}`,
-      responses: read(returns(fallback, 'onError'), 'errorHandler'),
-    });
-    if (usesBody(signature))
+    sources.push(...handlers.values());
+    if (needsFallback)
+      sources.push({
+        source: `errorHandler:${fallback.name}`,
+        responses: read(returns(fallback, 'onError'), 'errorHandler'),
+      });
+    if (controllerFallback && usesBody(signatureOf(route.controller, String(route.methodName))))
       sources.push({ source: 'request', responses: read(requestErrors, 'request') });
     return sources;
   };

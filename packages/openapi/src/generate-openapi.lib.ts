@@ -165,22 +165,47 @@ const responseContentType = (format: string): string | undefined => {
   return format === 'body' || format === 'stream' ? 'application/octet-stream' : undefined;
 };
 
+type SchemaRef = { readonly $ref: string };
 type MediaSchema = {
-  schema: { $ref: string; oneOf?: never } | { oneOf: readonly { $ref: string }[]; $ref?: never };
+  schema:
+    | (SchemaRef & { oneOf?: never; anyOf?: never })
+    | { oneOf: readonly SchemaRef[]; anyOf?: never }
+    | { anyOf: readonly SchemaRef[]; oneOf?: never };
 };
 type ResponseEntry = { description: string; content?: Record<string, MediaSchema> };
+const prefix = '#/components/schemas/';
 
-const addSchema = (entry: ResponseEntry, media: string, key: string) => {
+const alternatives = ({ schema }: MediaSchema) => {
+  return schema.oneOf ?? schema.anyOf ?? [schema];
+};
+
+const requiredCode = (schema: JsonSchema | undefined) =>
+  schema?.type === 'object' && schema.required?.includes('code')
+    ? schema.properties?.['code']?.['const']
+    : undefined;
+
+const mergeSchemas = (refs: readonly SchemaRef[], schemas: SchemaMap) => {
+  const codes = new Set<string>();
+  for (const ref of refs) {
+    const schema = schemas[ref.$ref.slice(prefix.length)];
+    const code = requiredCode(schema);
+    if (typeof code !== 'string' || codes.has(code)) return { anyOf: refs };
+    codes.add(code);
+  }
+  return { oneOf: refs };
+};
+
+const addSchema = (entry: ResponseEntry, media: string, key: string, schemas: SchemaMap) => {
   entry.content ??= {};
-  const existing = entry.content[media]?.schema;
-  const ref = { $ref: `#/components/schemas/${key}` };
+  const existing = entry.content[media];
+  const ref = { $ref: `${prefix}${key}` };
   if (!existing) {
     entry.content[media] = { schema: ref };
     return;
   }
-  const alternatives = existing.oneOf ?? [existing];
-  if (!alternatives.some((item) => item.$ref === ref.$ref))
-    entry.content[media] = { schema: { oneOf: [...alternatives, ref] } };
+  const refs = alternatives(existing);
+  if (!refs.some((item) => item.$ref === ref.$ref))
+    entry.content[media] = { schema: mergeSchemas([...refs, ref], schemas) };
 };
 
 const registerSchema = (schemas: SchemaMap, base: string, schema: JsonSchema) => {
@@ -208,7 +233,7 @@ const responseSchemas = (
     if (!media) return;
     const { schema } = typeInfoToJsonSchema(reply.body);
     if (Object.keys(schema).length)
-      addSchema(responses[status], media, registerSchema(schemas, base, schema));
+      addSchema(responses[status], media, registerSchema(schemas, base, schema), schemas);
   };
   for (const { source, responses: types } of sources) {
     for (const [index, reply] of types.entries()) {

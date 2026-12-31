@@ -83,30 +83,46 @@ type FromSource<T, Origin extends string> = unknown extends T
       ? Reply<T, Origin>
       : Opaque<Origin>;
 
-type MiddlewareResponses<S> = S extends Source
-  ? FromSource<Awaited<ReturnType<S[1]>>, `middleware:${S[0]}`>
+type Groups = readonly (readonly Source[])[];
+type MiddlewareSource = Source | readonly [string, Callable, Groups];
+type MiddlewareResponses<S> = S extends MiddlewareSource
+  ?
+      | FromSource<Awaited<ReturnType<S[1]>>, `middleware:${S[0]}`>
+      | (S extends readonly [string, Callable, infer Chain extends Groups]
+          ? HandlerResponses<Chain, never>
+          : never)
   : never;
 
-type HandlerResponses<
-  Handlers extends readonly Source[],
+type GroupResponses<
+  Group extends readonly Source[],
+  Outer extends Groups,
   H extends Callable,
-> = Handlers extends readonly [infer First extends Source, ...infer Rest extends Source[]]
-  ?
-      | FromSource<Awaited<ReturnType<First[1]>>, `errorHandler:${First[0]}`>
-      | (undefined extends Awaited<ReturnType<First[1]>> ? HandlerResponses<Rest, H> : never)
+> = Group extends readonly [infer First extends Source, ...infer Rest extends Source[]]
+  ? [Awaited<ReturnType<First[1]>>] extends [never]
+    ? HandlerResponses<Outer, H>
+    :
+        | FromSource<Awaited<ReturnType<First[1]>>, `errorHandler:${First[0]}`>
+        | (undefined extends Awaited<ReturnType<First[1]>> ? GroupResponses<Rest, Outer, H> : never)
+  : HandlerResponses<Outer, H>;
+
+type HandlerResponses<Chain extends Groups, H extends Callable> = Chain extends readonly [
+  infer First extends readonly Source[],
+  ...infer Rest extends Groups,
+]
+  ? GroupResponses<First, Rest, H>
   :
       | FromSource<
           ReturnType<InstanceType<ReturnType<typeof routeResponseSources>['fallback']>['onError']>,
           'errorHandler:DefaultErrorHandler'
         >
-      | ExtractValidationErrors<H>;
+      | ([H] extends [never] ? never : ExtractValidationErrors<H>);
 
 export type Route<
   M extends string,
   P extends string,
   H extends Callable,
-  Middlewares extends readonly Source[] = [],
-  Handlers extends readonly Source[] = [],
+  Middlewares extends readonly MiddlewareSource[] = [],
+  Handlers extends readonly Source[] | Groups = [],
 > = {
   readonly method: M;
   readonly path: P;
@@ -115,7 +131,10 @@ export type Route<
   readonly response:
     | ExtractResponse<H>
     | MiddlewareResponses<Middlewares[number]>
-    | HandlerResponses<Handlers, H>;
+    | HandlerResponses<
+        Handlers extends Groups ? Handlers : [Extract<Handlers, readonly Source[]>],
+        H
+      >;
 };
 
 // === BuildAppType ===
