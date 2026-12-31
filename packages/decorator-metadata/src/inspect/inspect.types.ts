@@ -14,7 +14,11 @@ export type TypeInfo =
       readonly isExported: boolean;
     }
   | { kind: 'array'; readonly items: TypeInfo }
-  | { kind: 'object'; readonly properties: readonly TypedPropertyInfo[] }
+  | {
+      kind: 'object';
+      readonly properties: readonly TypedPropertyInfo[];
+      readonly additionalProperties?: TypeInfo;
+    }
   | { kind: 'union'; readonly types: readonly TypeInfo[] }
   | { kind: 'promise'; readonly inner: TypeInfo }
   | { kind: 'unknown' }

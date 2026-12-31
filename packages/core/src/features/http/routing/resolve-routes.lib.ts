@@ -41,6 +41,21 @@ export type ResolvedRoute = {
     | { kind: 'authenticated'; readonly roles: readonly string[] };
 };
 
+type ErrorGroups = readonly RouteScope['errorHandlers'][];
+
+export const routeExecution = (route: ResolvedRoute) => {
+  let errorHandlers: ErrorGroups = [];
+  const middlewares: { input: MiddlewareInput; errorHandlers: ErrorGroups }[] = [];
+  for (const scope of route.scopes) {
+    if (scope.errorHandlers.length) errorHandlers = [scope.errorHandlers, ...errorHandlers];
+    for (const input of scope.middlewares) middlewares.push({ input, errorHandlers });
+  }
+  for (const input of [...route.controllerMiddlewares, ...route.methodMiddlewares]) {
+    middlewares.push({ input, errorHandlers });
+  }
+  return { middlewares, errorHandlers };
+};
+
 /** @throws {ZeltDecoratorUsageError} */
 export const requireController = (controller: ControllerClass) => {
   const meta = getControllerMetadata(controller);

@@ -1,4 +1,4 @@
-import type { CachedProgram, TypeInfo } from '@zeltjs/decorator-metadata/inspect';
+import type { CachedProgram, SourceContext, TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import {
   createTypeExtractor,
   getClassInstanceType,
@@ -33,10 +33,9 @@ export const requestBrand = (
       ),
     );
 
-const createBranchReader = (cached: CachedProgram) => {
+const createBranchReader = (cached: CachedProgram, execution: Type | undefined) => {
   const { checker, ts } = cached;
   const { extractType } = createTypeExtractor(ts, checker, 'always');
-  const execution = getExportedType(cached, '@zeltjs/core', 'HttpExecutionResult');
   const responseSymbol = checker.resolveName('Response', undefined, ts.SymbolFlags.Type, false);
   const native = responseSymbol && checker.getDeclaredTypeOfSymbol(responseSymbol);
   const extract = (type: Type, kind: string): TypeInfo[] => {
@@ -47,10 +46,9 @@ const createBranchReader = (cached: CachedProgram) => {
     return [extractType(type)];
   };
   const branches = (
-    type: Type | undefined,
+    type: Type,
     kind: 'controller' | 'middleware' | 'errorHandler' | 'request',
   ): TypeInfo[] => {
-    if (!type) return [{ kind: 'unknown' }];
     if (type.isUnion()) return type.types.flatMap((item) => branches(item, kind));
     if (type.flags & ts.TypeFlags.Never) return [];
     if (type.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void))
@@ -60,90 +58,153 @@ const createBranchReader = (cached: CachedProgram) => {
   return branches;
 };
 
-const methodReader = (cached: CachedProgram) => (cls: { name: string }, method: string) => {
-  const member = getClassInstanceType(cls, cached)?.getProperty(method);
-  return member && cached.checker.getTypeOfSymbol(member).getCallSignatures().at(-1);
-};
+type Methods = ReturnType<typeof createMethods>;
+type Class = new (...args: never[]) => object;
+type Sources = ReturnType<typeof routeResponseSources>;
+type Handler = Sources['errorHandlers'][number][number];
 
-const createSourceReader = (cached: CachedProgram) => {
+const createMethods = (cached: CachedProgram, context: SourceContext) => {
   const { checker } = cached;
-  const branches = createBranchReader(cached);
-  const requestErrors = getExportedType(cached, '@zeltjs/core', 'RequestErrorReply');
-  const signatureOf = methodReader(cached);
-  const returns = (cls: { name: string }, method: string) => {
-    const signature = signatureOf(cls, method);
-    return signature && checker.getAwaitedType(signature.getReturnType());
+  const classes = new Map<Class, ReturnType<typeof getClassInstanceType>>();
+  const signatureOf = async (cls: Class, method: string) => {
+    const instance = classes.get(cls) ?? getClassInstanceType(cls, cached, context);
+    classes.set(cls, instance);
+    const member = (await instance)?.getProperty(method);
+    return member && checker.getTypeOfSymbol(member).getCallSignatures().at(-1);
   };
-  const read = (type: Type | undefined, kind: Parameters<typeof branches>[1]) =>
-    branches(type, kind).flatMap((branch) => responseContracts(branch, kind));
-  const usesBody = (signature: ReturnType<typeof signatureOf>) =>
-    signature
-      ?.getParameters()
-      .some((param) =>
-        requestBrand(checker.getNonNullableType(checker.getTypeOfSymbol(param)), cached.ts),
-      );
-  return { returns, read, usesBody, signatureOf, requestErrors };
+  const returns = async (cls: Class, method: string) => {
+    const sig = await signatureOf(cls, method);
+    return sig && checker.getAwaitedType(sig.getReturnType());
+  };
+  return { signatureOf, returns };
 };
 
-const chainReader = (
-  cached: CachedProgram,
-  { returns, read }: ReturnType<typeof createSourceReader>,
-) => {
-  const inspectChain = (
-    groups: ReturnType<typeof routeResponseSources>['errorHandlers'],
-    sources: Map<object, ResponseSource>,
-  ) => {
+export type ResponsePlan = {
+  readonly middlewares: readonly Sources['middlewares'][number]['middleware'][];
+  readonly handlers: readonly Handler[];
+  readonly fallback: 'controller' | 'middleware' | 'none';
+};
+type Failure = { ok: false; message: string };
+type PlanResult = { ok: true; value: ResponsePlan } | Failure;
+const missing = (name: string): Failure => ({
+  ok: false,
+  message: `Cannot resolve HTTP contract for ${name}`,
+});
+
+const chainReader =
+  (cached: CachedProgram, methods: Methods) =>
+  async (
+    groups: Sources['errorHandlers'],
+    handlers: Set<Handler>,
+  ): Promise<Failure | { ok: true; fallback: boolean }> => {
     for (const group of groups) {
       for (const cls of group) {
-        const type = returns(cls, 'onError');
-        if (!type) {
-          sources.set(cls, { source: `errorHandler:${cls.name}`, responses: [null] });
-          continue;
-        }
+        const type = await methods.returns(cls, 'onError');
+        if (!type) return missing(`${cls.name}.onError`);
         if (type.flags & cached.ts.TypeFlags.Never) break;
-        sources.set(cls, {
-          source: `errorHandler:${cls.name}`,
-          responses: read(type, 'errorHandler'),
-        });
+        if (!(type.flags & (cached.ts.TypeFlags.Void | cached.ts.TypeFlags.Undefined)))
+          handlers.add(cls);
         if (!cached.checker.isTypeAssignableTo(cached.checker.getUndefinedType(), type))
-          return false;
+          return { ok: true, fallback: false };
       }
     }
-    return true;
+    return { ok: true, fallback: true };
   };
-  return inspectChain;
+
+export const createResponsePlanner = (cached?: CachedProgram, context: SourceContext = {}) =>
+  cached
+    ? plannerFor(cached, createMethods(cached, context))
+    : async (sources: Sources): Promise<PlanResult> => {
+        if (sources.errorHandlers.length) return missing('onError (TypeScript program required)');
+        return { ok: true, value: responsePlan(sources, [], 'controller') };
+      };
+
+const responsePlan = (
+  sources: Sources,
+  handlers: readonly Handler[],
+  fallback: ResponsePlan['fallback'],
+): ResponsePlan => ({
+  middlewares: sources.middlewares.map((m) => m.middleware),
+  handlers,
+  fallback,
+});
+
+const plannerFor = (cached: CachedProgram, methods: Methods) => {
+  const inspect = chainReader(cached, methods);
+  return async (sources: Sources): Promise<PlanResult> => {
+    const { middlewares, errorHandlers } = sources;
+    const handlers = new Set<Handler>();
+    const controller = await inspect(errorHandlers, handlers);
+    if (!controller.ok) return controller;
+    let fallback: ResponsePlan['fallback'] = controller.fallback ? 'controller' : 'none';
+    for (const source of middlewares) {
+      const result = await inspect(source.errorHandlers, handlers);
+      if (!result.ok) return result;
+      if (result.fallback && !controller.fallback) fallback = 'middleware';
+    }
+    return { ok: true, value: responsePlan(sources, [...handlers], fallback) };
+  };
 };
 
-export const createResponseInspector = (cached: CachedProgram) => {
-  const reader = createSourceReader(cached);
-  const { returns, read, usesBody, signatureOf, requestErrors } = reader;
-  const inspectChain = chainReader(cached, reader);
-  return (route: ResolvedRoute): ResponseSource[] => {
-    const { middlewares, errorHandlers, fallback } = routeResponseSources(route);
-    const sources: ResponseSource[] = [
-      {
-        source: 'controller',
-        responses: read(returns(route.controller, String(route.methodName)), 'controller'),
-      },
-    ];
-    const handlers = new Map<object, ResponseSource>();
-    const controllerFallback = inspectChain(errorHandlers, handlers);
-    let needsFallback = controllerFallback;
-    for (const { middleware, errorHandlers: groups } of middlewares) {
-      sources.push({
-        source: `middleware:${middleware.name}`,
-        responses: read(returns(middleware, 'use'), 'middleware'),
-      });
-      if (inspectChain(groups, handlers)) needsFallback = true;
+type Inspection = { ok: true; value: ResponseSource[] } | Failure;
+const readPlan = (cached: CachedProgram, methods: Methods) => {
+  const { checker } = cached;
+  const execution = getExportedType(cached, '@zeltjs/core', 'HttpExecutionResult');
+  const branches = createBranchReader(cached, execution);
+  const requestErrors = getExportedType(cached, '@zeltjs/core', 'RequestErrorReply');
+  const read = (type: Type, kind: Parameters<typeof branches>[1]) =>
+    branches(type, kind).flatMap((branch) => responseContracts(branch, kind));
+  const readDependencies = async (plan: ResponsePlan, fallback: Handler): Promise<Inspection> => {
+    const value: ResponseSource[] = [];
+    for (const cls of plan.middlewares) {
+      if (!execution) return missing('HttpExecutionResult');
+      const result = await methods.returns(cls, 'use');
+      if (!result) return missing(`${cls.name}.use`);
+      value.push({ source: `middleware:${cls.name}`, responses: read(result, 'middleware') });
     }
-    sources.push(...handlers.values());
-    if (needsFallback)
-      sources.push({
-        source: `errorHandler:${fallback.name}`,
-        responses: read(returns(fallback, 'onError'), 'errorHandler'),
-      });
-    if (controllerFallback && usesBody(signatureOf(route.controller, String(route.methodName))))
-      sources.push({ source: 'request', responses: read(requestErrors, 'request') });
-    return sources;
+    const handlers = plan.fallback === 'none' ? plan.handlers : [...plan.handlers, fallback];
+    for (const cls of handlers) {
+      const result = await methods.returns(cls, 'onError');
+      if (!result) return missing(`${cls.name}.onError`);
+      value.push({ source: `errorHandler:${cls.name}`, responses: read(result, 'errorHandler') });
+    }
+    return { ok: true, value };
+  };
+  return async (
+    route: ResolvedRoute,
+    plan: ResponsePlan,
+    fallback: Handler,
+  ): Promise<Inspection> => {
+    const name = String(route.methodName);
+    const signature = await methods.signatureOf(route.controller, name);
+    const type = signature && checker.getAwaitedType(signature.getReturnType());
+    if (!type) return missing(`${route.controller.name}.${name}`);
+    const value: ResponseSource[] = [{ source: 'controller', responses: read(type, 'controller') }];
+    const other = await readDependencies(plan, fallback);
+    if (!other.ok) return other;
+    value.push(...other.value);
+    if (
+      plan.fallback === 'controller' &&
+      signature
+        .getParameters()
+        .some((param) =>
+          requestBrand(checker.getNonNullableType(checker.getTypeOfSymbol(param)), cached.ts),
+        )
+    ) {
+      if (!requestErrors) return missing('RequestErrorReply');
+      value.push({ source: 'request', responses: read(requestErrors, 'request') });
+    }
+    return { ok: true, value };
+  };
+};
+
+export const createResponseInspector = (cached: CachedProgram, context: SourceContext = {}) => {
+  const methods = createMethods(cached, context);
+  const planner = plannerFor(cached, methods);
+  const inspect = readPlan(cached, methods);
+  return async (route: ResolvedRoute): Promise<Inspection> => {
+    const sources = routeResponseSources(route);
+    const plan = await planner(sources);
+    return plan.ok ? inspect(route, plan.value, sources.fallback) : plan;
   };
 };

@@ -21,7 +21,7 @@ export type HonoClientPluginOptions = HonoClientPluginBaseOptions &
   (
     | {
         portable?: false;
-        readonly tsconfig?: never;
+        readonly tsconfig?: string;
         readonly allowExternalImports?: never;
       }
     | {
@@ -41,7 +41,12 @@ const buildGenerateOptions = (
   },
 ): GenerateOptions => {
   const loader = ctx.loadModule ? { loadModule: ctx.loadModule } : {};
-  if (!options.portable) return { distDir: ctx.distDir, ...loader };
+  if (!options.portable)
+    return {
+      distDir: ctx.distDir,
+      tsconfig: resolve(ctx.cwd, options.tsconfig ?? 'tsconfig.json'),
+      ...loader,
+    };
   return {
     distDir: ctx.distDir,
     portable: true,

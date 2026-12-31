@@ -231,7 +231,8 @@ describe('route response inspection', () => {
           '/orders',
           ValidatedHandler,
           [],
-          [['AppErrors', () => ReplyData<{ message: string }, 422>]]
+          [['Log', () => void], ['AppErrors', () => ReplyData<{ message: string }, 422>]],
+          'none'
         >,
       ]
     >;

@@ -24,6 +24,7 @@ export type HttpMetadata = {
 export type StandardGenerateOptions = Pick<SourceContext, 'loadModule'> & {
   readonly distDir: string;
   portable?: false;
+  readonly tsconfig?: string;
 };
 
 export type PortableGenerateOptions = Pick<SourceContext, 'loadModule'> & {

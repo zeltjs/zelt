@@ -147,7 +147,8 @@ const extractObject = (
   extractFn: (t: TSType, d: number) => TypeInfo,
 ): TypeInfo | undefined => {
   const props = type.getProperties();
-  if (props.length === 0) return undefined;
+  const index = type.getStringIndexType();
+  if (!props.length && !index && !(type.flags & ctx.ts.TypeFlags.Object)) return undefined;
 
   const properties: TypedPropertyInfo[] = props.map((prop) => {
     const propType = ctx.checker.getTypeOfSymbol(prop);
@@ -158,7 +159,11 @@ const extractObject = (
       optional: isOptional,
     };
   });
-  return { kind: 'object', properties };
+  return {
+    kind: 'object',
+    properties,
+    ...(index && { additionalProperties: extractFn(index, depth + 1) }),
+  };
 };
 
 const extractTypeImpl = (type: TSType, depth: number, ctx: ExtractContext): TypeInfo => {

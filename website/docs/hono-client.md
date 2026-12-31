@@ -119,7 +119,7 @@ Run this as a build step after your app modules are compiled — for example a s
 |--------|------|-------------|
 | `distDir` | `string` | Directory of the built app output; generated imports are resolved against it |
 | `portable` | `boolean` | Emit a self-contained type file with resolved literal types instead of imports into `distDir` |
-| `tsconfig` | `string` | Path to the project tsconfig (required when `portable: true`) |
+| `tsconfig` | `string` | Path to the TypeScript project used for portable output and error handler analysis. Regenerate after changing handler signatures. |
 | `projectRoot` | `string` | Project root for path resolution (required when `portable: true`) |
 | `allowExternalImports` | `readonly string[]` | Additional external packages allowed as `import(...)` in portable output (e.g. `['valibot']`); `hono` is always allowed |
 
@@ -241,7 +241,7 @@ import type { BuildAppType, Route } from '@zeltjs/hono-client';
 import type { HttpReply } from '@zeltjs/core';
 type Failure = () => HttpReply<{ code: 'FAILED' }, 500>;
 export type AppType = BuildAppType<[
-  Route<'GET', '/orders', () => { id: string }[], [], [['AppErrors', Failure]]>
+  Route<'GET', '/orders', () => { id: string }[], [], [['AppErrors', Failure]], 'none'>
 ]>;
 
 // @filename: contract-check.ts

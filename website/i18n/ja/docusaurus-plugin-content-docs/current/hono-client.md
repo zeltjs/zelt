@@ -119,7 +119,7 @@ writeFileSync('./dist/app-type.generated.ts', content, 'utf-8');
 |--------|------|-------------|
 | `distDir` | `string` | ビルド済みアプリ出力のディレクトリ。生成されたimportはこれを基準に解決される |
 | `portable` | `boolean` | `distDir` へのimportの代わりに、リテラル型を解決済みの自己完結型ファイルを出力する |
-| `tsconfig` | `string` | プロジェクトのtsconfigへのパス(`portable: true` の場合必須) |
+| `tsconfig` | `string` | portable 出力と ErrorHandler の解析に使う tsconfig のパス。ハンドラーの戻り値型を変えたら再生成してください。 |
 | `projectRoot` | `string` | パス解決用のプロジェクトルート(`portable: true` の場合必須) |
 | `allowExternalImports` | `readonly string[]` | portable 出力に `import(...)` として残すことを許可する追加の外部パッケージ名(例: `['valibot']`)。`hono` は常に許可 |
 
@@ -241,7 +241,7 @@ import type { BuildAppType, Route } from '@zeltjs/hono-client';
 import type { HttpReply } from '@zeltjs/core';
 type Failure = () => HttpReply<{ code: 'FAILED' }, 500>;
 export type AppType = BuildAppType<[
-  Route<'GET', '/orders', () => { id: string }[], [], [['AppErrors', Failure]]>
+  Route<'GET', '/orders', () => { id: string }[], [], [['AppErrors', Failure]], 'none'>
 ]>;
 
 // @filename: contract-check.ts

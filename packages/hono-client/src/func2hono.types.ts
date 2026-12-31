@@ -77,41 +77,22 @@ export type ExtractValidationErrors<H extends Callable> = [BodyParam<H>] extends
 
 type FromSource<T, Origin extends string> = unknown extends T
   ? Opaque<Origin>
-  : T extends HttpExecutionResult | undefined
+  : T extends HttpExecutionResult
     ? never
-    : T extends ReplyData | Response
-      ? Reply<T, Origin>
-      : Opaque<Origin>;
+    : T extends void
+      ? never
+      : T extends ReplyData | Response
+        ? Reply<T, Origin>
+        : Opaque<Origin>;
 
-type Groups = readonly (readonly Source[])[];
-type MiddlewareSource = Source | readonly [string, Callable, Groups];
-type MiddlewareResponses<S> = S extends MiddlewareSource
-  ?
-      | FromSource<Awaited<ReturnType<S[1]>>, `middleware:${S[0]}`>
-      | (S extends readonly [string, Callable, infer Chain extends Groups]
-          ? HandlerResponses<Chain, never>
-          : never)
+type SourceResponses<S, Kind extends string> = S extends Source
+  ? FromSource<Awaited<ReturnType<S[1]>>, `${Kind}:${S[0]}`>
   : never;
-
-type GroupResponses<
-  Group extends readonly Source[],
-  Outer extends Groups,
-  H extends Callable,
-> = Group extends readonly [infer First extends Source, ...infer Rest extends Source[]]
-  ? [Awaited<ReturnType<First[1]>>] extends [never]
-    ? HandlerResponses<Outer, H>
-    :
-        | FromSource<Awaited<ReturnType<First[1]>>, `errorHandler:${First[0]}`>
-        | (undefined extends Awaited<ReturnType<First[1]>> ? GroupResponses<Rest, Outer, H> : never)
-  : HandlerResponses<Outer, H>;
 
 type Fallback<T> = T extends Opaque<string> ? T & { fallback: true } : T;
 
-type HandlerResponses<Chain extends Groups, H extends Callable> = Chain extends readonly [
-  infer First extends readonly Source[],
-  ...infer Rest extends Groups,
-]
-  ? GroupResponses<First, Rest, H>
+type DefaultResponses<H extends Callable, Reach extends string> = Reach extends 'none'
+  ? never
   :
       | Fallback<
           FromSource<
@@ -121,14 +102,15 @@ type HandlerResponses<Chain extends Groups, H extends Callable> = Chain extends 
             'errorHandler:DefaultErrorHandler'
           >
         >
-      | ([H] extends [never] ? never : ExtractValidationErrors<H>);
+      | (Reach extends 'controller' ? ExtractValidationErrors<H> : never);
 
 export type Route<
   M extends string,
   P extends string,
   H extends Callable,
-  Middlewares extends readonly MiddlewareSource[] = [],
-  Handlers extends readonly Source[] | Groups = [],
+  Middlewares extends readonly Source[] = [],
+  Handlers extends readonly Source[] = [],
+  Reach extends import('@zeltjs/core/inspect').ResponsePlan['fallback'] = 'controller',
 > = {
   readonly method: M;
   readonly path: P;
@@ -136,11 +118,9 @@ export type Route<
   readonly body: ExtractHandlerBody<H>;
   readonly response:
     | ExtractResponse<H>
-    | MiddlewareResponses<Middlewares[number]>
-    | HandlerResponses<
-        Handlers extends Groups ? Handlers : [Extract<Handlers, readonly Source[]>],
-        H
-      >;
+    | SourceResponses<Middlewares[number], 'middleware'>
+    | SourceResponses<Handlers[number], 'errorHandler'>
+    | DefaultResponses<H, Reach>;
 };
 
 // === BuildAppType ===

@@ -220,10 +220,21 @@ it('imports middleware through its public package subpath in both clients', asyn
     entry,
     `import {Middleware,response} from '@zeltjs/core';
     @Middleware
-    export class Guard { use(){return response().status(403).json({code:'DENIED'});} }`,
+    export default class { use(){return response().status(403).json({code:'DENIED'});} }`,
   );
-  const { Guard } = await loadModule(entry);
+  const { default: Guard } = await loadModule(entry);
   const app = http({ controllers: [Boundary], middlewares: [Guard] });
+  // This package is visible from the generated file but absent from the application's TS program.
+  await expect(
+    generateOpenApi(app, {
+      distDir,
+      tsconfig,
+      loadModule,
+      schemaAdapter: valibotAdapter,
+      schemaResolver: loadModule,
+    }),
+  ).rejects.toThrow(/GET .*boundary.*Cannot resolve HTTP contract.*use/);
+
   const files = [];
   for (const portable of [false, true]) {
     const code = await new GeneratorService().generateFromApp(app, {
@@ -246,4 +257,116 @@ it('imports middleware through its public package subpath in both clients', asyn
     );
   }
   checkFiles(files);
+}, 60000);
+
+it('retains dictionary statuses, describes wire streams and excludes void handlers', async () => {
+  const { counts } = await import('../src/contract.controller');
+  const distDir = await output();
+  await generateOpenApi(counts, { distDir, tsconfig, strict: true });
+  const doc = JSON.parse(await readFile(join(distDir, 'openapi.json'), 'utf8'));
+  const body = (path: string, method: string, status: number, media: string) => {
+    const ref = doc.paths[path][method].responses[status].content[media].schema.$ref;
+    return doc.components.schemas[ref.split('/').pop()];
+  };
+  for (const [method, status] of [
+    ['get', 200],
+    ['post', 201],
+  ] as const) {
+    expect(body('/counts', method, status, 'application/json')).toMatchObject({
+      type: 'object',
+      additionalProperties: { type: 'number' },
+    });
+    expect(body('/counts', method, 202, 'text/plain')).toEqual({ type: 'string' });
+  }
+  expect(body('/counts/events', 'get', 200, 'text/event-stream')).toEqual({ type: 'string' });
+  expect(body('/counts/bytes', 'get', 200, 'application/octet-stream')).toEqual({
+    type: 'string',
+    format: 'binary',
+  });
+  const code = await new GeneratorService().generateFromApp(counts, {
+    distDir,
+    tsconfig,
+    loadModule,
+  });
+  const file = join(distDir, 'counts.ts');
+  await writeFile(
+    file,
+    code +
+      `
+    import type {UnknownResponses} from '@zeltjs/hono-client';
+    import type {hc} from 'hono/client';
+    type Assert<T extends true>=T;
+    type Known=Assert<[UnknownResponses<AppType>] extends [never]?true:false>;
+    type Reply=Awaited<ReturnType<ReturnType<typeof hc<AppType>>['counts']['$post']>>;
+    type Status=Assert<Reply['status'] extends 201|202|422?true:false>;
+    const created:Reply['status']=201;
+  `,
+  );
+  checkFiles([file]);
+}, 60000);
+
+it('uses ESM declarations and public subpath aliases in NodeNext', async () => {
+  const distDir = await output();
+  const dir = join(distDir, 'node_modules', 'contract-export');
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    join(dir, 'package.json'),
+    JSON.stringify({
+      name: 'contract-export',
+      type: 'module',
+      exports: {
+        '.': './root.ts',
+        './feature': { types: './public.ts', import: './runtime.ts' },
+      },
+    }),
+  );
+  await writeFile(join(dir, 'root.ts'), 'export class Guard {use(){return new Response()}}');
+  await writeFile(
+    join(dir, 'public.ts'),
+    "import {response} from '@zeltjs/core'; export class PublicGuard {use(){return response().status(403).json({code:'DENIED'})}}",
+  );
+  const entry = join(dir, 'runtime.ts');
+  await writeFile(
+    entry,
+    "import {Middleware,response} from '@zeltjs/core'; @Middleware class Guard {use(){return response().status(403).json({code:'DENIED'})}} export {Guard as PublicGuard};",
+  );
+  await writeFile(
+    join(distDir, 'imports.ts'),
+    "import 'contract-export'; import 'contract-export/feature'; import '@zeltjs/core';",
+  );
+  const config = join(distDir, 'tsconfig.json');
+  await writeFile(
+    config,
+    JSON.stringify({
+      compilerOptions: {
+        module: 'NodeNext',
+        moduleResolution: 'NodeNext',
+        target: 'ES2022',
+        strict: true,
+        skipLibCheck: true,
+      },
+      files: ['imports.ts', join(projectRoot, 'src/contract.controller.ts')],
+    }),
+  );
+  const { PublicGuard } = await loadModule(entry);
+  const app = http({ controllers: [Boundary], middlewares: [PublicGuard] });
+  await generateOpenApi(app, {
+    distDir,
+    tsconfig: config,
+    loadModule,
+    schemaAdapter: valibotAdapter,
+    schemaResolver: loadModule,
+  });
+  const doc = JSON.parse(await readFile(join(distDir, 'openapi.json'), 'utf8'));
+  expect(Object.keys(doc.paths['/boundary'].post.responses)).toEqual([
+    '200',
+    '400',
+    '403',
+    '415',
+    '500',
+    'default',
+  ]);
+  expect(doc.paths['/boundary'].post.responses.default.description).toBe(
+    'Unknown response from errorHandler:DefaultErrorHandler',
+  );
 }, 60000);

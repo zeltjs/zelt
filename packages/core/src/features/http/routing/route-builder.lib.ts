@@ -7,6 +7,7 @@ import { composeMiddleware } from '../middleware';
 import type { MiddlewareClass } from '../middleware/middleware.types';
 import { renderControllerResult } from '../response/response-rendering.feature';
 import type { ResolvedRoute } from './resolve-routes.lib';
+import { routeExecution } from './resolve-routes.lib';
 import type { ControllerClass } from './routing-metadata.lib';
 
 type BuildRoutesOptions = {
@@ -65,22 +66,17 @@ const composeRoute = (
   endpoint: Handler,
   fallback: Boundary,
 ) => {
-  let protect = fallback;
-  const modules = route.scopes.map((scope) => {
-    const parent = protect;
-    if (scope.errorHandlers.length)
-      protect = (handler) => parent(withErrorHandlers(scope.errorHandlers, resolver, handler));
-    return { inputs: scope.middlewares, protect };
-  });
-  const dispatch = composeMiddleware(
-    [...route.controllerMiddlewares, ...route.methodMiddlewares],
-    resolver,
-    protect(endpoint),
-    protect,
-  );
-  return modules.reduceRight(
-    (next, module) => composeMiddleware(module.inputs, resolver, next, module.protect),
-    dispatch,
+  const { middlewares, errorHandlers } = routeExecution(route);
+  const protect =
+    (groups: typeof errorHandlers): Boundary =>
+    (handler) =>
+      fallback(
+        groups.reduce((inner, classes) => withErrorHandlers(classes, resolver, inner), handler),
+      );
+  return middlewares.reduceRight<Handler>(
+    (next, source) =>
+      composeMiddleware([source.input], resolver, next, protect(source.errorHandlers)),
+    protect(errorHandlers)(endpoint),
   );
 };
 

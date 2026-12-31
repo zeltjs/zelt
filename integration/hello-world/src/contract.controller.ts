@@ -158,3 +158,46 @@ export const boundaries = http({
     }),
   ],
 });
+
+@ErrorHandler
+class Observe {
+  onError(): void {}
+}
+
+@Middleware
+export class StreamText {
+  use(next: Next) {
+    if (request().header('stream'))
+      return response()
+        .status(202)
+        .streamText(async (writer) => {
+          await writer.write('ok');
+        });
+    return next();
+  }
+}
+
+@Controller('/counts')
+export class Counts {
+  @Get('/') list(): Record<string, number> {
+    return { count: 1 };
+  }
+  @Post('/') create() {
+    return response().status(201).json<Record<string, number>>({ count: 1 });
+  }
+  @Get('/events') events() {
+    return response().sse(async (writer) => {
+      await writer.writeSSE({ data: 'ok' });
+    });
+  }
+  @Get('/bytes') bytes() {
+    return response().stream(async (writer) => {
+      await writer.write(new Uint8Array([1]));
+    });
+  }
+}
+export const counts = http({
+  controllers: [Counts],
+  middlewares: [StreamText],
+  errorHandlers: [Observe, Terminal],
+});

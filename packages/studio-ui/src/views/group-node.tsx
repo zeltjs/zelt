@@ -22,6 +22,10 @@ export function DeclarationNode({
     <button
       type="button"
       className={className}
+      aria-description={
+        model.hints.flatMap((h) => (h.detail ? [`${h.label} — ${h.detail}`] : [])).join('\n') ||
+        undefined
+      }
       data-declaration={model.id}
       data-node={model.callable ? model.id : undefined}
       data-select={model.id}
@@ -34,12 +38,7 @@ export function DeclarationNode({
         <strong>{model.label}</strong>
       </span>
       {model.hints.map((hint) => (
-        <span
-          key={hint.key}
-          className="member-hint"
-          title={hint.detail}
-          aria-description={hint.detail}
-        >
+        <span key={hint.key} className="member-hint" title={hint.detail}>
           {hint.label}
         </span>
       ))}

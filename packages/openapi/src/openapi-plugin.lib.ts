@@ -25,6 +25,9 @@ export const openapiPlugin = (options: OpenApiPluginOptions = {}): ZeltPlugin<Ht
   name: 'openapi',
   async preBuild(ctx) {
     const app = await ctx.loadStaticApp();
-    await generateOpenApi(app.http, buildGenerateOptions(options));
+    await generateOpenApi(app.http, {
+      ...(ctx.loadModule && { loadModule: ctx.loadModule }),
+      ...buildGenerateOptions(options),
+    });
   },
 });

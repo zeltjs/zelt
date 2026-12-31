@@ -39,7 +39,10 @@ export class GeneratorService {
     };
 
     if (!options.portable) {
-      const sources = await resolveControllerSources(base);
+      const sources = await resolveControllerSources({
+        ...base,
+        ...(options.tsconfig && { tsconfig: options.tsconfig }),
+      });
       if (!sources.ok)
         throw new ZeltHonoClientGenerationError({
           reason: 'source_emit_failed',

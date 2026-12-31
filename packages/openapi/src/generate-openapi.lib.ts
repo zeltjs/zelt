@@ -42,6 +42,7 @@ type ControllerRouteInfoWithSource = ControllerRouteInfo & { readonly sourceFile
 
 export type GenerateOpenApiOptions = {
   readonly distDir: string;
+  readonly loadModule?: (filePath: string) => Promise<unknown>;
   readonly strict?: boolean;
   readonly module?: HttpModuleRef;
   readonly tsconfig?: string;
@@ -216,6 +217,12 @@ const registerSchema = (schemas: SchemaMap, base: string, schema: JsonSchema) =>
   return key;
 };
 
+const responseBodySchema = (reply: TypedResponseInfo): JsonSchema => {
+  if (reply.format === 'streamText' || reply.format === 'sse') return { type: 'string' };
+  if (reply.format === 'stream') return { type: 'string', format: 'binary' };
+  return typeInfoToJsonSchema(reply.body).schema;
+};
+
 /** @throws {Error} */
 const responseSchemas = (
   controller: ControllerRouteInfo,
@@ -231,7 +238,7 @@ const responseSchemas = (
     responses[status] ??= { description: reply.status >= 400 ? 'Error' : 'OK' };
     const media = responseContentType(reply.format);
     if (!media) return;
-    const { schema } = typeInfoToJsonSchema(reply.body);
+    const schema = responseBodySchema(reply);
     if (Object.keys(schema).length)
       addSchema(responses[status], media, registerSchema(schemas, base, schema), schemas);
   };
@@ -324,9 +331,10 @@ const buildOperation = async (
   );
   if (reqBody) op['requestBody'] = reqBody;
 
-  op['responses'] = route.resolved
-    ? responseSchemas(controller, route, ctx.inspect(route.resolved), schemas, ctx.strict)
-    : buildResponseSchemaFromTypeInfo(controller, route, methodInfo, schemas);
+  if (!route.resolved) throw new Error(`Missing route for ${route.method} ${route.fullPath}`);
+  const result = await ctx.inspect(route.resolved);
+  if (!result.ok) throw new Error(`${route.method} ${route.fullPath}: ${result.message}`);
+  op['responses'] = responseSchemas(controller, route, result.value, schemas, ctx.strict);
 
   return op;
 };
@@ -446,7 +454,7 @@ const buildOpenApiDoc = async (
   }
   const { program, ts } = programResult.value;
   const ctx: SchemaContext = {
-    inspect: createResponseInspector(programResult.value),
+    inspect: createResponseInspector(programResult.value, options),
     strict: options.strict ?? false,
     program,
     ts,

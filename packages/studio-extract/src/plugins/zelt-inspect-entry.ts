@@ -365,11 +365,11 @@ const declaredClasses = (node: HttpBlueprint): AnyClass[] => [
   ...node.getChildren().flatMap((child) => declaredClasses(child.blueprint())),
 ];
 
-const inspectRoute = (
+const inspectRoute = async (
   ctx: Context,
   route: ResolvedRoute,
   located: ReadonlyMap<AnyClass, Located>,
-): ZeltRoute[] => {
+): Promise<ZeltRoute[]> => {
   const ref = located.get(route.controller)?.ref;
   if (!ref || typeof route.methodName !== 'string') {
     note(ctx, 'zelt-controller-unresolved', `${route.controller.name}.${String(route.methodName)}`);
@@ -381,6 +381,9 @@ const inspectRoute = (
   };
   const meta = ctx.inspect.getClassMetadata(route.controller);
   if (!meta) return [];
+  const result = await ctx.inspectResponses(route);
+  if (!result.ok)
+    note(ctx, 'zelt-response-unresolved', `${route.method} ${route.fullPath}: ${result.message}`);
   const enabled = (props: readonly object[], inputs: readonly MiddlewareInput[]) =>
     props.flatMap(middlewareEntriesOf).flatMap((input, i) => (inputs.includes(input) ? [i] : []));
   return [
@@ -396,7 +399,7 @@ const inspectRoute = (
         ),
         errorHandlers: scope.errorHandlers.flatMap(refs),
       })),
-      responseSources: ctx.inspectResponses(route).map(({ source, responses }) => ({
+      responseSources: (result.ok ? result.value : []).map(({ source, responses }) => ({
         source,
         responses: responses.map(
           (reply) => reply && { status: reply.status, format: reply.format },
@@ -485,7 +488,7 @@ const inspectApplication = async (request: ZeltInspectRequest): Promise<ZeltInsp
     registered: uniqueRefs(registeredClasses.flatMap(refOfClass)),
 
     classes,
-    routes: routes.flatMap((route) => inspectRoute(ctx, route, located)),
+    routes: (await Promise.all(routes.map((route) => inspectRoute(ctx, route, located)))).flat(),
     diagnostics: ctx.diagnostics,
   };
 };

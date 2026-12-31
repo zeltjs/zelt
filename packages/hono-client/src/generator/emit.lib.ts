@@ -1,5 +1,6 @@
 import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { ResponsePlan } from '@zeltjs/core/inspect';
 
 import type { ControllerWithSource, SourceBinding } from './controller-sources.lib';
 
@@ -24,33 +25,20 @@ const renderImport = (distDir: string, c: SourceBinding): string => {
 
 const renderRouteLine = (ctx: EmitContext, c: ControllerWithSource, r: RouteInfo): string => {
   const binding = (cls: ControllerClass) => ctx.dependencies?.get(cls)?.name ?? cls.name;
-  const chain = (groups: readonly (readonly ControllerClass[])[]) =>
+  const methods = (classes: readonly ControllerClass[], method: string) =>
     '[' +
-    groups
-      .map(
-        (group) =>
-          '[' +
-          group
-            .map((cls) => `['${cls.name}', typeof ${binding(cls)}.prototype.onError]`)
-            .join(', ') +
-          ']',
-      )
-      .join(', ') +
+    classes.map((cls) => `['${cls.name}', typeof ${binding(cls)}.prototype.${method}]`).join(', ') +
     ']';
-  const handlers = r.sources?.errorHandlers ?? [];
-  const middlewareTypes =
-    r.sources?.middlewares.map(
-      ({ middleware: cls, errorHandlers }) =>
-        `['${cls.name}', typeof ${binding(cls)}.prototype.use, ${chain(errorHandlers)}]`,
-    ) ?? [];
+  const plan = ctx.plans?.get(r);
   const extra =
-    middlewareTypes.length || handlers.length
-      ? `, [${middlewareTypes.join(', ')}], ${chain(handlers)}`
+    plan && (plan.middlewares.length || plan.handlers.length || plan.fallback !== 'controller')
+      ? `, ${methods(plan.middlewares, 'use')}, ${methods(plan.handlers, 'onError')}, '${plan.fallback}'`
       : '';
   return `  Route<'${r.method}', '${r.fullPath}', typeof ${c.name}.prototype.${r.methodName}${extra}>,`;
 };
 
 type EmitContext = {
+  readonly plans?: ReadonlyMap<RouteInfo, ResponsePlan>;
   readonly dependencies?: ReadonlyMap<ControllerClass, SourceBinding>;
   readonly controllers: readonly ControllerWithSource[];
   readonly distDir: string;
