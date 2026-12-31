@@ -24,7 +24,7 @@ declare function verifyToken(token: string): Promise<{ sub: string; name: string
 // ---cut---
 @Middleware
 export class AuthMiddleware {
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const token = req.header('Authorization')?.replace('Bearer ', '');
 
     if (token) {

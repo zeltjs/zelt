@@ -168,7 +168,7 @@ describe('injectFeature contracts', () => {
     @Middleware
     class OwnHttp {
       private readonly http = injectFeature(definition);
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         expectTypeOf(this.http).not.toHaveProperty('listen');
         expect(typeof this.http.fetch).toBe('function');
         return next();

@@ -1,7 +1,7 @@
-export const withResponseHeaders = (
-  response: Response,
-  update: (headers: Headers) => void,
-): Response => {
+import type { HttpExecutionResult } from './http-reply.types';
+
+type Update = (headers: Headers) => void;
+const updateResponse = (response: Response, update: Update): Response => {
   const headers = new Headers(response.headers);
   update(headers);
   return new Response(response.body, {
@@ -10,3 +10,16 @@ export const withResponseHeaders = (
     headers,
   });
 };
+
+export function withResponseHeaders(
+  result: HttpExecutionResult,
+  update: Update,
+): HttpExecutionResult;
+export function withResponseHeaders(result: Response, update: Update): Response;
+export function withResponseHeaders(
+  result: Response | HttpExecutionResult,
+  update: Update,
+): Response | HttpExecutionResult {
+  if (result instanceof Response) return updateResponse(result, update);
+  return { ...result, response: updateResponse(result.response, update) };
+}

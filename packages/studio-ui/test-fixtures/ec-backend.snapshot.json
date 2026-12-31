@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "snapshotId": "cdf7fd9f1d9e55f4f0bf721020b2f114172ae0079c667c59bf6f2b68df280ee2",
+  "snapshotId": "af817582d5dc318fb6f5dae9c5266ef4f90c21d00870e3f9fb815ee89475206a",
   "project": {
     "id": "ec-backend",
     "name": "ec-backend"
@@ -32,8 +32,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 26,
-                      "endLine": 26
+                      "startLine": 21,
+                      "endLine": 21
                     },
                     "expression": "EcCorsConfig"
                   }
@@ -50,8 +50,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 26,
-                      "endLine": 26
+                      "startLine": 21,
+                      "endLine": 21
                     },
                     "expression": "EcJwtConfig"
                   }
@@ -68,8 +68,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 18,
-                      "endLine": 18
+                      "startLine": 16,
+                      "endLine": 16
                     },
                     "expression": "AuthController"
                   }
@@ -86,8 +86,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 18,
-                      "endLine": 18
+                      "startLine": 16,
+                      "endLine": 16
                     },
                     "expression": "CartController"
                   }
@@ -104,8 +104,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 18,
-                      "endLine": 18
+                      "startLine": 16,
+                      "endLine": 16
                     },
                     "expression": "OrderController"
                   }
@@ -122,8 +122,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 18,
-                      "endLine": 18
+                      "startLine": 16,
+                      "endLine": 16
                     },
                     "expression": "ProductController"
                   }
@@ -140,8 +140,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 24,
-                      "endLine": 24
+                      "startLine": 19,
+                      "endLine": 19
                     },
                     "expression": "OrderHandlers"
                   }
@@ -158,8 +158,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -176,8 +176,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 24,
-                      "endLine": 24
+                      "startLine": 19,
+                      "endLine": 19
                     },
                     "expression": "MemoryEventBusAdaptor"
                   }
@@ -189,12 +189,12 @@
               "location": {
                 "filePath": "integration/ec-backend/src/app.ts",
                 "startLine": 13,
-                "endLine": 27
+                "endLine": 22
               },
-              "signature": "app = createApp(\n  [\n    http({\n      children: [\n        http({\n          controllers: [AuthController, ProductController, CartController, OrderController],\n          errorHandlers: [DefaultErrorHandler],\n        }),\n      ],\n      middlewares: [LoggingMiddleware],\n    }),\n    eventbus({ adaptor: MemoryEventBusAdaptor, handlers: [OrderHandlers] }),\n  ],\n  { configs: [EcJwtConfig, EcCorsConfig] },\n)",
+              "signature": "app = createApp(\n  [\n    http({\n      controllers: [AuthController, ProductController, CartController, OrderController],\n      middlewares: [LoggingMiddleware],\n    }),\n    eventbus({ adaptor: MemoryEventBusAdaptor, handlers: [OrderHandlers] }),\n  ],\n  { configs: [EcJwtConfig, EcCorsConfig] },\n)",
               "excerpt": {
                 "kind": "code",
-                "text": "app = createApp(\n  [\n    http({\n      children: [\n        http({\n          controllers: [AuthController, ProductController, CartController, OrderController],\n          errorHandlers: [DefaultErrorHandler],\n        }),\n      ],\n      middlewares: [LoggingMiddleware],\n    }),\n    eventbus({ adaptor: MemoryEventBusAdaptor, handlers: [OrderHandlers] }),\n  ],\n  { configs: [EcJwtConfig, EcCorsConfig] },\n)"
+                "text": "app = createApp(\n  [\n    http({\n      controllers: [AuthController, ProductController, CartController, OrderController],\n      middlewares: [LoggingMiddleware],\n    }),\n    eventbus({ adaptor: MemoryEventBusAdaptor, handlers: [OrderHandlers] }),\n  ],\n  { configs: [EcJwtConfig, EcCorsConfig] },\n)"
               }
             },
             "unitTests": {
@@ -232,7 +232,7 @@
           "location": {
             "filePath": "integration/ec-backend/src/app.ts",
             "startLine": 1,
-            "endLine": 28
+            "endLine": 23
           },
           "signature": "integration/ec-backend/src/app.ts",
           "excerpt": {
@@ -2373,8 +2373,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -2530,8 +2530,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -2687,8 +2687,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -2952,8 +2952,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -3151,8 +3151,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -3325,8 +3325,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -3499,8 +3499,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -3651,8 +3651,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -4171,8 +4171,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -4323,8 +4323,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -4475,8 +4475,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -4757,8 +4757,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -4996,8 +4996,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -5189,8 +5189,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -5501,8 +5501,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -5721,8 +5721,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 17,
+                      "endLine": 17
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -6859,10 +6859,10 @@
                 "startLine": 8,
                 "endLine": 21
               },
-              "signature": "async use(next: Next, req = request()): Promise<Response>",
+              "signature": "async use(next: Next, req = request())",
               "excerpt": {
                 "kind": "code",
-                "text": "async use(next: Next, req = request()): Promise<Response> {\n    const start = performance.now();\n    const res = await next();\n    const duration = Math.round(performance.now() - start);\n\n    this.logger.info('request', {\n      method: req.method(),\n      path: req.path(),\n      status: res.status,\n      duration,\n    });\n\n    return res;\n  }"
+                "text": "async use(next: Next, req = request()) {\n    const start = performance.now();\n    const res = await next();\n    const duration = Math.round(performance.now() - start);\n\n    this.logger.info('request', {\n      method: req.method(),\n      path: req.path(),\n      status: res.response.status,\n      duration,\n    });\n\n    return res;\n  }"
               }
             },
             "unitTests": {
@@ -24714,10 +24714,10 @@
                 "startLine": 19,
                 "endLine": 40
               },
-              "signature": "async use(next: Next, req = request()): Promise<Response>",
+              "signature": "async use(next: Next, req = request())",
               "excerpt": {
                 "kind": "code",
-                "text": "async use(next: Next, req = request()): Promise<Response> {\n    // Sync-context apps lose ambient access after await, so setUser runs in the entry context.\n    const context = captureContext();\n    const token = this.extractToken(req);\n\n    if (!token) {\n      throw new UnauthorizedException({ reason: 'missing_token' });\n    }\n\n    const verified = await this.jwtService.verify(token).then(\n      (payload) => ({ ok: true as const, payload }),\n      () => ({ ok: false as const }),\n    );\n\n    if (!verified.ok) {\n      throw new UnauthorizedException({ reason: 'invalid_token' });\n    }\n\n    const { user, roles } = await this.config.resolveUser(verified.payload);\n    context.run(() => setUser(user, roles));\n    return next();\n  }"
+                "text": "async use(next: Next, req = request()) {\n    // Sync-context apps lose ambient access after await, so setUser runs in the entry context.\n    const context = captureContext();\n    const token = this.extractToken(req);\n\n    if (!token) {\n      throw new UnauthorizedException({ reason: 'missing_token' });\n    }\n\n    const verified = await this.jwtService.verify(token).then(\n      (payload) => ({ ok: true as const, payload }),\n      () => ({ ok: false as const }),\n    );\n\n    if (!verified.ok) {\n      throw new UnauthorizedException({ reason: 'invalid_token' });\n    }\n\n    const { user, roles } = await this.config.resolveUser(verified.payload);\n    context.run(() => setUser(user, roles));\n    return next();\n  }"
               }
             },
             "unitTests": {
@@ -25255,10 +25255,10 @@
                 "startLine": 32,
                 "endLine": 60
               },
-              "signature": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)): Promise<Response>",
+              "signature": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware))",
               "excerpt": {
                 "kind": "code",
-                "text": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)): Promise<Response> {\n    if (!this.config.enabled) {\n      return next();\n    }\n\n    const key = typeof opts.key === 'string' ? opts.key : await opts.key();\n    const r = await this.limiter.hit(key, {\n      limit: opts.limit,\n      windowSec: opts.windowSec,\n    });\n\n    if (!r.ok) {\n      throw new RateLimitUnavailableException({});\n    }\n\n    const result = r.value;\n    if (!result.allowed) {\n      throw new RateLimitExceededException({\n        limit: result.limit,\n        remaining: result.remaining,\n        retryAfterSec: result.retryAfterSec,\n      });\n    }\n\n    return withResponseHeaders(await next(), (headers) => {\n      headers.set('X-RateLimit-Limit', String(result.limit));\n      headers.set('X-RateLimit-Remaining', String(result.remaining));\n    });\n  }"
+                "text": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)) {\n    if (!this.config.enabled) {\n      return next();\n    }\n\n    const key = typeof opts.key === 'string' ? opts.key : await opts.key();\n    const r = await this.limiter.hit(key, {\n      limit: opts.limit,\n      windowSec: opts.windowSec,\n    });\n\n    if (!r.ok) {\n      throw new RateLimitUnavailableException({});\n    }\n\n    const result = r.value;\n    if (!result.allowed) {\n      throw new RateLimitExceededException({\n        limit: result.limit,\n        remaining: result.remaining,\n        retryAfterSec: result.retryAfterSec,\n      });\n    }\n\n    return withResponseHeaders(await next(), (headers) => {\n      headers.set('X-RateLimit-Limit', String(result.limit));\n      headers.set('X-RateLimit-Remaining', String(result.remaining));\n    });\n  }"
               }
             },
             "unitTests": {

@@ -44,7 +44,7 @@ describe('Middleware (global)', () => {
   it('global middleware applies to all routes', async () => {
     @Middleware
     class GlobalMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         return withResponseHeaders(await next(), (headers) => {
           headers.set('X-Global', 'applied');
         });
@@ -67,7 +67,7 @@ describe('Middleware (global)', () => {
   it('global middleware applies to nested routes', async () => {
     @Middleware
     class GlobalMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         return withResponseHeaders(await next(), (headers) => {
           headers.set('X-Global', 'applied');
         });

@@ -1,4 +1,4 @@
-import type { FeatureManagedClass, FeatureName, ServiceResolver } from '../../app';
+import type { FeatureManagedClass, FeatureName, RuntimeFeature } from '../../app';
 import type { ErrorHandlerClass, MiddlewareInput } from './middleware/middleware.types';
 
 export type ControllerClass = new (...args: never[]) => object;
@@ -29,7 +29,7 @@ export type HttpMountableFeatureModule = {
   readonly path: string;
   readonly featureClasses: () => readonly FeatureManagedClass[];
   readonly blueprint: () => HttpStaticCapabilities;
-  readonly prepare?: (resolver: ServiceResolver) => void | Promise<void>;
+  readonly runtimeFeatures?: () => readonly RuntimeFeature[];
 };
 
 export type HttpModuleOptions<TName extends string = 'http'> = {

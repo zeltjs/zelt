@@ -14,6 +14,12 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **core:** `await next()` now returns an `HttpExecutionResult`. Read HTTP data
+  from `result.response` and return the result to preserve its error information.
+  Errors are handled at each middleware and controller boundary. The default
+  handler is internal. Replace child `prepare()` hooks with `runtimeFeatures()`
+  returning stable objects with a `realize(resolver)` method.
+
 * **di:** `inject(token, options)` is no longer part of the Zelt API. Code using
   needle-di options such as `{ optional: true }` through `inject()` should model
   the dependency explicitly instead of relying on optional injection.
@@ -38,6 +44,12 @@
 
 
 ### ⚠ BREAKING CHANGES
+
+* **core:** `await next()` now returns an `HttpExecutionResult`. Read HTTP data
+  from `result.response` and return the result to preserve its error information.
+  Errors are handled at each middleware and controller boundary. The default
+  handler is internal. Replace child `prepare()` hooks with `runtimeFeatures()`
+  returning stable objects with a `realize(resolver)` method.
 
 * **core:** MiddlewareInstance.use() signature now includes options parameter
 * **adapters:** onNode() and onCloudflareWorkers() now return Promise.
@@ -140,6 +152,12 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **core:** `await next()` now returns an `HttpExecutionResult`. Read HTTP data
+  from `result.response` and return the result to preserve its error information.
+  Errors are handled at each middleware and controller boundary. The default
+  handler is internal. Replace child `prepare()` hooks with `runtimeFeatures()`
+  returning stable objects with a `realize(resolver)` method.
+
 * **core:** MiddlewareInstance.use() signature now includes options parameter
 * **adapters:** onNode() and onCloudflareWorkers() now return Promise.
 * **core:** make createHttpApp sync with 2-phase initialization
@@ -240,6 +258,12 @@
 
 
 ### ⚠ BREAKING CHANGES
+
+* **core:** `await next()` now returns an `HttpExecutionResult`. Read HTTP data
+  from `result.response` and return the result to preserve its error information.
+  Errors are handled at each middleware and controller boundary. The default
+  handler is internal. Replace child `prepare()` hooks with `runtimeFeatures()`
+  returning stable objects with a `realize(resolver)` method.
 
 * **core:** MiddlewareInstance.use() signature now includes options parameter
 * **adapters:** onNode() and onCloudflareWorkers() now return Promise.
@@ -349,6 +373,12 @@
 
 
 ### ⚠ BREAKING CHANGES
+
+* **core:** `await next()` now returns an `HttpExecutionResult`. Read HTTP data
+  from `result.response` and return the result to preserve its error information.
+  Errors are handled at each middleware and controller boundary. The default
+  handler is internal. Replace child `prepare()` hooks with `runtimeFeatures()`
+  returning stable objects with a `realize(resolver)` method.
 
 * **core:** Error response format changed from { error: '...' } to { code: '...' }
 

@@ -16,7 +16,7 @@ export class SessionMiddleware {
   }
 
   /** @throws {TypeError | ZeltContextNotAvailableError} */
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const captured = captureContext();
     const { sessionId, session, isNew } = await this.loadOrCreateSession(req);
 

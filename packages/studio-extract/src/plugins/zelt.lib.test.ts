@@ -34,7 +34,7 @@ export class CorsConfig {
   readonly origin: string[] = [];
 }
 export class CorsMiddleware {
-  async use(next: () => Promise<Response>): Promise<Response> {
+  async use(next: () => Promise<{response:Response}>) {
     return next();
   }
 }
@@ -42,7 +42,7 @@ export class RateLimitMiddleware {
   static with(options: unknown): unknown {
     return options;
   }
-  async use(next: () => Promise<Response>): Promise<Response> {
+  async use(next: () => Promise<{response:Response}>) {
     return next();
   }
 }
@@ -114,7 +114,7 @@ import { Middleware } from '@zeltjs/core';
 
 @Middleware
 export class AuditMiddleware {
-  async use(next: () => Promise<Response>): Promise<Response> {
+  async use(next: () => Promise<{response:Response}>) {
     return next();
   }
 }

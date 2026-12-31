@@ -29,7 +29,7 @@ export class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions>
    * @throws {ZeltMiddlewareOptionsUnavailableError}
    * @throws {TypeError}
    */
-  async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)): Promise<Response> {
+  async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)) {
     if (!this.config.enabled) {
       return next();
     }

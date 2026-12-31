@@ -45,7 +45,7 @@ class ApiKeyRepository {
 export class ApiKeyAuthMiddleware {
   constructor(private apiKeyRepo = inject(ApiKeyRepository)) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const apiKey = req.header('X-API-Key');
 
     if (apiKey) {
@@ -84,7 +84,7 @@ class ApiKeyService {
 export class ApiKeyAuthMiddleware {
   constructor(private apiKeyService = inject(ApiKeyService)) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const apiKey = req.header('X-API-Key');
 
     if (!apiKey) {
@@ -131,7 +131,7 @@ class UserService {
 export class BasicAuthMiddleware {
   constructor(private userService = inject(UserService)) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const auth = req.header('Authorization');
 
     if (auth?.startsWith('Basic ')) {
@@ -197,7 +197,7 @@ export class OAuthMiddleware {
     private userRepo = inject(UserRepository)
   ) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const token = req.header('Authorization')?.replace('Bearer ', '');
 
     if (token) {
@@ -310,7 +310,7 @@ export class MultiAuthMiddleware {
     private jwtService = inject(JwtService)
   ) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const auth = req.header('Authorization');
     const apiKey = req.header('X-API-Key');
 
@@ -390,7 +390,7 @@ export class HmacAuthMiddleware {
     private cryptoService = inject(CryptoService)
   ) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const signature = req.header('X-Signature');
     const timestamp = req.header('X-Timestamp');
     const clientId = req.header('X-Client-ID');
@@ -445,7 +445,7 @@ class UserController {
 // Middleware sets user within request context — required for setUser to work
 @Middleware
 class MockAuthMiddleware {
-  async use(next: Next): Promise<Response> {
+  async use(next: Next) {
     setUser({ id: '123', name: 'Test User' }, ['admin']);
     return next();
   }

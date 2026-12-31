@@ -1,3 +1,4 @@
+export type { HttpExecutionResult } from './http-reply.types';
 export type {
   CookieOptions,
   HttpReply,

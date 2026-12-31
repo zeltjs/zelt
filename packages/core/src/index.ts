@@ -8,6 +8,7 @@ export type {
   ReservedAppKey,
   ReservedAppProperties,
   RuntimeApp,
+  RuntimeFeature,
   RuntimeShutdownOptions,
   ValidFeatures,
 } from './app';
@@ -112,7 +113,7 @@ export type {
   VariadicDef,
 } from './features/command/input/command-schema.types';
 export { args } from './features/command/input/injection';
-export { DefaultErrorHandler } from './features/http/error/default.error-handler';
+
 export type {
   ErrorBody,
   InternalErrorBody,
@@ -177,6 +178,7 @@ export type {
 } from './features/http/request/validated.types';
 export type {
   CookieOptions,
+  HttpExecutionResult,
   HttpReply,
   HttpReplyFormat,
   HttpStatusCode,

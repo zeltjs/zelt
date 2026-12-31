@@ -25,7 +25,7 @@ class CounterService {
 
 @Middleware
 class TraceMiddleware {
-  async use(next: Next<string>, req = request()): Promise<Response> {
+  async use(next: Next<string>, req = request()) {
     await Promise.resolve();
     return next(req.header('X-Request-Id') ?? 'anonymous');
   }

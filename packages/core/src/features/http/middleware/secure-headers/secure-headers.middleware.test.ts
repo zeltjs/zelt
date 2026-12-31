@@ -12,7 +12,11 @@ import { SecureHeadersConfig } from './secure-headers.config';
 import { SecureHeadersMiddleware } from './secure-headers.middleware';
 
 const applyMiddleware = (middleware: SecureHeadersMiddleware, downstream: Response) => {
-  return middleware.use(async () => downstream, { request: new Request('http://localhost/') });
+  return middleware
+    .use(async () => ({ kind: 'returned', response: downstream }), {
+      request: new Request('http://localhost/'),
+    })
+    .then((result) => result.response);
 };
 
 describe('SecureHeadersMiddleware', () => {

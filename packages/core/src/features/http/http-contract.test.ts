@@ -1,5 +1,5 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
-import type { HttpStaticCapabilities, Next } from '../../index';
+import type { HttpExecutionResult, HttpStaticCapabilities, Next } from '../../index';
 import {
   Authorized,
   Controller,
@@ -15,6 +15,7 @@ import {
   request,
   resolveRoutes,
   response,
+  SecureHeadersMiddleware,
   SkipMiddleware,
   setUser,
   UseMiddleware,
@@ -143,7 +144,7 @@ it.each([false, true])(
     class Replace {
       async use(next: Next) {
         const result = await next();
-        expect(await result.json()).toEqual({ old: true });
+        expect(await result.response.json()).toEqual({ old: true });
         return response().status(403).json({ denied: true });
       }
     }
@@ -184,7 +185,7 @@ it('observes handled child errors and short circuits before dispatch', async () 
     async use(next: Next, req = request()) {
       if (req.header('stop')) return response().status(401).text('stop');
       const result = await next();
-      statuses.push(result.status);
+      statuses.push(result.response.status);
       return result;
     }
   }
@@ -300,4 +301,120 @@ it('keeps downstream cookies, Vary and trace headers across both security defaul
   expect(result.headers.get('Access-Control-Allow-Origin')).toBe('https://example.com');
   expect(result.headers.get('X-Content-Type-Options')).toBe('nosniff');
   expect(await result.text()).toBe('hello');
+});
+
+it.each(['sync', 'async'] as const)(
+  'preserves thrown results only through pass-through and explicit causes in %s mode',
+  async (contextMode) => {
+    const failure = new Error('private');
+    const observations: HttpExecutionResult[] = [];
+    @Middleware
+    class Trace {
+      async use(next: Next) {
+        const result = await next();
+        observations.push(result);
+        return result;
+      }
+    }
+    @Middleware
+    class Transform {
+      async use(next: Next, req = request()) {
+        const result = await next();
+        const mode = req.pathParam('mode');
+        if (mode === 'replace') return response().json({ ok: true });
+        if (mode === 'cause')
+          return response().cause(result).status(503).header('X-New', '1').json({ ok: false });
+        return withResponseHeaders(result, (h) => h.set('X-Test', '1'));
+      }
+    }
+    @Middleware
+    class Fail {
+      use(next: Next, req = request()) {
+        if (req.pathParam('mode') === 'middleware') throw failure;
+        return next();
+      }
+    }
+    @Controller('/')
+    class Page {
+      @Get('/:mode') get() {
+        throw failure;
+      }
+    }
+    @ErrorHandler
+    class Local {
+      onError() {
+        return response().status(409).text('handled');
+      }
+    }
+    const runtime = await createApp(
+      [
+        http({
+          controllers: [Page],
+          middlewares: [Trace, Transform, Fail],
+          errorHandlers: [Local],
+        }),
+      ],
+      { contextMode },
+    ).createRuntime();
+    onTestFinished(() => runtime.shutdown());
+    for (const mode of ['middleware', 'controller', 'replace', 'cause']) {
+      const res = await runtime.http.request(`/${mode}`);
+      expect(await res.text()).not.toContain('private');
+      if (mode === 'controller') expect(res.headers.get('X-Test')).toBe('1');
+    }
+    expect(observations.map((v) => v.kind)).toEqual(['thrown', 'thrown', 'returned', 'returned']);
+    expect(observations[0]).toMatchObject({ error: failure, response: { status: 409 } });
+    expect(observations[2]).not.toHaveProperty('cause');
+    expect(observations[3]).toMatchObject({
+      response: { status: 503 },
+      cause: { kind: 'thrown', error: failure },
+    });
+  },
+);
+
+it('realizes a shared execution once per runtime across mounts and top-level HTTP features', async () => {
+  const realize = vi.fn();
+  const execution = { realize };
+  const child = { ...http({}), runtimeFeatures: () => [execution] };
+  const root = createApp([
+    http({
+      children: [http({ path: '/a', children: [child] }), http({ path: '/b', children: [child] })],
+    }),
+    http({ name: 'other', children: [child] }),
+  ]);
+  expect(realize).not.toHaveBeenCalled();
+  const first = await root.createRuntime();
+  onTestFinished(() => first.shutdown());
+  expect(realize).toHaveBeenCalledOnce();
+  const second = await root.createRuntime();
+  onTestFinished(() => second.shutdown());
+  expect(realize).toHaveBeenCalledTimes(2);
+});
+
+it('adds CORS headers to immutable responses when secure headers are skipped', async () => {
+  class Cors extends CorsConfig {
+    override readonly origin = 'https://example.com';
+  }
+  @Middleware
+  class External {
+    use() {
+      return fetch('data:text/plain,immutable');
+    }
+  }
+  @Controller('/')
+  @SkipMiddleware(SecureHeadersMiddleware)
+  class Page {
+    @Get('/') show() {
+      return 'unused';
+    }
+  }
+  const runtime = await createApp([http({ controllers: [Page], middlewares: [External] })], {
+    configs: [Cors],
+  }).createRuntime();
+  onTestFinished(() => runtime.shutdown());
+  const result = await runtime.http.request('/', { headers: { Origin: 'https://example.com' } });
+  expect(result.headers.get('Access-Control-Allow-Origin')).toBe('https://example.com');
+  expect(result.headers.get('Vary')).toBe('Origin');
+  expect(result.headers.has('X-Frame-Options')).toBe(false);
+  expect(await result.text()).toBe('immutable');
 });

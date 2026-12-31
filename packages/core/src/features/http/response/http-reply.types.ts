@@ -75,12 +75,24 @@ export type HttpReplyFormat =
 
 export const HTTP_REPLY_BRAND: unique symbol = Symbol('zelt:http-reply');
 
-export type HttpReply<T, S extends HttpStatusCode = 200, F extends HttpReplyFormat = 'json'> = {
+export type HttpExecutionResult =
+  | { kind: 'returned'; readonly response: Response; readonly cause?: HttpExecutionResult }
+  | { kind: 'thrown'; readonly response: Response; readonly error: unknown };
+
+export type ReplyOptions = {
+  readonly headerOperations: readonly ResponseHeaderOperation[];
+  readonly cause?: HttpExecutionResult | undefined;
+};
+
+export type HttpReply<
+  T,
+  S extends HttpStatusCode = 200,
+  F extends HttpReplyFormat = 'json',
+> = ReplyOptions & {
   [HTTP_REPLY_BRAND]: true;
   readonly status: S;
   readonly format: F;
   readonly body: T;
-  readonly headerOperations: readonly ResponseHeaderOperation[];
   readonly headers?: Readonly<Record<string, string>> | undefined;
 };
 

@@ -23,7 +23,7 @@ export const withErrorHandlers = (
       for (const instance of handlers) {
         const result = await scope.run(() => instance.onError(error, ctx));
         const rendered = renderReplyResult(ctx, result);
-        if (rendered) return rendered;
+        if (rendered) return { kind: 'thrown', response: rendered, error: cause };
       }
       throw cause;
     }

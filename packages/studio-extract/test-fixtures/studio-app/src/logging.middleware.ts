@@ -7,7 +7,7 @@ import { ClockService } from './clock.service';
 export class LoggingMiddleware {
   constructor(private clock = inject(ClockService)) {}
 
-  async use(next: Next): Promise<Response> {
+  async use(next: Next) {
     console.log(this.clock.now());
     return next();
   }

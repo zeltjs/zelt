@@ -53,16 +53,15 @@ export class HttpFeature<TName extends string = string>
     getChildren: () => this.children.map((child) => child.blueprint()),
   });
 
-  readonly prepare = async (resolver: ServiceResolver): Promise<void> => {
-    for (const child of this.children) await child.prepare?.(resolver);
-  };
+  override readonly runtimeFeatures = () =>
+    this.children.flatMap((child) => child.runtimeFeatures?.() ?? []);
 
   readonly realize = async (resolver: ServiceResolver): Promise<HttpFeatureCapabilities> => {
     const service = await resolver.get(HttpService);
     const requests = await resolver.get(HttpRequestConfig);
     const context = await resolver.get(ContextRuntimeService);
     const routes = resolveRoutes(this.blueprint());
-    await this.prepare(resolver);
+
     return this.toCapabilities(await service.createRouter(routes), requests, context);
   };
 

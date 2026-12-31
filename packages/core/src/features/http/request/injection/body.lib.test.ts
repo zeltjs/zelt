@@ -4,6 +4,7 @@ import { createApp } from '../../../../app';
 import { LifecycleManager, runInContext, ZeltContextNotAvailableError } from '../../../../kernel';
 import { http } from '../../http.feature';
 import { Middleware } from '../../middleware/middleware.decorator';
+import type { Next } from '../../middleware/middleware.types';
 import { response } from '../../response';
 import { buildRoutes, resolveRoutes } from '../../routing';
 import { Controller } from '../../routing/controller.decorator';
@@ -430,7 +431,7 @@ describe('body source injection', () => {
     async (reader) => {
       @Middleware
       class DirectContextMiddleware {
-        async use(next: () => Promise<Response>) {
+        async use(next: Next) {
           const ctx = requestContext();
           const raw = ctx.request;
           expect(requestContext()).toBe(ctx);
@@ -474,7 +475,7 @@ describe('body source injection', () => {
       let middlewareBody: unknown;
       @Middleware
       class ReadBody {
-        async use(next: () => Promise<Response>, req = request()) {
+        async use(next: Next, req = request()) {
           if (mode === 'zelt') middlewareBody = await req.body();
           else {
             const raw = requestContext().request;

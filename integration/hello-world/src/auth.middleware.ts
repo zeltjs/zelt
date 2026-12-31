@@ -3,7 +3,7 @@ import { Middleware, request, setUser } from '@zeltjs/core';
 
 @Middleware
 export class AuthMiddleware {
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const authHeader = req.header('Authorization');
     if (authHeader === 'Bearer valid-token') {
       setUser({ id: 1, name: 'alice' }, ['user']);

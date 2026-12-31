@@ -6,10 +6,11 @@ import {
 } from '../../../kernel';
 import { activeRequest } from '../request';
 import { recordMiddlewareOptions, recordMiddlewareValue } from '../request/injection';
-import { renderReplyResult } from '../response/response-rendering.feature';
+import type { HttpExecutionResult } from '../response/http-reply.types';
+import { renderMiddlewareOutput } from '../response/response-rendering.feature';
 import type { MiddlewareClass, MiddlewareInput, RequestContext } from './middleware.types';
 
-export type Handler = (ctx: RequestContext) => Promise<Response>;
+export type Handler = (ctx: RequestContext) => Promise<HttpExecutionResult>;
 
 const discardBody = (unused: Response | undefined, selected?: Response) => {
   const body = unused?.body;
@@ -32,11 +33,12 @@ export const composeMiddleware = (
   inputs: readonly MiddlewareInput[],
   resolver: ResolverHandle,
   handler: Handler,
+  protect: (handler: Handler) => Handler = (handler) => handler,
 ): Handler =>
   inputs.reduceRight<Handler>((downstream, input) => {
     const cls = typeof input === 'function' ? input : input.middleware;
     const instance = resolveInstance(cls, resolver);
-    return async (ctx) => {
+    return protect(async (ctx) => {
       const captured = captureContext();
       const restore =
         typeof input === 'function'
@@ -44,8 +46,8 @@ export const composeMiddleware = (
           : recordMiddlewareOptions(input.middleware, input.options);
       let active = true;
       let called = false;
-      let inner: Response | undefined;
-      let selected: Response | undefined;
+      let inner: HttpExecutionResult | undefined;
+      let selected: HttpExecutionResult | undefined;
       /** @throws {ZeltContextNotAvailableError | ZeltMiddlewareExecutionError} */
       const next = async (...args: unknown[]) => {
         if (!active)
@@ -60,22 +62,18 @@ export const composeMiddleware = (
         return scope.run(async () => {
           if (args.length) recordMiddlewareValue(input, args[0]);
           inner = await downstream(ctx);
-          if (!active) discardBody(inner, selected);
+          if (!active) discardBody(inner.response, selected?.response);
           return inner;
         });
       };
       try {
         const result = await instance.use(next);
-        selected = renderReplyResult(ctx, result);
-        if (!selected)
-          throw new TypeError(
-            `Middleware '${cls.name}' must return next(), Response or HttpReply.`,
-          );
+        selected = renderMiddlewareOutput(ctx, result, cls.name);
         return selected;
       } finally {
         active = false;
         if (restore) captured.run(restore);
-        discardBody(inner, selected);
+        discardBody(inner?.response, selected?.response);
       }
-    };
+    });
   }, handler);

@@ -28,7 +28,10 @@ describe('middleware execution', () => {
         return next();
       }
     }
-    const run = composeMiddleware([Twice], resolver, async () => new Response('ok'));
+    const run = composeMiddleware([Twice], resolver, async () => ({
+      kind: 'returned',
+      response: new Response('ok'),
+    }));
     await expect(execute(run)).rejects.toBeInstanceOf(ZeltMiddlewareExecutionError);
     await expect(late?.()).rejects.toBeInstanceOf(ZeltContextNotAvailableError);
   });
@@ -65,10 +68,10 @@ describe('middleware execution', () => {
     const run = composeMiddleware([Outer, Inner], resolver, async () => {
       observe();
       if (outcome === 'failure') throw new Error('failed');
-      return new Response('ok');
+      return { kind: 'returned', response: new Response('ok') };
     });
     if (outcome === 'failure') await expect(execute(run)).rejects.toThrow('failed');
-    else expect(await (await execute(run)).text()).toBe('ok');
+    else expect(await (await execute(run)).response.text()).toBe('ok');
     expect(seen).toEqual(['inner', 'outer', undefined]);
   });
 });

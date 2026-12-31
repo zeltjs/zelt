@@ -12,7 +12,7 @@ import { Authorized } from './authorized.decorator';
 
 @Middleware
 class AuthMiddleware {
-  async use(next: Next): Promise<Response> {
+  async use(next: Next) {
     const authHeader = request().header('Authorization');
     if (authHeader === 'Bearer valid-token') {
       setUser({ id: 1, name: 'alice' }, ['user']);

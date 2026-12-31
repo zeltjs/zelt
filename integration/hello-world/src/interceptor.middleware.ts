@@ -17,7 +17,7 @@ export class OverrideMiddleware {
 @Middleware
 export class TransformMiddleware {
   async use(next: Next) {
-    const original: unknown = await (await next()).json();
+    const original: unknown = await (await next()).response.json();
     return response().json({ data: original });
   }
 }
@@ -25,7 +25,7 @@ export class TransformMiddleware {
 @Middleware
 export class StatusMiddleware extends MiddlewareWithOptions<{ statusCode: 200 | 400 | 500 }> {
   async use(next: Next, options = middlewareOptions(StatusMiddleware)) {
-    const original: unknown = await (await next()).json();
+    const original: unknown = await (await next()).response.json();
     return response().status(options.statusCode).json({ data: original });
   }
 }

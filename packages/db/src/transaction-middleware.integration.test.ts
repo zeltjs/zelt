@@ -9,6 +9,7 @@ import {
   inject,
   Middleware,
   request,
+  response,
   TaskService,
   UseMiddleware,
 } from '@zeltjs/core';
@@ -22,6 +23,7 @@ type Client = { readonly kind: 'base' | 'transaction'; active: boolean };
 @Injectable()
 class MemoryDatabase extends DatabaseService<Client> {
   readonly transactions: Client[] = [];
+  readonly outcomes: string[] = [];
 
   setup(): Promise<{ client: Client }> {
     return Promise.resolve({ client: { kind: 'base', active: true } });
@@ -31,7 +33,12 @@ class MemoryDatabase extends DatabaseService<Client> {
     const tx: Client = { kind: 'transaction', active: true };
     this.transactions.push(tx);
     try {
-      return await fn(tx);
+      const value = await fn(tx);
+      this.outcomes.push('committed');
+      return value;
+    } catch (error) {
+      this.outcomes.push('rolled back');
+      throw error;
     } finally {
       tx.active = false;
     }
@@ -50,7 +57,7 @@ describe('transaction middleware request scope', () => {
 
     @Middleware
     class PostProcessing {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next): Promise<never> {
         await next();
         throw failure;
       }
@@ -158,4 +165,45 @@ describe('transaction middleware request scope', () => {
       }
     },
   );
+});
+
+it('rolls back thrown results, commits returned errors and respects explicit recovery', async () => {
+  const Transaction = createTransactionMiddleware(MemoryDatabase);
+  @Middleware
+  class Recover {
+    async use(next: Next, req = request()) {
+      const result = await next();
+      if (req.pathParam('mode') === 'cause')
+        return response().cause(result).status(400).json({ error: true });
+      if (req.pathParam('mode') === 'recover') return Response.json({ ok: true });
+      return result;
+    }
+  }
+  @ErrorHandler
+  class Errors {
+    onError() {
+      return Response.json({ error: true }, { status: 400 });
+    }
+  }
+  @Controller('/')
+  class Endpoint {
+    @Get('/:mode') run(req = request()) {
+      if (req.pathParam('mode') === 'return') return response().status(400).json({ error: true });
+      throw new Error('failed');
+    }
+  }
+  const runtime = await createApp([
+    http({ controllers: [Endpoint], middlewares: [Transaction, Recover], errorHandlers: [Errors] }),
+  ]).createRuntime();
+  try {
+    const db = await runtime.get(MemoryDatabase);
+    for (const mode of ['throw', 'return', 'recover', 'cause']) {
+      const result = await runtime.http.request(`/${mode}`);
+      expect(result.status).toBe(mode === 'recover' ? 200 : 400);
+      expect(await result.json()).toEqual(mode === 'recover' ? { ok: true } : { error: true });
+    }
+    expect(db.outcomes).toEqual(['rolled back', 'committed', 'committed', 'committed']);
+  } finally {
+    await runtime.shutdown();
+  }
 });

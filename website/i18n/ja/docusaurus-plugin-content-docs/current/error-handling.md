@@ -187,6 +187,8 @@ import type { ErrorBody, ValidationErrorBody } from '@zeltjs/core';
 
 ## Error Handling Flow {#error-handling-flow}
 
+各処理のエラー境界は所属モジュールから親へ順にハンドラを試します。ハンドラ自身が失敗した場合は親の境界に渡します。変換した応答は同じモジュールの上流にも `kind: 'thrown'` として届くため、ログのために子モジュールを追加する必要はありません。
+
 ```mermaid
 flowchart TD
   FAIL["ミドルウェアまたはコントローラーで例外"] --> LOCAL["所属モジュールのエラーハンドラ"]

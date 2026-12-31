@@ -187,6 +187,8 @@ These types define the structure of error responses:
 
 ## Error Handling Flow
 
+Each boundary tries the current module’s handlers, then its ancestors. If a handler itself fails, the parent boundary handles that failure. Upstream middleware in the same module receives the result with `kind: 'thrown'`, so logging does not require an extra child module.
+
 ```mermaid
 flowchart TD
   FAIL["Middleware or controller throws"] --> LOCAL["Module error handlers"]

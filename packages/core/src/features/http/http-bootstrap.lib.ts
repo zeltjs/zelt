@@ -1,6 +1,6 @@
 import type { LifecycleManager } from '../../kernel';
 import { ContextRuntimeService } from '../../kernel';
-import type { Next } from './middleware/middleware.types';
+
 import { activeRequest } from './request';
 import {
   flushAfterResponseCallbacks,
@@ -13,7 +13,7 @@ export const createBootstrapMiddleware = (
   waitUntil?: (promise: Promise<void>) => void,
   contextRuntime: ContextRuntimeService = new ContextRuntimeService(),
 ) => {
-  return async (next: Next): Promise<Response> => {
+  return async (next: () => Promise<Response>): Promise<Response> => {
     const scope = contextRuntime.createScope(activeRequest() === undefined);
     await lifecycle.startupPending();
 

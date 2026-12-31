@@ -3,9 +3,13 @@ import { deleteCookie, setCookie } from 'hono/cookie';
 import { stream, streamSSE, streamText } from 'hono/streaming';
 import { match } from 'ts-pattern';
 import { createHonoContext } from '../hono-transport.feature';
-import type { RequestContext } from '../middleware/middleware.types';
+import type { MiddlewareOutput, RequestContext } from '../middleware/middleware.types';
 import { getHttpReply } from './http-reply.lib';
-import type { AnyHttpReply, ResponseHeaderOperation } from './http-reply.types';
+import type {
+  AnyHttpReply,
+  HttpExecutionResult,
+  ResponseHeaderOperation,
+} from './http-reply.types';
 import { ResponseBuilder } from './response.lib';
 
 /** @throws {TypeError} */
@@ -75,10 +79,33 @@ export const renderReplyResult = (
   throw new TypeError('Expected Response or HttpReply.');
 };
 
+const returned = (response: Response, cause?: HttpExecutionResult): HttpExecutionResult =>
+  cause ? { kind: 'returned', response, cause } : { kind: 'returned', response };
+
 /** @throws {TypeError} */
-export const renderControllerResult = (ctx: RequestContext, result: unknown): Response => {
+export const renderMiddlewareOutput = (
+  ctx: RequestContext,
+  value: MiddlewareOutput | undefined,
+  name: string,
+): HttpExecutionResult => {
+  if (value instanceof Response) return returned(value);
+  const execution = match(value)
+    .with({ kind: 'returned' }, { kind: 'thrown' }, (result) => result)
+    .otherwise(() => undefined);
+  if (execution && execution.response instanceof Response) return execution;
+  const reply = getHttpReply(value);
+  if (!reply)
+    throw new TypeError(`Middleware '${name}' must return next(), Response or HttpReply.`);
+  return returned(renderHttpReply(ctx, reply), reply.cause);
+};
+
+/** @throws {TypeError} */
+export const renderControllerResult = (
+  ctx: RequestContext,
+  result: unknown,
+): HttpExecutionResult => {
   const reply = getHttpReply(result);
-  if (reply) return renderHttpReply(ctx, reply);
+  if (reply) return returned(renderHttpReply(ctx, reply), reply.cause);
   if (result instanceof ResponseBuilder)
     throw new TypeError(
       'Finish the response() builder with json(), text(), body(), redirect(), empty(), or a stream method.',
@@ -88,5 +115,5 @@ export const renderControllerResult = (ctx: RequestContext, result: unknown): Re
       'Controllers must return JSON data or response() reply data, not a native Response.',
     );
   }
-  return createHonoContext(ctx.request).json(result);
+  return returned(createHonoContext(ctx.request).json(result));
 };

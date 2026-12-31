@@ -188,8 +188,8 @@ import { Middleware, response, type Next } from '@zeltjs/core';
 class AuthorizationMessages {
   async use(next: Next) {
     const result = await next();
-    if (result.status === 401) return response().status(401).json({ error: 'Please log in' });
-    if (result.status === 403) return response().status(403).json({ error: 'Access denied' });
+    if (result.response.status === 401) return response().status(401).json({ error: 'Please log in' });
+    if (result.response.status === 403) return response().status(403).json({ error: 'Access denied' });
     return result;
   }
 }
@@ -401,7 +401,7 @@ import { createApp, Controller, Get, Authorized, Middleware, request, setUser, t
 
 @Middleware
 class MockAuthMiddleware {
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     if (req.header('X-Test-User')) {
       setUser({ id: '123', name: 'Test' }, ['user']);
     }
@@ -432,7 +432,7 @@ import { createApp, Controller, Get, Authorized, Middleware, request, setUser, t
 
 @Middleware
 class MockRoleMiddleware {
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const role = req.header('X-Test-Role');
     if (role) {
       setUser({ id: '123', name: 'Test' }, [role]);

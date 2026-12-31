@@ -9,7 +9,7 @@ const sanitizeLogValue = (value: string): string =>
 
 @Middleware
 export class LoggingMiddleware {
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const start = Date.now();
     const res = await next();
     const duration = Date.now() - start;

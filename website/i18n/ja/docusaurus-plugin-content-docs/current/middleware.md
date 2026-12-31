@@ -14,7 +14,7 @@ import { Middleware, request, type Next } from '@zeltjs/core';
 
 @Middleware
 export class LoggingMiddleware {
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const start = Date.now();
     const result = await next();
     const duration = Date.now() - start;
@@ -38,7 +38,7 @@ Zeltは3つのレベルでmiddlewareをサポートしており、**global → c
 
 同じ接頭辞を持つ公開用の兄弟モジュールは、認証を設定したモジュールより先に登録します。たとえば、`GET /mypage/profile` を公開するモジュールを、`/mypage/*` を含むモジュールより先に置きます。順序が逆だと、ワイルドカードが先に一致し、公開ページでも認証を求められることがあります。
 
-子モジュールは `blueprint()` で直下の宣言を公開し、起動時の準備には `prepare(resolver)` を使います。配下の一覧は `collectControllers(app.http)`、完全パスや有効なミドルウェア、認可、エラー境界は `resolveRoutes(app.http)` で起動前に取得できます。
+子モジュールは `blueprint()` で直下の宣言を公開します。起動が必要な機能は `runtimeFeatures()` が返し、Runtime が同じ機能の `realize(resolver)` を一度だけ実行します。マウントごとの経路は `resolveRoutes(app.http)` で起動前に取得できます。
 
 ```typescript
 import { createApp, Controller, Get, Middleware, request, type Next, http } from '@zeltjs/core';
@@ -175,7 +175,7 @@ declare function verifyToken(token: string): Promise<{ id: number; name: string 
 // ---cut---
 @Middleware
 export class AuthMiddleware {
-  async use(next: Next<{ id: number; name: string }>, req = request()): Promise<Response> {
+  async use(next: Next<{ id: number; name: string }>, req = request()) {
     const token = req.header('Authorization');
     const user = token ? await verifyToken(token) : null;
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
@@ -195,7 +195,7 @@ import { Controller, Get, Middleware, UseMiddleware, request, middlewareValue, t
 
 @Middleware
 class AuthMiddleware {
-  async use(next: Next<{ id: number; name: string }>, req = request()): Promise<Response> {
+  async use(next: Next<{ id: number; name: string }>, req = request()) {
     return next({ id: 1, name: 'placeholder' });
   }
 }
@@ -237,7 +237,7 @@ class AuthConfig {
 export class AuthMiddleware {
   constructor(private config = inject(AuthConfig)) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const secret = this.config.secret;
     // ... 認証ロジック
     return next();
@@ -426,7 +426,7 @@ import { Middleware, Injectable, inject, currentUser, type Next } from '@zeltjs/
 export class RequireAdmin {
   constructor(private authService = inject(AuthService)) {}
 
-  async use(next: Next): Promise<Response> {
+  async use(next: Next) {
     const user = currentUser();
     if (!this.authService.isAdmin(user)) {
       return Response.json({ error: 'Forbidden' }, { status: 403 });
@@ -487,7 +487,24 @@ class TimingMiddleware {
 
 ## 応答の差し替えとヘッダー {#response-and-hono}
 
-通過するときは `return next()`、値を渡すときは `return next(value)` を使います。後処理では `const res = await next()` で受け取った応答を返します。本文を読んだら、新しい応答を返してください。元の Cookie や ETag は新しい応答に引き継がれません。子のエラーハンドラが返した応答は親のミドルウェアで観測できます。同じモジュールのエラーハンドラは、そのミドルウェアの外側で例外を処理します。
+`await next()` は下流の実行結果 `HttpExecutionResult` を返します。`result.response` がクライアントに送る Web 標準の応答です。コントローラーと各ミドルウェアの例外は、直前のミドルウェアに戻る前にエラー境界で応答に変換されます。通常の戻り値は `kind: 'returned'`、例外から生成された結果は `kind: 'thrown'` で、後者では `result.error` から元の例外を取得できます。
+
+`return result` と `withResponseHeaders(result, ...)` は実行結果の種類と原因を保ちます。新しい応答を返すと、以前のヘッダーと原因は引き継がれません。原因だけを残す場合は `.cause(result)` を指定します。原因に含まれる元の本文は、差し替え時に破棄されることがあります。
+
+```typescript
+import { Middleware, response, type Next } from '@zeltjs/core';
+
+@Middleware
+class Recover {
+  async use(next: Next) {
+    const result = await next();
+    if (result.kind === 'thrown' && result.response.status === 503) {
+      return response().cause(result).json({ available: false });
+    }
+    return result;
+  }
+}
+```
 
 Hono のミドルウェアを使うのは組み込みの CORS と SecureHeaders に限ります。`fromHonoMiddleware()` と `@zeltjs/core/hono` は廃止しました。アプリ側で応答を加工するには Zelt のミドルウェアを使います。差し替え後も必要なヘッダーは、外側のミドルウェアで最終応答に付けます。
 

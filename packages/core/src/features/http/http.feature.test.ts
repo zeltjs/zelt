@@ -268,7 +268,7 @@ describe('http feature', () => {
         path: child.path,
         featureClasses: child.featureClasses,
         blueprint: child.blueprint,
-        prepare: child.prepare,
+        runtimeFeatures: child.runtimeFeatures,
       };
       const runtime = await createApp([
         http({ middlewares: [Limit], children: [delegated] }),
@@ -513,7 +513,7 @@ describe('http feature', () => {
 describe('getMiddlewares', () => {
   it('returns the middlewares passed to http() options', () => {
     class M1 {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         return next();
       }
     }

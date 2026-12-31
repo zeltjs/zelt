@@ -318,7 +318,7 @@ class UserRepository {
 export class SessionAuthMiddleware {
   constructor(private userRepo = inject(UserRepository)) {}
 
-  async use(next: Next): Promise<Response> {
+  async use(next: Next) {
     const session = getSession() as { userId?: string } | undefined;
 
     if (session?.userId) {

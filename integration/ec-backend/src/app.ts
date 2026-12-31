@@ -1,4 +1,4 @@
-import { createApp, DefaultErrorHandler, http } from '@zeltjs/core';
+import { createApp, http } from '@zeltjs/core';
 import { eventbus, MemoryEventBusAdaptor } from '@zeltjs/eventbus';
 
 import { EcCorsConfig } from './config/ec-cors.config';
@@ -13,12 +13,7 @@ import { LoggingMiddleware } from './entry/middleware/logging.middleware';
 export const app = createApp(
   [
     http({
-      children: [
-        http({
-          controllers: [AuthController, ProductController, CartController, OrderController],
-          errorHandlers: [DefaultErrorHandler],
-        }),
-      ],
+      controllers: [AuthController, ProductController, CartController, OrderController],
       middlewares: [LoggingMiddleware],
     }),
     eventbus({ adaptor: MemoryEventBusAdaptor, handlers: [OrderHandlers] }),

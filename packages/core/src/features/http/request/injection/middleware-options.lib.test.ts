@@ -22,7 +22,7 @@ describe('middlewareOptions', () => {
 
     @Middleware
     class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         seen.push(middlewareOptions(RateLimitMiddleware));
         return next();
       }
@@ -54,7 +54,7 @@ describe('middlewareOptions', () => {
 
     @Middleware
     class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         seen.push(middlewareOptions(RateLimitMiddleware));
         return next();
       }
@@ -110,7 +110,7 @@ describe('middlewareOptions', () => {
 
     @Middleware
     class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         seenBefore.push(middlewareOptions(RateLimitMiddleware));
         const result = await next();
         seenAfter.push(middlewareOptions(RateLimitMiddleware));
@@ -158,7 +158,7 @@ describe('middlewareOptions', () => {
 
   it('throws a named error with a resolution hint when the class was never bound via .with()', () => {
     class UnboundMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         return next();
       }
     }
@@ -174,7 +174,7 @@ describe('middlewareOptions', () => {
 
   it('throws ZeltContextNotAvailableError when called outside entry execution', () => {
     class SomeMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         return next();
       }
     }
@@ -193,7 +193,7 @@ describe('middlewareOptions', () => {
       // in middleware-with-options.lib.ts) — requiring it here would make TS
       // resolve this very use() signature while checking that constraint,
       // which is circular.
-      async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)): Promise<Response> {
+      async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)) {
         seen.push(opts);
         return next();
       }
@@ -222,7 +222,7 @@ describe('middlewareOptions', () => {
 
   it('infers the options type from the concrete subclass', () => {
     class _RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         return next();
       }
     }

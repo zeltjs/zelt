@@ -27,6 +27,10 @@ export type RegisterRuntimeShutdown = (
   options?: RuntimeShutdownOptions,
 ) => RegisteredRuntimeShutdown;
 
+export type RuntimeFeature = {
+  readonly realize: (resolver: ServiceResolver) => void | Promise<void>;
+};
+
 export type FeatureManagedClass = new (...args: never[]) => object;
 
 type EmptyCapabilities = Record<never, never>;
@@ -37,6 +41,7 @@ export abstract class Feature<
   TStaticCaps extends object = EmptyCapabilities,
 > {
   abstract readonly key: TKey;
+  readonly runtimeFeatures?: () => readonly RuntimeFeature[];
   abstract featureClasses(): readonly FeatureManagedClass[];
   abstract blueprint(): TStaticCaps;
   /** Builds runtime operations without executing injected feature operations during initialization. */

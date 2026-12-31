@@ -1,4 +1,4 @@
-import type { AnyHttpReply } from '../response/http-reply.types';
+import type { AnyHttpReply, HttpExecutionResult } from '../response/http-reply.types';
 
 // The zero-arg branch must match `void` EXACTLY, not anything assignable to it:
 // `[T] extends [void]` alone also captures T = undefined (undefined is
@@ -10,15 +10,15 @@ import type { AnyHttpReply } from '../response/http-reply.types';
 // biome-ignore lint/suspicious/noConfusingVoidType: void vs undefined is the point of this check; biome's unsafe fix to `undefined` breaks Next resolution
 export type Next<T = void> = [T] extends [void]
   ? [void] extends [T]
-    ? () => Promise<Response>
-    : (value: T) => Promise<Response>
-  : (value: T) => Promise<Response>;
+    ? () => Promise<HttpExecutionResult>
+    : (value: T) => Promise<HttpExecutionResult>
+  : (value: T) => Promise<HttpExecutionResult>;
 
 type MaybePromise<T> = T | Promise<T>;
 
-export type MiddlewareOutput = Response | AnyHttpReply;
+export type MiddlewareOutput = Response | AnyHttpReply | HttpExecutionResult;
 export type MiddlewareResult = MaybePromise<MiddlewareOutput>;
-export type ErrorHandlerResult = MaybePromise<MiddlewareOutput | undefined>;
+export type ErrorHandlerResult = MaybePromise<Response | AnyHttpReply | undefined>;
 
 // Middleware that needs options extends MiddlewareWithOptions<TOptions> and
 // reads them via middlewareOptions() inside use().

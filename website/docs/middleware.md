@@ -14,7 +14,7 @@ import { Middleware, request, type Next } from '@zeltjs/core';
 
 @Middleware
 export class LoggingMiddleware {
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const start = Date.now();
     const result = await next();
     const duration = Date.now() - start;
@@ -38,7 +38,7 @@ To require authentication for unmatched GET paths too, put `@Get('/*')` on a han
 
 If a public sibling shares the same path prefix, mount it before the protected module. For example, register the sibling serving `GET /mypage/profile` before the module containing `/mypage/*`. Otherwise, the wildcard can match first and require authentication for the public page.
 
-Child modules expose local declarations through `blueprint()` and can initialize dependencies in `prepare(resolver)`. Before startup, use `collectControllers(app.http)` for descendants and `resolveRoutes(app.http)` for full paths, effective middleware, authorization and error boundaries.
+Child modules expose local declarations through `blueprint()`. The runtime calls `realize(resolver)` once per distinct object returned by `runtimeFeatures()`, even across multiple mounts. Use `resolveRoutes(app.http)` to inspect all mounted routes before startup.
 
 ```typescript
 import { createApp, Controller, Get, Middleware, request, type Next, http } from '@zeltjs/core';
@@ -175,7 +175,7 @@ declare function verifyToken(token: string): Promise<{ id: number; name: string 
 // ---cut---
 @Middleware
 export class AuthMiddleware {
-  async use(next: Next<{ id: number; name: string }>, req = request()): Promise<Response> {
+  async use(next: Next<{ id: number; name: string }>, req = request()) {
     const token = req.header('Authorization');
     const user = token ? await verifyToken(token) : null;
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
@@ -195,7 +195,7 @@ import { Controller, Get, Middleware, UseMiddleware, request, middlewareValue, t
 
 @Middleware
 class AuthMiddleware {
-  async use(next: Next<{ id: number; name: string }>, req = request()): Promise<Response> {
+  async use(next: Next<{ id: number; name: string }>, req = request()) {
     return next({ id: 1, name: 'placeholder' });
   }
 }
@@ -237,7 +237,7 @@ class AuthConfig {
 export class AuthMiddleware {
   constructor(private config = inject(AuthConfig)) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const secret = this.config.secret;
     // ... authentication logic
     return next();
@@ -426,7 +426,7 @@ import { Middleware, Injectable, inject, currentUser, type Next } from '@zeltjs/
 export class RequireAdmin {
   constructor(private authService = inject(AuthService)) {}
 
-  async use(next: Next): Promise<Response> {
+  async use(next: Next) {
     const user = currentUser();
     if (!this.authService.isAdmin(user)) {
       return Response.json({ error: 'Forbidden' }, { status: 403 });
@@ -487,7 +487,24 @@ class TimingMiddleware {
 
 ## Replacing responses and setting headers {#response-and-hono}
 
-Use `return next()` to continue or `return next(value)` to provide a value. For post-processing, capture `const res = await next()` and return it. After reading its body, return a new response. Cookies and ETags from the original response do not carry over. A parent middleware can observe a response handled by a child. Error handlers wrap the middleware in their own module.
+`await next()` returns an `HttpExecutionResult`. Only its Web `response` goes to the client. Each controller and middleware has an error boundary that converts exceptions to responses before control returns to the preceding middleware. A normal return has `kind: 'returned'`. An exception produces `kind: 'thrown'` and exposes the original exception as `result.error`.
+
+`return result` and `withResponseHeaders(result, ...)` preserve the kind and cause. A replacement response drops the previous headers and cause. Use `.cause(result)` to retain the previous result explicitly. Its original body may be discarded when replaced.
+
+```typescript
+import { Middleware, response, type Next } from '@zeltjs/core';
+
+@Middleware
+class Recover {
+  async use(next: Next) {
+    const result = await next();
+    if (result.kind === 'thrown' && result.response.status === 503) {
+      return response().cause(result).json({ available: false });
+    }
+    return result;
+  }
+}
+```
 
 Only the built-in CORS and SecureHeaders middleware use Hono middleware. The `fromHonoMiddleware()` adapter and `@zeltjs/core/hono` entry have been removed. Use Zelt middleware for application logic. To keep a header across response replacements, add it to the final response in an outer middleware.
 

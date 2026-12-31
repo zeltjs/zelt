@@ -27,7 +27,7 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
 
     @Middleware
     class Scoped {
-      async use(next: Next, req = request()): Promise<Response> {
+      async use(next: Next, req = request()): Promise<never> {
         const entry = captureContext();
         await storage.run(req.pathParam('id'), next);
         expect(entry.run(storage.get)).toBeUndefined();
@@ -73,7 +73,7 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
     type User = { id: string };
     @Middleware
     class Auth {
-      async use(next: Next<User>, req = request()): Promise<Response> {
+      async use(next: Next<User>, req = request()) {
         await Promise.resolve();
         return next({ id: req.queryParam('id') ?? '' });
       }
@@ -130,7 +130,7 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
     const seen: string[] = [];
     @Middleware
     class Bound extends MiddlewareWithOptions<{ tag: string }> {
-      async use(next: Next<string>, opts = middlewareOptions(Bound)): Promise<Response> {
+      async use(next: Next<string>, opts = middlewareOptions(Bound)) {
         await Promise.resolve();
         const result = await next(opts.tag);
         seen.push(opts.tag);
@@ -164,7 +164,7 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
   it('permits ambient reads after await only in async mode and supports explicit capture in both', async () => {
     @Middleware
     class Value {
-      async use(next: Next<string>): Promise<Response> {
+      async use(next: Next<string>) {
         return next('value');
       }
     }
@@ -201,7 +201,7 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
     let fetchInner: () => Promise<Response>;
     @Middleware
     class OuterValue {
-      async use(next: Next<string>): Promise<Response> {
+      async use(next: Next<string>) {
         return next('outer');
       }
     }
@@ -243,7 +243,7 @@ describe.each(['sync', 'async'] as const)('HTTP context mode: %s', (contextMode:
   it('shares upstream values with child routers and re-enters error handlers after await', async () => {
     @Middleware
     class ParentValue {
-      async use(next: Next<string>): Promise<Response> {
+      async use(next: Next<string>) {
         await Promise.resolve();
         return next('parent');
       }

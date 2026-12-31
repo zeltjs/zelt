@@ -16,7 +16,7 @@ export class JwtMiddleware {
    * @throws {UnauthorizedException} When token is invalid or expired (401)
    * @throws {ZeltContextNotAvailableError}
    */
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     // Sync-context apps lose ambient access after await, so setUser runs in the entry context.
     const context = captureContext();
     const token = this.extractToken(req);

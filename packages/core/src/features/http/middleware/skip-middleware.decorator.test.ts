@@ -2,17 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { getControllerSkipMiddlewareMetadata, getSkipMiddlewareMetadata } from '../routing';
 import { Controller } from '../routing/controller.decorator';
 import { Get } from '../routing/http-method.decorator';
-import type { MiddlewareInstance } from './middleware.types';
+import type { MiddlewareInstance, Next } from './middleware.types';
 import { SkipMiddleware } from './skip-middleware.decorator';
 
 class AuthMiddleware implements MiddlewareInstance {
-  async use(next: () => Promise<Response>) {
+  async use(next: Next) {
     return next();
   }
 }
 
 class LoggingMiddleware implements MiddlewareInstance {
-  async use(next: () => Promise<Response>) {
+  async use(next: Next) {
     return next();
   }
 }

@@ -73,7 +73,7 @@ export type GraphqlOptions = Pick<CreateGraphqlExecutorOptions, 'allowMultipleMu
 };
 
 export type GraphqlChildOptions = HttpMountableFeatureModule & {
-  readonly prepare: (resolver: ServiceResolver) => Promise<void>;
+  readonly realize: (resolver: ServiceResolver) => Promise<void>;
 };
 
 const toObject = (value: unknown): object | undefined => {
@@ -126,7 +126,8 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
     getMiddlewares: () => [],
     getErrorHandlers: () => [],
   });
-  readonly prepare = async (runtimeContext: ServiceResolver): Promise<void> => {
+  readonly runtimeFeatures = () => [this];
+  readonly realize = async (runtimeContext: ServiceResolver): Promise<void> => {
     const generatedRuntime = await this.resolveGraphqlRuntime(runtimeContext);
     const resolverInstances = new Map<string, object>();
     for (const resolver of this.options.resolvers) {
@@ -199,7 +200,7 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
         const execution = executions.get(this);
         if (!execution) {
           throw new Error(
-            'GraphQL runtime state missing after prepare(); this is a bug in @zeltjs/graphql.',
+            'GraphQL runtime state missing after realize(); this is a bug in @zeltjs/graphql.',
           );
         }
 

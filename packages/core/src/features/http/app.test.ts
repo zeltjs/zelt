@@ -124,7 +124,7 @@ describe('createApp() — fetch', () => {
 
     @Middleware
     class TagMiddleware {
-      async use(next: Next<string>, req = request()): Promise<Response> {
+      async use(next: Next<string>, req = request()) {
         return next(req.path().includes('outer') ? 'outer' : 'inner');
       }
     }
@@ -315,7 +315,7 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class TrackMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         executed.push('global');
         return next();
       }
@@ -345,7 +345,7 @@ describe('middleware', () => {
     const seen: unknown[] = [];
     @Middleware
     class CaptureBodyMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         seen.push(await request().body());
         return next();
       }
@@ -373,7 +373,7 @@ describe('middleware', () => {
     const seen: unknown[] = [];
     @Middleware
     class CaptureBodyMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         seen.push(await request().body());
         return next();
       }
@@ -404,21 +404,21 @@ describe('middleware', () => {
     const order: string[] = [];
     @Middleware
     class GlobalMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         order.push('global');
         return next();
       }
     }
     @Middleware
     class ControllerMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         order.push('controller');
         return next();
       }
     }
     @Middleware
     class MethodMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         order.push('method');
         return next();
       }
@@ -451,7 +451,7 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class AuthMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         executed.push('auth');
         return next();
       }
@@ -494,7 +494,7 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class AuthMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         executed.push('auth');
         return next();
       }
@@ -537,14 +537,14 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class AuthMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         executed.push('auth');
         return next();
       }
     }
     @Middleware
     class LoggingMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         executed.push('logging');
         return next();
       }
@@ -588,7 +588,7 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class TrackingMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         executed.push('tracking');
         return next();
       }
@@ -621,7 +621,7 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class TrackingMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         executed.push('tracking');
         return next();
       }
@@ -685,7 +685,7 @@ describe('middleware', () => {
     class DIMiddleware {
       constructor(private config = inject(ConfigService)) {}
 
-      async use(next: Next<string>): Promise<Response> {
+      async use(next: Next<string>) {
         return next(this.config.getValue());
       }
     }
@@ -709,7 +709,7 @@ describe('middleware', () => {
   it('middleware can pass a typed value to the handler via middlewareValue()', async () => {
     @Middleware
     class SetUserMiddleware {
-      async use(next: Next<{ id: number; name: string }>): Promise<Response> {
+      async use(next: Next<{ id: number; name: string }>) {
         return next({ id: 123, name: 'alice' });
       }
     }
@@ -917,7 +917,7 @@ describe('errorHandlers', () => {
 
     @Middleware
     class BeforeMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         executed.push('middleware');
         return next();
       }
@@ -1237,14 +1237,14 @@ describe('nested children', () => {
     const order: string[] = [];
     @Middleware
     class ParentMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         order.push('parent');
         return next();
       }
     }
     @Middleware
     class ChildMiddleware {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         order.push('child');
         return next();
       }
@@ -1806,7 +1806,7 @@ describe('warmup option', () => {
 
     @Middleware
     class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response> {
+      async use(next: Next) {
         const options = middlewareOptions(RateLimitMiddleware);
         return withResponseHeaders(await next(), (headers) => {
           headers.set('X-RateLimit-Limit', String(options.limit));
@@ -1846,7 +1846,7 @@ describe('warmup option', () => {
       async use(
         next: Next<{ id: number; role: string }>,
         opts = middlewareOptions(UserAuthMiddleware),
-      ): Promise<Response> {
+      ) {
         return next({ id: 1, role: opts.role });
       }
     }

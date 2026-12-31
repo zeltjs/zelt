@@ -5,7 +5,7 @@ import { inject, LoggerService, Middleware, request } from '@zeltjs/core';
 export class LoggingMiddleware {
   constructor(private readonly logger = inject(LoggerService)) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const start = performance.now();
     const res = await next();
     const duration = Math.round(performance.now() - start);
@@ -13,7 +13,7 @@ export class LoggingMiddleware {
     this.logger.info('request', {
       method: req.method(),
       path: req.path(),
-      status: res.status,
+      status: res.response.status,
       duration,
     });
 

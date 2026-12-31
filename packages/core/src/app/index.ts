@@ -18,6 +18,7 @@ export type {
   NamespacedCaps,
   RegisteredRuntimeShutdown,
   RegisterRuntimeShutdown,
+  RuntimeFeature,
   RuntimeShutdownCallback,
   RuntimeShutdownOptions,
   ServiceResolver,

@@ -122,7 +122,7 @@ class AuthMiddleware {
     private userRepo = inject(UserRepository)
   ) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const token = req.header('Authorization')?.replace('Bearer ', '');
     if (token) {
       const payload = await this.jwtService.verify(token);
@@ -202,7 +202,7 @@ class SessionAuthMiddleware {
     private userRepo = inject(UserRepository)
   ) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const session = this.sessionService.getSession();
     if (session) {
       const user = await this.userRepo.findById(session.userId);
@@ -237,7 +237,7 @@ class IdentityProviderService {
 class ExternalAuthMiddleware {
   constructor(private idp = inject(IdentityProviderService)) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const token = req.header('Authorization')?.replace('Bearer ', '');
 
     if (token) {
@@ -305,7 +305,7 @@ class ProjectRepository {
 class ProjectRolesMiddleware {
   constructor(private projectRepo = inject(ProjectRepository)) {}
 
-  async use(next: Next, req = request()): Promise<Response> {
+  async use(next: Next, req = request()) {
     const user = currentUser() as User | undefined;
     const projectId = req.pathParam('projectId');
 

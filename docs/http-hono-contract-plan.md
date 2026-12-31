@@ -75,7 +75,7 @@ export type HttpStaticCapabilities = {
 
 - **直下宣言のみ（SSOT）**: 各 getter はそのモジュール自身に宣言された値だけを返す。`getControllers()` は直下の Controller のみを返し、親が子の Controller を重複保持しない。`root` のような別口プロパティは置かない。
 - **オンデマンド取得**: `blueprint()` 呼び出し時には `children` を再帰走査せず、デコレータも読まない。各 getter が呼ばれたときだけ必要な範囲を返す。
-- **モジュール識別**: `module` は宣言元のモジュール参照（`http(...)` / `graphql(...)` のインスタンス）を保持する。ランタイム操作（`realize` / `prepare`）への依存を Blueprint 型に持ち込まない。
+- **モジュール識別**: `module` は宣言元のモジュール参照（`http(...)` / `graphql(...)` のインスタンス）を保持する。ランタイム操作（`realize` / `runtimeFeatures`）への依存を Blueprint 型に持ち込まない。
 - **コンストラクタ時の検証の扱い**: 現行の [HttpFeature](../packages/core/src/features/http/http.feature.ts) コンストラクタは `collectRoutes()` で `@Controller` デコレータ欠落を即時検査している。不要な事前展開をやめる際、即時検証を維持すべき既存テストがあるかを確認し、宣言時検証と導出時検証の境界を明確にする。
 
 ### 4. 宣言から導出・利用までの具体例
@@ -179,12 +179,12 @@ export type HttpMountableFeatureModule = {
   readonly path: string;
   readonly featureClasses: () => readonly FeatureManagedClass[];
   readonly blueprint: () => HttpStaticCapabilities;
-  readonly prepare?: (resolver: ServiceResolver) => void | Promise<void>;
+  readonly runtimeFeatures?: () => readonly RuntimeFeature[];
 };
 ```
 
-- 親 `HttpFeature.realize(resolver)` は、自身の子孫モジュール木に対して各子の `prepare?.(resolver)` を順に実行したうえで、`resolveRoutes(this.blueprint())` から全ルートを合成し単一の Hono に登録する。
-- `GraphqlHttpFeature` は `prepare(resolver)` で prebuilt 検証・resolver 解決・`executions` 登録を行う。`blueprint()` では毎回 `http(...)` を作り直さず、`module: this`, `path: this.path`, `getControllers: () => [this.controller]` を返す安定した `HttpStaticCapabilities` を返す。`featureClasses()` に含まれる resolver は HTTP controller に混ぜない。
+- HTTP はマウントごとの経路を合成し、`runtimeFeatures()` で実行に必要な機能を列挙する。Runtime が機能の参照を単位に重複を除き、名前空間の構築後・公開前に各 `realize(resolver)` を一度だけ呼ぶ。
+- `GraphqlHttpFeature` は `realize(resolver)` で prebuilt 検証・resolver 解決・`executions` 登録を行う。`blueprint()` では毎回 `http(...)` を作り直さず、`module: this`, `path: this.path`, `getControllers: () => [this.controller]` を返す安定した `HttpStaticCapabilities` を返す。`featureClasses()` に含まれる resolver は HTTP controller に混ぜない。
 - 子モジュールを単体で `createApp([child])` に渡す場合（`HttpFeature`）は従来通り自身の `realize(resolver)` が動く。
 
 **Blueprint 設計の合格条件**：
@@ -202,8 +202,8 @@ export type HttpMountableFeatureModule = {
 | どの入口に何を適用するか | Blueprint ＋ Decorator metadata | [http.types.ts](../packages/core/src/features/http/http.types.ts) のモジュール構成と [routing-metadata.lib.ts](../packages/core/src/features/http/routing/routing-metadata.lib.ts) から `resolveRoutes()` で一度だけ導出する |
 | どう動かすか | Realize | [http.service.ts](../packages/core/src/features/http/http.service.ts) と [route-builder.lib.ts](../packages/core/src/features/http/routing/route-builder.lib.ts) が `ResolvedRoute` から 1 ルート 1 handler の実行関数を合成し Hono に登録する |
 | どの入力を渡すか | リクエスト開始時 | [request-injection.lib.ts](../packages/core/src/features/http/request-injection.lib.ts) で Web `Request` と照合済み `params` を受ける。Hono Context を kernel の公開状態にしない |
-| 何を返すか | 各関数の戻り値 | controller の戻り値と `HttpReply` を境界で一度だけ Web `Response` に描画する。middleware が返す `Response` をそのまま上流へ返す。合成中に `c.res`・`c.finalized` を読み書きしない |
-| どこで失敗を扱うか | 宣言したモジュールの範囲 | [http-error-handlers.lib.ts](../packages/core/src/features/http/http-error-handlers.lib.ts) で各 `RouteScope` の実行関数を `try/catch` で包む。子が辞退したら親へ伝播し、親自身の失敗には子を適用しない。ルート外の 404 / 例外だけを Hono 側の最終処理に残す |
+| 何を返すか | 各関数の戻り値 | controller の戻り値と `HttpReply` を境界で一度だけ Web `Response` に描画する。上流には `HttpExecutionResult` を返し、HTTP 境界で `response` を取り出す。合成中に `c.res`・`c.finalized` を読み書きしない |
+| どこで失敗を扱うか | 宣言したモジュールの範囲 | [http-error-handlers.lib.ts](../packages/core/src/features/http/http-error-handlers.lib.ts) で各 middleware と controller の実行関数を `try/catch` で包む。子が辞退したら親へ伝播し、親自身の失敗には子を適用しない。ルート外の 404 / 例外だけを Hono 側の最終処理に残す |
 
 ---
 
@@ -211,16 +211,20 @@ export type HttpMountableFeatureModule = {
 
 ### 1. `Next<T>` と middleware の関数合成（破壊的変更）
 
-[middleware.types.ts](../packages/core/src/features/http/middleware/middleware.types.ts) の `Next<T>` を `Promise<Response>` を返す契約に変更する。現行の厳密な `void` / `undefined` 判定は維持する。
+[middleware.types.ts](../packages/core/src/features/http/middleware/middleware.types.ts) の `Next<T>` を `Promise<HttpExecutionResult>` を返す契約に変更する。現行の厳密な `void` / `undefined` 判定は維持する。
 
 ```ts
+export type HttpExecutionResult =
+  | { kind: 'returned'; readonly response: Response; readonly cause?: HttpExecutionResult }
+  | { kind: 'thrown'; readonly response: Response; readonly error: unknown };
+
 export type Next<T = void> = [T] extends [void]
   ? [void] extends [T]
-    ? () => Promise<Response>
-    : (value: T) => Promise<Response>
-  : (value: T) => Promise<Response>;
+    ? () => Promise<HttpExecutionResult>
+    : (value: T) => Promise<HttpExecutionResult>
+  : (value: T) => Promise<HttpExecutionResult>;
 
-export type MiddlewareOutput = Response | AnyHttpReply;
+export type MiddlewareOutput = HttpExecutionResult | Response | AnyHttpReply;
 
 export type MiddlewareInstance = {
   use(next: Next): MiddlewareOutput | Promise<MiddlewareOutput>;
@@ -234,7 +238,7 @@ export type MiddlewareInstance = {
 
 ### 2. `RequestContext` と `HTTPException`
 
-- `requestContext()` と `onError(error, ctx)` は維持し、公開型を Hono の `Context` から切り離す（最小案：`{ readonly request: Request }`）。パスパラメータ等は `request()`、下流応答は `await next()`、登録ごとの値は `middlewareValue()` から得る。生の `Request` 取得と body キャッシュの両立は [body.lib.test.ts](../packages/core/src/features/http/request/injection/body.lib.test.ts) を移行して確認する。
+- `requestContext()` と `onError(error, ctx)` は維持し、公開型を Hono の `Context` から切り離す（最小案：`{ readonly request: Request }`）。パスパラメータ等は `request()`、下流応答は `(await next()).response`、登録ごとの値は `middlewareValue()` から得る。生の `Request` 取得と body キャッシュの両立は [body.lib.test.ts](../packages/core/src/features/http/request/injection/body.lib.test.ts) を移行して確認する。
 - [defineHttpException](../packages/core/src/kernel/errors/define-http-exception.lib.ts) と `HTTPException` は Zelt 自身のクラスと `HttpStatusCode` 型で定義する。`status`・`message`・`cause`・明示的な `Response`・`getResponse()` の既存利用を棚卸しし、既定の応答生成を一か所に集める。
 - [core の入口](../packages/core/src/index.ts) から `hono/http-exception` 等の Hono 再 export を外す。公開型の別名やデフォルト引数からの型漏れも配布物で検査する。
 
@@ -242,7 +246,7 @@ export type MiddlewareInstance = {
 
 | 対象 | 移行後に保証する結果 |
 |---|---|
-| [LoggingMiddleware](../integration/ec-backend/src/entry/middleware/logging.middleware.ts) | `const res = await next()` で下流の status を記録し、本文を消費せず同じ `res` を返す |
+| [LoggingMiddleware](../integration/ec-backend/src/entry/middleware/logging.middleware.ts) | `const res = await next()` で下流の `res.response.status` を記録し、本文を消費せず同じ `res` を返す |
 | [Transform / Status](../integration/hello-world/src/interceptor.middleware.ts) | 下流の JSON を読んで新しい `HttpReply` を返す。古い `Content-Length`・`ETag`・`Set-Cookie` を暗黙に引き継がない |
 | [SessionMiddleware](../packages/auth-session/src/session.middleware.ts) | 捕捉スコープ内で `const res = await ...` を受け取り、保存・削除が成功してから応答へ `Set-Cookie` を append する（既存の別 `Set-Cookie` を保持） |
 | [RateLimitMiddleware](../packages/rate-limit/src/rate-limit.middleware.ts) | 成功時は返す応答に残数ヘッダーを付加する。429 は例外から残数と `Retry-After` を含む応答を組み立て、503 と区別する |
@@ -258,7 +262,7 @@ export type MiddlewareInstance = {
    - [pnpm-workspace.yaml](../pnpm-workspace.yaml) の Hono 更新だけを独立して行い、採用版を正確に固定する。
    - 更新前後で既存 HTTP・adapter・生成物テストを比較し、差分の原因を記録する。
 2. **HTTP Blueprint と導出関数を確立する**
-   - 新 `HttpStaticCapabilities`、`collectControllers()`、`resolveRoutes()`、`HttpMountableFeatureModule.prepare` を実装する。
+   - 新 `HttpStaticCapabilities`、`collectControllers()`、`resolveRoutes()`、`HttpMountableFeatureModule.runtimeFeatures` を実装する。
    - 親子・同一 controller の複数マウント・同 prefix 兄弟・GraphQL 子モジュール・skip・ワイルドカードを同じ fixture で検証し、起動なしで得た導出結果と認可・適用順が一致することを確認する。
 3. **Realize を単一 handler 合成へ切り替える**
    - 親ログ → 子認証 → controller → 子エラー境界を含む一経路を単一 handler として Hono に登録する。
@@ -295,7 +299,7 @@ export type MiddlewareInstance = {
 - **検証のタイミング**　直下の `@Controller` 欠落は宣言時に検出する。循環と重複経路は木の走査時に検出する。GraphQL の prebuilt 検証などの起動処理は経路導出に成功した後で実行する。
 - **Hono 連携**　Hono のミドルウェアを使う範囲は組み込みの CORS と SecureHeaders に限定する。CORS はプリフライト応答とオリジンの判定、SecureHeaders は確定した応答へのヘッダー設定を担当する。どちらも Hono の Context を上書きしない。任意の Hono ミドルウェアの応答継承規則と Zelt の差し替え規則は両立しないため、汎用アダプターは公開しない。[移行例](../website/i18n/ja/docusaurus-plugin-content-docs/current/middleware.md#response-and-hono) のようにアプリ側の処理は Zelt の戻り値で表現する。
 - **応答の寿命**　`withResponseHeaders(res, headers => headers.append('Set-Cookie', cookie))` は未読の本文を共有する。差し替え時と例外時には採用しなかった未読の本文をキャンセルする。本文を読んだ場合は `response()` で新しい応答を作る。ストリーム開始前にヘッダーを適用する。回帰ケースは [http-contract.test.ts](../packages/core/src/features/http/http-contract.test.ts) に置いた。
-- **エラー処理**　子のエラー応答は親の `await next()` に戻る。同一モジュールのハンドラーはミドルウェアの外側にある。既定の 404 や 500 もログで観測したい場合は [EC サンプル](../integration/ec-backend/src/app.ts) のように子に `DefaultErrorHandler` を登録する。
+- **エラー処理**　各 middleware と controller に所属モジュールから親へのエラー境界を設ける。例外由来の結果は `thrown`、通常の結果は `returned`。ヘッダー変更時には結果を維持する。新しい応答に差し替えるときは `.cause(result)` でのみ元の結果を引き継ぐ。トランザクションは現在の結果が `thrown` のときにロールバックする。
 - **生成物の範囲**　OpenAPI とクライアントのパスは実効経路から、型は文字列メソッドの宣言から得る。任意のミドルウェアによる変換は推論しない。`/interceptors/status` は変換のテストなので、実行時の 400 とオブジェクト、生成時の 200 と文字列をそれぞれ維持する。公開契約に含めるステータスや本文はコントローラーが `HttpReply` で返す。
 
 ---

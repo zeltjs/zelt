@@ -56,7 +56,7 @@ describe('createTransactionMiddleware', () => {
 
     await middleware.use(async () => {
       nextCalled = true;
-      return new Response();
+      return { kind: 'returned', response: new Response() };
     });
 
     expect(nextCalled).toBe(true);
@@ -67,11 +67,10 @@ describe('createTransactionMiddleware', () => {
     const TransactionMiddleware = createTransactionMiddleware(MockDatabaseService);
     const middleware = new TransactionMiddleware();
 
-    const result = await middleware.use(async () => new Response('ok', { status: 201 }));
-    expect(result).toBeInstanceOf(Response);
-    if (result instanceof Response) {
-      expect(result.status).toBe(201);
-      expect(await result.text()).toBe('ok');
-    }
+    const result = await middleware.use(async () => ({
+      kind: 'returned',
+      response: new Response('ok', { status: 201 }),
+    }));
+    expect(result).toMatchObject({ kind: 'returned', response: { status: 201 } });
   });
 });

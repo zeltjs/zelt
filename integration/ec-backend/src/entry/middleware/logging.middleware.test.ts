@@ -3,7 +3,6 @@ import {
   Config,
   Controller,
   createApp,
-  DefaultErrorHandler,
   Get,
   HTTPException,
   http,
@@ -61,7 +60,7 @@ const startProbeApp = () =>
   onTest(
     createApp([
       http({
-        children: [http({ controllers: [ProbeController], errorHandlers: [DefaultErrorHandler] })],
+        controllers: [ProbeController],
         middlewares: [LoggingMiddleware],
       }),
     ]),
