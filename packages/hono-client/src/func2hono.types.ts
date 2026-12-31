@@ -105,15 +105,21 @@ type GroupResponses<
         | (undefined extends Awaited<ReturnType<First[1]>> ? GroupResponses<Rest, Outer, H> : never)
   : HandlerResponses<Outer, H>;
 
+type Fallback<T> = T extends Opaque<string> ? T & { fallback: true } : T;
+
 type HandlerResponses<Chain extends Groups, H extends Callable> = Chain extends readonly [
   infer First extends readonly Source[],
   ...infer Rest extends Groups,
 ]
   ? GroupResponses<First, Rest, H>
   :
-      | FromSource<
-          ReturnType<InstanceType<ReturnType<typeof routeResponseSources>['fallback']>['onError']>,
-          'errorHandler:DefaultErrorHandler'
+      | Fallback<
+          FromSource<
+            ReturnType<
+              InstanceType<ReturnType<typeof routeResponseSources>['fallback']>['onError']
+            >,
+            'errorHandler:DefaultErrorHandler'
+          >
         >
       | ([H] extends [never] ? never : ExtractValidationErrors<H>);
 
@@ -162,7 +168,7 @@ type RouteResponseEndpoints<R, Known = Exclude<R, Opaque<string>>> = (
   | ResponseToEndpointOutput<Known>
   | ([Known] extends [never]
       ? OpaqueEndpoint
-      : Extract<R, Opaque<'controller'>> extends never
+      : Exclude<Extract<R, Opaque<string>>, { fallback: true }> extends never
         ? never
         : OpaqueEndpoint)
 ) &

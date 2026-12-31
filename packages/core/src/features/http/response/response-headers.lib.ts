@@ -1,3 +1,4 @@
+import { isWebResponse } from '@zeltjs/unsafe-type-lib';
 import type { HttpExecutionResult } from './http-reply.types';
 
 type Update = (headers: Headers) => void;
@@ -20,6 +21,6 @@ export function withResponseHeaders(
   result: Response | HttpExecutionResult,
   update: Update,
 ): Response | HttpExecutionResult {
-  if (result instanceof Response) return updateResponse(result, update);
+  if (isWebResponse(result)) return updateResponse(result, update);
   return { ...result, response: updateResponse(result.response, update) };
 }

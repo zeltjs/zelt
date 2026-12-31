@@ -1,4 +1,5 @@
 import { Container } from '@needle-di/core';
+import { isWebResponse } from '@zeltjs/unsafe-type-lib';
 import { LoggerService, WaitUntilAdaptor } from '../../built-in-service';
 import {
   ContextRuntimeService,
@@ -40,7 +41,7 @@ export class HttpService {
       hono.onError((error, c) => {
         const ctx = { request: c.req.raw };
         const result = fallback.onError(error, ctx);
-        return result instanceof Response ? result : renderHttpReply(ctx, result);
+        return isWebResponse(result) ? result : renderHttpReply(ctx, result);
       });
       const bootstrap = createBootstrapMiddleware(
         this.lifecycleManager,

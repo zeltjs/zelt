@@ -247,3 +247,22 @@ describe('route response inspection', () => {
     expectTypeOf<Violations['method']>().toEqualTypeOf<'POST'>();
   });
 });
+
+it('includes opaque application responses in hc without widening ordinary fallback routes', () => {
+  type App = BuildAppType<
+    [
+      Route<'GET', '/guard', DummyHandler, [['Guard', () => Promise<Response>]]>,
+      Route<'GET', '/custom', DummyHandler, [], [['Custom', () => Response | undefined]]>,
+      Route<'GET', '/ordinary', DummyHandler>,
+    ]
+  >;
+  type Client = ReturnType<typeof hc<App>>;
+  type Status<P extends keyof Client> = Client[P] extends {
+    $get: (...args: never[]) => Promise<{ status: infer S }>;
+  }
+    ? S
+    : never;
+  expectTypeOf<401>().toExtend<Status<'guard'>>();
+  expectTypeOf<409>().toExtend<Status<'custom'>>();
+  expectTypeOf<Status<'ordinary'>>().toEqualTypeOf<200 | 500>();
+});

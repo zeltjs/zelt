@@ -1,3 +1,4 @@
+import { isWebResponse } from '@zeltjs/unsafe-type-lib';
 import type { Context } from 'hono';
 import { deleteCookie, setCookie } from 'hono/cookie';
 import { stream, streamSSE, streamText } from 'hono/streaming';
@@ -16,8 +17,7 @@ import { ResponseBuilder } from './response.lib';
 const renderBody = (ctx: Context, reply: Extract<AnyHttpReply, { format: 'body' }>): Response => {
   // Hono's body overloads cover fewer BodyInit variants than its runtime accepts.
   const result: unknown = Reflect.apply(ctx.body, ctx, [reply.body, reply.status]);
-  if (!(result instanceof Response))
-    throw new TypeError('HTTP body renderer did not return a Response.');
+  if (!isWebResponse(result)) throw new TypeError('HTTP body renderer did not return a Response.');
   return result;
 };
 
@@ -67,7 +67,7 @@ export const renderHttpReply = (request: RequestContext, reply: AnyHttpReply): R
 /** @throws {TypeError} */
 export const renderReplyResult = (ctx: RequestContext, result: unknown): Response | undefined => {
   if (result === undefined) return undefined;
-  if (result instanceof Response) return result;
+  if (isWebResponse(result)) return result;
   const reply = getHttpReply(result);
   if (reply) return renderHttpReply(ctx, reply);
   throw new TypeError('Expected Response or HttpReply.');
@@ -82,11 +82,11 @@ export const renderMiddlewareOutput = (
   value: unknown,
   name: string,
 ): HttpExecutionResult => {
-  if (value instanceof Response) return returned(value);
+  if (isWebResponse(value)) return returned(value);
   const execution = match(value)
     .with(
-      { kind: 'returned', response: P.instanceOf(Response) },
-      { kind: 'thrown', response: P.instanceOf(Response), error: P._ },
+      { kind: 'returned', response: P.when(isWebResponse) },
+      { kind: 'thrown', response: P.when(isWebResponse), error: P._ },
       (result) => result,
     )
     .otherwise(() => undefined);
@@ -108,6 +108,6 @@ export const renderControllerResult = (
     throw new TypeError(
       'Finish the response() builder with json(), text(), body(), redirect(), empty(), or a stream method.',
     );
-  if (result instanceof Response) return returned(result);
+  if (isWebResponse(result)) return returned(result);
   return returned(createHonoContext(ctx.request).json(result));
 };

@@ -20,7 +20,9 @@ export const getExportedType = (
   const source = file && program.getSourceFile(file.resolvedFileName);
   const mod = source && checker.getSymbolAtLocation(source);
   const member = mod && checker.getExportsOfModule(mod).find((item) => item.name === name);
-  return member && checker.getDeclaredTypeOfSymbol(member);
+  if (!member) return undefined;
+  const target = member.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(member) : member;
+  return checker.getDeclaredTypeOfSymbol(target);
 };
 
 export const getClassInstanceType = (cls: { readonly name: string }, cached: CachedProgram) => {
