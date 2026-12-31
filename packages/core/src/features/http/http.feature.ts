@@ -13,6 +13,21 @@ import type {
   HttpStaticCapabilities,
 } from './http.types';
 import { requireController, resolveRoutes } from './routing';
+
+// Delegating declarations must not transfer ownership of the mount to their provider.
+const mountedBlueprint = (child: HttpMountableFeatureModule): HttpStaticCapabilities => {
+  const node = child.blueprint();
+  if (node.module === child) return node;
+  return {
+    module: child,
+    path: node.path,
+    getControllers: () => node.getControllers(),
+    getMiddlewares: () => node.getMiddlewares(),
+    getErrorHandlers: () => node.getErrorHandlers(),
+    getChildren: () => node.getChildren(),
+  };
+};
+
 export const HTTP_FEATURE_KEY = 'http' as const;
 
 /** @throws {ZeltDecoratorUsageError | ZeltReadyFailedError | ZeltLifecycleStateError} */
@@ -50,7 +65,7 @@ export class HttpFeature<TName extends string = string>
     getControllers: () => this.controllers,
     getMiddlewares: () => this.opts.middlewares ?? [],
     getErrorHandlers: () => this.opts.errorHandlers ?? [],
-    getChildren: () => this.children.map((child) => child.blueprint()),
+    getChildren: () => this.children.map(mountedBlueprint),
   });
 
   override readonly runtimeFeatures = () =>

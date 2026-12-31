@@ -76,6 +76,27 @@ describe('honoClientPlugin', () => {
     expect(output.match(/import type \{ PluginUserController \}/g)).toHaveLength(1);
   });
 
+  it('selects the mounted wrapper independently of its blueprint provider', async () => {
+    const delegated = {
+      path: commands.path,
+      blueprint: commands.blueprint,
+      featureClasses: commands.featureClasses,
+      runtimeFeatures: commands.runtimeFeatures,
+    };
+    const root = http({
+      path: '/api',
+      children: [delegated, http({ path: '/direct', children: [commands] })],
+    });
+    const service = new GeneratorService();
+    const options = { distDir: cwd };
+    const wrapped = await service.generateFromApp(root.blueprint(), options, delegated);
+    expect(wrapped).toContain("Route<'GET', '/api/commands/users'");
+    expect(wrapped).not.toContain('/direct/');
+    const direct = await service.generateFromApp(root.blueprint(), options, commands);
+    expect(direct).toContain("Route<'GET', '/api/direct/commands/users'");
+    expect(direct).not.toContain("'/api/commands/users'");
+  });
+
   it('generates every mount of a module mounted more than once', async () => {
     const remounted = createApp([
       http({ children: [commands, http({ path: '/v2', children: [commands] })] }),
