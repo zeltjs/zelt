@@ -1,0 +1,11 @@
+{
+  "caches": [
+    "node_modules/.vite/task-cache",
+    "node_modules/.vite/vitest",
+    "packages/*/node_modules/.vite/vitest",
+    "examples/*/node_modules/.vite/vitest",
+    "packages/*/.typebuild",
+    ".throw-trace/cache.json",
+    ".codepolicy/cache"
+  ]
+}
