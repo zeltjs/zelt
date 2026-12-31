@@ -2,6 +2,10 @@
   "caches": [
     "node_modules/.vite/task-cache",
     "node_modules/.vite/vitest",
+    "node_modules/.vitest-cache",
+    "node_modules/.cache/jiti",
+    "examples/*/node_modules/.cache/jiti",
+    "website/node_modules/.cache/rspack",
     "packages/*/node_modules/.vite/vitest",
     "examples/*/node_modules/.vite/vitest",
     "packages/*/.typebuild",
