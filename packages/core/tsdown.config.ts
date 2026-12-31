@@ -13,7 +13,6 @@ export default defineConfig({
   plugins: [swcDecoratorPlugin, pureClassDecorators()],
   entry: {
     index: 'src/index.ts',
-    hono: 'src/features/http/middleware/from-hono-middleware.feature.ts',
     'async-context/index': 'src/async-context/index.ts',
     'internal-bridge/testing': 'src/internal-bridge/testing.ts',
     'internal-bridge/errors': 'src/internal-bridge/errors.ts',

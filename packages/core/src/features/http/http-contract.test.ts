@@ -20,7 +20,6 @@ import {
   UseMiddleware,
   withResponseHeaders,
 } from '../../index';
-import { fromHonoMiddleware } from './middleware/from-hono-middleware.feature';
 
 it('reads only the requested part of the module tree and rejects cycles on traversal', () => {
   const leaf = http({});
@@ -178,16 +177,17 @@ it.each([false, true])(
   },
 );
 
-it('isolates Hono adapters around a handled child error and supports short circuits', async () => {
+it('observes handled child errors and short circuits before dispatch', async () => {
   const statuses: number[] = [];
-  const bridge = fromHonoMiddleware(async (c, next) => {
-    if (c.req.header('stop')) return c.text('stop', 401);
-    c.header('before', 'yes');
-    await next();
-    statuses.push(c.res.status);
-    c.header('after', 'yes');
-    return undefined;
-  });
+  @Middleware
+  class Observe {
+    async use(next: Next, req = request()) {
+      if (req.header('stop')) return response().status(401).text('stop');
+      const result = await next();
+      statuses.push(result.status);
+      return result;
+    }
+  }
   @ErrorHandler
   class Decline {
     onError() {
@@ -208,17 +208,16 @@ it('isolates Hono adapters around a handled child error and supports short circu
   }
   const runtime = await createApp([
     http({
-      middlewares: [bridge, bridge],
+      middlewares: [Observe],
       children: [http({ controllers: [Page], errorHandlers: [Decline, Missing] })],
     }),
   ]).createRuntime();
   onTestFinished(() => runtime.shutdown());
   const result = await runtime.http.request('/');
   expect(await result.text()).toBe('missing');
-  expect(result.headers.get('before')).toBe('yes');
-  expect(result.headers.get('after')).toBe('yes');
+  expect(result.status).toBe(404);
   expect((await runtime.http.request('/', { headers: { stop: '1' } })).status).toBe(401);
-  expect(statuses).toEqual([404, 404]);
+  expect(statuses).toEqual([404]);
 });
 
 const cancel = (res: Response) => res.body?.cancel();
@@ -274,39 +273,31 @@ it.each(['replace', 'throw', 'HEAD', 'cancel', 'wrap', 'invalid'])(
   },
 );
 
-it.each(['assign', 'json', 'pass'])('isolates downstream headers for Hono %s', async (mode) => {
-  const bridge = fromHonoMiddleware(async (c, next) => {
-    if (mode === 'pass') {
-      c.header('Set-Cookie', 'first=1', { append: true });
-      c.header('Set-Cookie', 'second=2', { append: true });
-    }
-    await next();
-    if (mode === 'assign') c.res = new Response('no', { status: 403 });
-    if (mode === 'json') return c.json({ error: 1 }, 403);
-    return undefined;
-  });
+it('keeps downstream cookies, Vary and trace headers across both security defaults', async () => {
+  class Cors extends CorsConfig {
+    override readonly origin = 'https://example.com';
+    override readonly credentials = true;
+  }
   @Controller('/')
   class Page {
     @Get('/') page() {
       return response()
-        .header('Set-Cookie', 'session=abc')
-        .header('ETag', 'old')
-        .header('Content-Length', '5')
+        .header('X-Trace', 'abc')
+        .header('Vary', 'Accept')
+        .setCookie('first', '1')
+        .setCookie('second', '2')
         .text('hello');
     }
   }
-  const runtime = await createApp([
-    http({ controllers: [Page], middlewares: [bridge] }),
-  ]).createRuntime();
+  const runtime = await createApp([http({ controllers: [Page] })], {
+    configs: [Cors],
+  }).createRuntime();
   onTestFinished(() => runtime.shutdown());
-  const result = await runtime.http.request('/');
-  if (mode === 'pass') {
-    expect(result.headers.getSetCookie()).toEqual(['session=abc', 'first=1', 'second=2']);
-    expect(await result.text()).toBe('hello');
-    return;
-  }
-  expect(result.status).toBe(403);
-  expect(await result.text()).toBe(mode === 'assign' ? 'no' : '{"error":1}');
-  for (const name of ['Set-Cookie', 'ETag', 'Content-Length'])
-    expect(result.headers.get(name)).toBeNull();
+  const result = await runtime.http.request('/', { headers: { Origin: 'https://example.com' } });
+  expect(result.headers.getSetCookie()).toEqual(['first=1; Path=/', 'second=2; Path=/']);
+  expect(result.headers.get('X-Trace')).toBe('abc');
+  expect(result.headers.get('Vary')).toBe('Accept, Origin');
+  expect(result.headers.get('Access-Control-Allow-Origin')).toBe('https://example.com');
+  expect(result.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  expect(await result.text()).toBe('hello');
 });

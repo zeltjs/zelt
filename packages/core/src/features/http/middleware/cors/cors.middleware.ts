@@ -1,7 +1,7 @@
 import { cors } from 'hono/cors';
 
 import { inject } from '../../../../kernel';
-import { runHonoMiddleware } from '../../hono-transport.feature';
+import { createHonoContext } from '../../hono-transport.feature';
 import { getRequestContext } from '../../request';
 import { Middleware } from '../middleware.decorator';
 import type { MiddlewareInstance, Next } from '../middleware.types';
@@ -22,7 +22,13 @@ export class CorsMiddleware implements MiddlewareInstance {
       ...(config.maxAge !== undefined && { maxAge: config.maxAge }),
       credentials: config.credentials,
     });
-    this.delegate = (next) => runHonoMiddleware(handler, getRequestContext().request, next);
+    this.delegate = async (next) => {
+      const ctx = createHonoContext(getRequestContext().request);
+      const preflight = await handler(ctx, async () => {
+        ctx.res = await next();
+      });
+      return preflight ?? ctx.res;
+    };
   }
   use(next: Next): Promise<Response> {
     return this.delegate ? this.delegate(next) : next();

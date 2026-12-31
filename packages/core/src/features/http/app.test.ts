@@ -8,7 +8,6 @@ import { inject, LifecycleManager, runInContext } from '../../kernel';
 import { ErrorHandler } from './error/error-handler.decorator';
 import { http } from './http.feature';
 import { MiddlewareWithOptions } from './middleware';
-import { fromHonoMiddleware } from './middleware/from-hono-middleware.feature';
 import { Middleware } from './middleware/middleware.decorator';
 import type { RequestContext as Context, Next } from './middleware/middleware.types';
 import { SecureHeadersMiddleware } from './middleware/secure-headers/secure-headers.middleware';
@@ -340,33 +339,6 @@ describe('middleware', () => {
 
     await readyApp.http.request('/test/');
     expect(executed).toContain('global');
-  });
-
-  it('adapts Hono middleware explicitly through fromHonoMiddleware()', async () => {
-    const HeaderMiddleware = fromHonoMiddleware(async (c, next) => {
-      c.header('X-Bridge', 'hono');
-      await next();
-    });
-
-    @Controller('/test')
-    class TestController {
-      @Get('/')
-      get() {
-        return { ok: true };
-      }
-    }
-
-    const app = createApp([
-      http({
-        controllers: [TestController],
-        middlewares: [HeaderMiddleware],
-      }),
-    ]);
-    const readyApp = await app.createRuntime();
-
-    const res = await readyApp.http.request('/test/');
-    expect(res.headers.get('X-Bridge')).toBe('hono');
-    await readyApp.shutdown();
   });
 
   it('lets global middlewares read the request body before the handler', async () => {
@@ -992,13 +964,17 @@ describe('errorHandlers', () => {
       finishMiddleware = resolve;
     });
 
-    const AfterMiddleware = fromHonoMiddleware(async (_c, next) => {
-      events.push('middleware-before');
-      await next();
-      events.push('middleware-after-start');
-      await middlewareGate;
-      events.push('middleware-after-finished');
-    });
+    @Middleware
+    class AfterMiddleware {
+      async use(next: Next) {
+        events.push('middleware-before');
+        const result = await next();
+        events.push('middleware-after-start');
+        await middlewareGate;
+        events.push('middleware-after-finished');
+        return result;
+      }
+    }
 
     @ErrorHandler
     class AsyncErrorHandler {
@@ -1517,13 +1493,17 @@ describe('nested children', () => {
       finishParentMiddleware = resolve;
     });
 
-    const ParentMiddleware = fromHonoMiddleware(async (_c, next) => {
-      events.push('parent-before');
-      await next();
-      events.push('parent-after-start');
-      await parentMiddlewareGate;
-      events.push('parent-after-finished');
-    });
+    @Middleware
+    class ParentMiddleware {
+      async use(next: Next) {
+        events.push('parent-before');
+        const result = await next();
+        events.push('parent-after-start');
+        await parentMiddlewareGate;
+        events.push('parent-after-finished');
+        return result;
+      }
+    }
 
     @ErrorHandler
     class ChildHandler {

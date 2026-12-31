@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../../../app';
 import { LifecycleManager, runInContext, ZeltContextNotAvailableError } from '../../../../kernel';
 import { http } from '../../http.feature';
-import { fromHonoMiddleware } from '../../middleware/from-hono-middleware.feature';
 import { Middleware } from '../../middleware/middleware.decorator';
 import { response } from '../../response';
 import { buildRoutes, resolveRoutes } from '../../routing';
@@ -469,20 +468,25 @@ describe('body source injection', () => {
     },
   );
 
-  it.each(['zelt', 'raw', 'hono', 'transfer', 'prototype'])(
+  it.each(['zelt', 'raw', 'transfer', 'prototype'])(
     'shares the body between a %s middleware and controller',
     async (mode) => {
       let middlewareBody: unknown;
-      const middleware = fromHonoMiddleware(async (ctx, next) => {
-        if (mode === 'transfer') middlewareBody = await new Request(ctx.req.raw).json();
-        else if (mode === 'prototype')
-          middlewareBody = await Request.prototype.json.call(ctx.req.raw);
-        else if (mode === 'raw') middlewareBody = await ctx.req.raw.json();
-        else if (mode === 'hono') middlewareBody = await ctx.req.json();
-        else middlewareBody = await request().body();
-        await next();
-        expect(await request().body()).toEqual(middlewareBody);
-      });
+      @Middleware
+      class ReadBody {
+        async use(next: () => Promise<Response>, req = request()) {
+          if (mode === 'zelt') middlewareBody = await req.body();
+          else {
+            const raw = requestContext().request;
+            if (mode === 'transfer') middlewareBody = await new Request(raw).json();
+            else if (mode === 'prototype') middlewareBody = await Request.prototype.json.call(raw);
+            else middlewareBody = await raw.json();
+          }
+          const result = await next();
+          expect(await req.body()).toEqual(middlewareBody);
+          return result;
+        }
+      }
       @Controller('/')
       class BodyController {
         @Post('/')
@@ -497,7 +501,7 @@ describe('body source injection', () => {
         headers: { 'Content-Type': 'application/json' },
       });
       const runtime = await createApp([
-        http({ controllers: [BodyController], middlewares: [middleware] }),
+        http({ controllers: [BodyController], middlewares: [ReadBody] }),
       ]).createRuntime();
       try {
         const response = await runtime.http.fetch(raw);

@@ -32,10 +32,10 @@ function publicTypeLeaks(source) {
   return leaks;
 }
 
-test('core declarations outside the Hono adapter expose neither Hono nor Needle Container',()=>{
+test('core declarations expose neither Hono nor Needle Container',()=>{
  const dist=new URL('../packages/core/dist/',import.meta.url);
  for(const name of readdirSync(dist,{recursive:true})){
- if(!/\.d\.c?ts$/.test(name)||/^hono\.d\.c?ts$/.test(name))continue;
+ if(!/\.d\.c?ts$/.test(name))continue;
  const source=readFileSync(new URL(name,dist),'utf8');
  assert.deepEqual(publicTypeLeaks(source),[],name);
  }

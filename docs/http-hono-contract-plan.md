@@ -267,7 +267,7 @@ export type MiddlewareInstance = {
    - `Next<T>`・`RequestContext`・`HTTPException`・`responseHeaders` と、`openapi`・`hono-client`・`graphql`・`graphql-drizzle`・`studio-extract`・`auth-session`・`rate-limit`・`examples`・`integration`・日英ドキュメントを同時に移行する。
    - sync / async 並行リクエストでの値・options 分離、[http-bootstrap.lib.ts](../packages/core/src/features/http/http-bootstrap.lib.ts) の after-response と `waitUntil` が正常時・例外時とも外側完了後に一度だけ動くことを確認する。
 5. **連携境界と配布物を検証する**
-   - 下記「未決事項」を実測で解決し、配布物の `.d.ts` から Hono 型に到達しないこと（明示的な連携入口を除く）を検査する。既存のオブジェクト同一性テストは利用者が観測する結果と失敗に置き換える。
+   - 下記「未決事項」を実測で解決し、配布物の `.d.ts` から Hono 型に到達しないことを検査する。既存のオブジェクト同一性テストは利用者が観測する結果と失敗に置き換える。
 
 ### 検証コマンド
 
@@ -293,7 +293,7 @@ export type MiddlewareInstance = {
 - **Hono の版**　4.13.16 と 4.13.28 で変更前のテストを比較し、いずれも 2,699 件成功、2 件スキップ。4.13.28 に固定した。HEAD の本文の破棄は Hono が担当する。
 - **パス**　4.13.28 の既定ルーターでは `/a|b/:id` が `/b/42` にも一致し、`/v@2/:id` が意図どおり一致しなかった。リテラルの `@` または `|` を含むルートがある場合だけ、同じ Hono アプリのルーターに TrieRouter を指定する。
 - **検証のタイミング**　直下の `@Controller` 欠落は宣言時に検出する。循環と重複経路は木の走査時に検出する。GraphQL の prebuilt 検証などの起動処理は経路導出に成功した後で実行する。
-- **Hono 連携**　`fromHonoMiddleware` は `@zeltjs/core/hono` から読み込む。各適用に専用の Context があり、前後のヘッダー操作、短絡、本文読み取り、子のエラー応答の観測に対応する。別の適用との `c.set` の共有は `next(value)` と `middlewareValue()` に、`c.req.param()` は `request().pathParam()` に移行する。例は [middleware](../website/i18n/ja/docusaurus-plugin-content-docs/current/middleware.md#response-and-hono) を参照。
+- **Hono 連携**　Hono のミドルウェアを使う範囲は組み込みの CORS と SecureHeaders に限定する。CORS はプリフライト応答とオリジンの判定、SecureHeaders は確定した応答へのヘッダー設定を担当する。どちらも Hono の Context を上書きしない。任意の Hono ミドルウェアの応答継承規則と Zelt の差し替え規則は両立しないため、汎用アダプターは公開しない。[移行例](../website/i18n/ja/docusaurus-plugin-content-docs/current/middleware.md#response-and-hono) のようにアプリ側の処理は Zelt の戻り値で表現する。
 - **応答の寿命**　`withResponseHeaders(res, headers => headers.append('Set-Cookie', cookie))` は未読の本文を共有する。差し替え時と例外時には採用しなかった未読の本文をキャンセルする。本文を読んだ場合は `response()` で新しい応答を作る。ストリーム開始前にヘッダーを適用する。回帰ケースは [http-contract.test.ts](../packages/core/src/features/http/http-contract.test.ts) に置いた。
 - **エラー処理**　子のエラー応答は親の `await next()` に戻る。同一モジュールのハンドラーはミドルウェアの外側にある。既定の 404 や 500 もログで観測したい場合は [EC サンプル](../integration/ec-backend/src/app.ts) のように子に `DefaultErrorHandler` を登録する。
 - **生成物の範囲**　OpenAPI とクライアントのパスは実効経路から、型は文字列メソッドの宣言から得る。任意のミドルウェアによる変換は推論しない。`/interceptors/status` は変換のテストなので、実行時の 400 とオブジェクト、生成時の 200 と文字列をそれぞれ維持する。公開契約に含めるステータスや本文はコントローラーが `HttpReply` で返す。

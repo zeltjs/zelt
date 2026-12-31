@@ -485,17 +485,21 @@ class TimingMiddleware {
 }
 ```
 
-## 応答と Hono 連携 {#response-and-hono}
+## 応答の差し替えとヘッダー {#response-and-hono}
 
 通過するときは `return next()`、値を渡すときは `return next(value)` を使います。後処理では `const res = await next()` で受け取った応答を返します。本文を読んだら、新しい応答を返してください。元の Cookie や ETag は新しい応答に引き継がれません。子のエラーハンドラが返した応答は親のミドルウェアで観測できます。同じモジュールのエラーハンドラは、そのミドルウェアの外側で例外を処理します。
 
-既存の Hono ミドルウェアは `@zeltjs/core/hono` から読み込む `fromHonoMiddleware` で包めます。適用ごとに独立した Context を使います。前後のヘッダー設定、短絡、本文の読み取りに対応します。適用間の `c.set` の共有や `c.req.param()` に依存する処理は、Zelt の `next(value)` と `middlewareValue()`、`request().pathParam()` に移してください。
+Hono のミドルウェアを使うのは組み込みの CORS と SecureHeaders に限ります。`fromHonoMiddleware()` と `@zeltjs/core/hono` は廃止しました。アプリ側で応答を加工するには Zelt のミドルウェアを使います。差し替え後も必要なヘッダーは、外側のミドルウェアで最終応答に付けます。
 
 ```typescript
-import { fromHonoMiddleware } from '@zeltjs/core/hono';
+import { Middleware, type Next, withResponseHeaders } from '@zeltjs/core';
 
-const Trace = fromHonoMiddleware(async (c, next) => {
-  await next();
-  c.header('X-Trace', 'complete');
-});
+@Middleware
+class Trace {
+  async use(next: Next) {
+    return withResponseHeaders(await next(), headers => {
+      headers.set('X-Trace', 'complete');
+    });
+  }
+}
 ```

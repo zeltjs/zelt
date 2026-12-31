@@ -485,17 +485,21 @@ class TimingMiddleware {
 }
 ```
 
-## Responses and Hono integration {#response-and-hono}
+## Replacing responses and setting headers {#response-and-hono}
 
 Use `return next()` to continue or `return next(value)` to provide a value. For post-processing, capture `const res = await next()` and return it. After reading its body, return a new response. Cookies and ETags from the original response do not carry over. A parent middleware can observe a response handled by a child. Error handlers wrap the middleware in their own module.
 
-Import `fromHonoMiddleware` from `@zeltjs/core/hono` to wrap existing Hono middleware. Each registration has an independent context. It supports headers before and after dispatch, short circuits and body reads. Migrate shared `c.set` state to `next(value)` and `middlewareValue()`, and read path parameters with `request().pathParam()` instead of `c.req.param()`.
+Only the built-in CORS and SecureHeaders middleware use Hono middleware. The `fromHonoMiddleware()` adapter and `@zeltjs/core/hono` entry have been removed. Use Zelt middleware for application logic. To keep a header across response replacements, add it to the final response in an outer middleware.
 
 ```typescript
-import { fromHonoMiddleware } from '@zeltjs/core/hono';
+import { Middleware, type Next, withResponseHeaders } from '@zeltjs/core';
 
-const Trace = fromHonoMiddleware(async (c, next) => {
-  await next();
-  c.header('X-Trace', 'complete');
-});
+@Middleware
+class Trace {
+  async use(next: Next) {
+    return withResponseHeaders(await next(), headers => {
+      headers.set('X-Trace', 'complete');
+    });
+  }
+}
 ```
