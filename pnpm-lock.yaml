@@ -16,8 +16,8 @@ catalogs:
       specifier: 1.8.0
       version: 1.8.0
     hono:
-      specifier: 4.13.16
-      version: 4.13.16
+      specifier: 4.13.28
+      version: 4.13.28
     tsdown:
       specifier: 0.23.4
       version: 0.23.4
@@ -36,7 +36,7 @@ catalogs:
   peer:
     hono:
       specifier: ^4.0.0
-      version: 4.13.16
+      version: 4.13.28
 
 packageExtensionsChecksum: sha256-h88QGMRKkC7gOsXyeWTQ5BD4Gkq0ml88u63KrFc0egU=
 
@@ -204,7 +204,7 @@ importers:
     devDependencies:
       hono:
         specifier: 'catalog:'
-        version: 4.13.16
+        version: 4.13.28
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
@@ -219,7 +219,7 @@ importers:
         version: link:../../packages/core
       hono:
         specifier: 'catalog:'
-        version: 4.13.16
+        version: 4.13.28
       valibot:
         specifier: 'catalog:'
         version: 1.5.0(typescript@6.0.3)
@@ -342,7 +342,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 2.1.5
-        version: 2.1.5(hono@4.13.16)
+        version: 2.1.5(hono@4.13.28)
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -377,7 +377,7 @@ importers:
     dependencies:
       hono:
         specifier: catalog:peer
-        version: 4.13.16
+        version: 4.13.28
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -396,7 +396,7 @@ importers:
     dependencies:
       hono:
         specifier: catalog:peer
-        version: 4.13.16
+        version: 4.13.28
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -464,7 +464,7 @@ importers:
         version: link:../decorator-metadata
       hono:
         specifier: 'catalog:'
-        version: 4.13.16
+        version: 4.13.28
       node-inspect-extracted:
         specifier: 3.3.6
         version: 3.3.6
@@ -676,7 +676,7 @@ importers:
         version: link:../testing
       hono:
         specifier: 'catalog:'
-        version: 4.13.16
+        version: 4.13.28
 
   packages/kv:
     dependencies:
@@ -8682,8 +8682,8 @@ packages:
   hoist-non-react-statics@3.3.2:
     resolution: {integrity: sha512-/gGivxi8JPKWNm/W0jSmzcMPpfpPLc3dY/6GxhX2hQ9iGj3aDfklV4ET7NjKpSinLpJ5vafa9iiGIEZg10SfBw==}
 
-  hono@4.13.16:
-    resolution: {integrity: sha512-AOLOEhvrV+iH92xXCnFr/5+3KjPKcI3xP63XJtX5spAnkznPdHijlIsUTpi7/9EhWqrTCekw5c5zh1K+YsVw7A==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   hookable@6.1.2:
@@ -15896,9 +15896,9 @@ snapshots:
     dependencies:
       '@hapi/hoek': 9.3.0
 
-  '@hono/node-server@2.1.5(hono@4.13.16)':
+  '@hono/node-server@2.1.5(hono@4.13.28)':
     dependencies:
-      hono: 4.13.16
+      hono: 4.13.28
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -16372,7 +16372,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.1.5(hono@4.13.16)
+      '@hono/node-server': 2.1.5(hono@4.13.28)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -16382,7 +16382,7 @@ snapshots:
       eventsource-parser: 3.1.1
       express: 5.3.0
       express-rate-limit: 8.7.2(express@5.3.0)
-      hono: 4.13.16
+      hono: 4.13.28
       jose: 6.2.14
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
@@ -21170,7 +21170,7 @@ snapshots:
     dependencies:
       react-is: 16.13.1
 
-  hono@4.13.16: {}
+  hono@4.13.28: {}
 
   hookable@6.1.2: {}
 
