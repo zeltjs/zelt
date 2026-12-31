@@ -3,7 +3,7 @@ import {
   Middleware,
   MiddlewareWithOptions,
   middlewareOptions,
-  responseHeaders,
+  withResponseHeaders,
 } from '@zeltjs/core';
 
 @Middleware
@@ -19,13 +19,9 @@ export class HeaderMiddleware extends MiddlewareWithOptions<{
   headerName: string;
   headerValue: string;
 }> {
-  async use(
-    next: Next,
-    options = middlewareOptions(HeaderMiddleware),
-    headers = responseHeaders(),
-  ) {
-    headers.set(options.headerName, options.headerValue);
-    await next();
-    return undefined;
+  async use(next: Next, options = middlewareOptions(HeaderMiddleware)) {
+    return withResponseHeaders(await next(), (headers) => {
+      headers.set(options.headerName, options.headerValue);
+    });
   }
 }

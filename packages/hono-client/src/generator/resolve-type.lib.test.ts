@@ -74,10 +74,7 @@ describe('resolveAppType', () => {
     async () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
-      const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata },
-        { distDir },
-      );
+      const sourceText = await new GeneratorService().generateFromMetadata(metadata, { distDir });
 
       const result = resolver.resolve(
         sourceText,
@@ -106,10 +103,7 @@ describe('resolveAppType', () => {
     async () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
-      const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata },
-        { distDir },
-      );
+      const sourceText = await new GeneratorService().generateFromMetadata(metadata, { distDir });
 
       const result = resolver.resolve(
         sourceText,
@@ -134,10 +128,7 @@ describe('resolveAppType', () => {
     async () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
-      const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata },
-        { distDir },
-      );
+      const sourceText = await new GeneratorService().generateFromMetadata(metadata, { distDir });
 
       const result = resolver.resolve(
         sourceText,
@@ -184,10 +175,7 @@ describe('resolveAppType', () => {
     async () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
-      const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata },
-        { distDir },
-      );
+      const sourceText = await new GeneratorService().generateFromMetadata(metadata, { distDir });
 
       const result = resolver.resolve(
         sourceText,
@@ -212,10 +200,7 @@ describe('resolveAppType', () => {
     async () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
-      const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata },
-        { distDir },
-      );
+      const sourceText = await new GeneratorService().generateFromMetadata(metadata, { distDir });
 
       const result = resolver.resolve(
         sourceText,
@@ -242,10 +227,7 @@ describe('resolveAppType', () => {
     async () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
-      const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata },
-        { distDir },
-      );
+      const sourceText = await new GeneratorService().generateFromMetadata(metadata, { distDir });
 
       const result = resolver.resolve(
         sourceText,
@@ -270,10 +252,7 @@ describe('resolveAppType', () => {
     async () => {
       const { ts, compilerOptions, originalFileNames } = await loadCompilerContext();
       const distDir = resolve(__dirname, '../../generated');
-      const sourceText = await new GeneratorService().generateFromApp(
-        { getMetadata: () => metadata },
-        { distDir },
-      );
+      const sourceText = await new GeneratorService().generateFromMetadata(metadata, { distDir });
 
       const result = resolver.resolve(
         sourceText,

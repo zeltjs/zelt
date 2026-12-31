@@ -24,7 +24,7 @@ declare function verifyToken(token: string): Promise<{ sub: string; name: string
 // ---cut---
 @Middleware
 export class AuthMiddleware {
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     const token = req.header('Authorization')?.replace('Bearer ', '');
 
     if (token) {
@@ -35,8 +35,7 @@ export class AuthMiddleware {
       );
     }
 
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -54,7 +53,7 @@ Use `currentUser()` to access the authenticated user:
 
 ```typescript
 import { Controller, Get, currentUser, currentRoles } from '@zeltjs/core';
-import { HTTPException } from 'hono/http-exception';
+import { HTTPException } from '@zeltjs/core';
 // ---cut---
 @Controller('/profile')
 class ProfileController {

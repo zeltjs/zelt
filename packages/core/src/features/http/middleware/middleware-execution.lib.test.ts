@@ -1,42 +1,74 @@
-import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { applyResponseHeaders } from '../response/response-headers.feature';
-import { trackGeneratedResponse } from '../response/response-ownership.feature';
-import type { HonoMiddleware, Next } from './middleware.types';
-import { resolveIsolatedMiddleware } from './middleware-execution.lib';
-import { attachSkippedMiddlewares, guardMiddleware } from './middleware-guard.lib';
+import {
+  createContextStorage,
+  runInContext,
+  ZeltContextNotAvailableError,
+  ZeltMiddlewareExecutionError,
+} from '../../../kernel';
+import { setRequestContext } from '../request';
+import type { Next } from './middleware.types';
+import type { Handler } from './middleware-execution.lib';
+import { composeMiddleware } from './middleware-execution.lib';
 
-describe('middleware response isolation boundary', () => {
-  it.each([true, false])(
-    'starts isolation only when middleware executes, skipped=%s',
-    async (skipped) => {
-      let calls = 0;
-      class Observer {
-        async use(next: Next) {
-          calls++;
-          await next();
-          return undefined;
+const resolver = { get: <T>(cls: new () => T) => new cls() };
+const context = () => ({ request: new Request('http://localhost/') });
+const execute = (run: Handler) =>
+  runInContext(() => {
+    const ctx = context();
+    setRequestContext(ctx);
+    return run(ctx);
+  });
+describe('middleware execution', () => {
+  it('rejects a second call and a call after completion', async () => {
+    let late: Next | undefined;
+    class Twice {
+      async use(next: Next) {
+        late = next;
+        await next();
+        return next();
+      }
+    }
+    const run = composeMiddleware([Twice], resolver, async () => new Response('ok'));
+    await expect(execute(run)).rejects.toBeInstanceOf(ZeltMiddlewareExecutionError);
+    await expect(late?.()).rejects.toBeInstanceOf(ZeltContextNotAvailableError);
+  });
+  it('identifies middleware without a return value', async () => {
+    class Missing {
+      use() {}
+    }
+    // @ts-expect-error JavaScript consumers can omit the response
+    const run = composeMiddleware([Missing], resolver, async () => new Response());
+    await expect(execute(run)).rejects.toThrow(/Missing/);
+  });
+  it.each(['success', 'failure'])('restores nested storage after %s', async (outcome) => {
+    const storage = createContextStorage<string>('nested');
+    const seen: (string | undefined)[] = [];
+    const observe = () => seen.push(storage.get());
+    class Outer {
+      async use(next: Next) {
+        try {
+          return await storage.run('outer', next);
+        } finally {
+          observe();
         }
       }
-      const app = new Hono();
-      app.use(
-        guardMiddleware(Observer, resolveIsolatedMiddleware(Observer, { get: (cls) => new cls() })),
-      );
-      const handler: HonoMiddleware = (ctx) => {
-        const response = trackGeneratedResponse(ctx, ctx.json({ ok: true }));
-        ctx.res = response;
-        applyResponseHeaders(ctx, [['X-Test', 'value']], []);
-        expect(ctx.res === response).toBe(skipped);
-        return Promise.resolve(ctx.res);
-      };
-      attachSkippedMiddlewares(handler, {
-        classLevel: new Set(skipped ? [Observer] : []),
-        methodLevel: new Set(),
-      });
-      app.get('/', handler);
-
-      expect(await (await app.request('/')).json()).toEqual({ ok: true });
-      expect(calls).toBe(skipped ? 0 : 1);
-    },
-  );
+    }
+    class Inner {
+      async use(next: Next) {
+        try {
+          return await storage.run('inner', next);
+        } finally {
+          observe();
+        }
+      }
+    }
+    const run = composeMiddleware([Outer, Inner], resolver, async () => {
+      observe();
+      if (outcome === 'failure') throw new Error('failed');
+      return new Response('ok');
+    });
+    if (outcome === 'failure') await expect(execute(run)).rejects.toThrow('failed');
+    else expect(await (await execute(run)).text()).toBe('ok');
+    expect(seen).toEqual(['inner', 'outer', undefined]);
+  });
 });

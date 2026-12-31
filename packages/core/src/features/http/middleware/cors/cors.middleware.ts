@@ -1,39 +1,32 @@
 import { cors } from 'hono/cors';
 
 import { inject } from '../../../../kernel';
-import { fromHonoMiddleware } from '..';
+import { runHonoMiddleware } from '../../hono-transport.feature';
+import { getRequestContext } from '../../request';
 import { Middleware } from '../middleware.decorator';
-import type { NativeMiddlewareInstance, Next } from '../middleware.types';
+import type { MiddlewareInstance, Next } from '../middleware.types';
 import { CorsConfig } from './cors.config';
 
 @Middleware
-export class CorsMiddleware implements NativeMiddlewareInstance {
-  private readonly delegate: NativeMiddlewareInstance | undefined;
+export class CorsMiddleware implements MiddlewareInstance {
+  private readonly delegate?: (next: Next) => Promise<Response>;
 
   constructor(config: CorsConfig = inject(CorsConfig)) {
     if (!this.isEnabled(config)) return;
 
-    const HonoCorsMiddleware = fromHonoMiddleware(
-      cors({
-        origin: config.origin,
-        allowMethods: config.allowMethods,
-        allowHeaders: config.allowHeaders,
-        exposeHeaders: config.exposeHeaders,
-        ...(config.maxAge !== undefined && { maxAge: config.maxAge }),
-        credentials: config.credentials,
-      }),
-    );
-    this.delegate = new HonoCorsMiddleware();
+    const handler = cors({
+      origin: config.origin,
+      allowMethods: config.allowMethods,
+      allowHeaders: config.allowHeaders,
+      exposeHeaders: config.exposeHeaders,
+      ...(config.maxAge !== undefined && { maxAge: config.maxAge }),
+      credentials: config.credentials,
+    });
+    this.delegate = (next) => runHonoMiddleware(handler, getRequestContext().request, next);
   }
-
-  async use(next: Next) {
-    if (!this.delegate) {
-      await next();
-      return undefined;
-    }
-    return await this.delegate.use(next);
+  use(next: Next): Promise<Response> {
+    return this.delegate ? this.delegate(next) : next();
   }
-
   private isEnabled(config: CorsConfig): boolean {
     const { origin } = config;
     return Array.isArray(origin) ? origin.length > 0 : origin !== '';

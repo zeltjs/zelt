@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-
-import { ZeltDecoratorUsageError } from '@zeltjs/core';
+import type { HttpStaticCapabilities } from '@zeltjs/core';
+import { resolveRoutes, ZeltDecoratorUsageError } from '@zeltjs/core';
 import type {
   ClassMetadata,
   InspectOptions,
@@ -45,15 +45,6 @@ export type ControllerRouteInfo = {
 };
 
 type ControllerRouteInfoWithSource = ControllerRouteInfo & { readonly sourceFile: string };
-
-export type HttpMetadata = {
-  readonly controllers: readonly ControllerRouteInfo[];
-};
-
-type HttpAppLike = {
-  getMetadata: () => HttpMetadata;
-  getControllers: () => readonly ControllerClass[];
-};
 
 export type GenerateOpenApiOptions = {
   readonly distDir: string;
@@ -366,41 +357,42 @@ const buildControllerRoutes = async (
   }
 };
 
-const findControllerClass = (
-  controllers: readonly ControllerClass[],
-  name: string,
-): ControllerClass | undefined => controllers.find((cls) => cls.name === name);
-
 type ControllerWithMeta = {
   readonly info: ControllerRouteInfoWithSource;
-  readonly cls: ControllerClass;
   readonly typeMetadata: ClassMetadata;
 };
 
+/** @throws {ZeltRouteConfigurationError | ZeltDecoratorUsageError} */
+const groupRoutes = (app: HttpStaticCapabilities) => {
+  const byClass = new Map<ControllerClass, { basePath: string; routes: RouteInfo[] }>();
+  for (const { controller, basePath, method, path, fullPath, methodName } of resolveRoutes(app)) {
+    if (typeof methodName !== 'string') continue;
+    const routes = byClass.get(controller)?.routes ?? [];
+    routes.push({ method, path, fullPath, methodName });
+    byClass.set(controller, { basePath, routes });
+  }
+  return byClass;
+};
 const buildInspectOptions = (options: GenerateOpenApiOptions): InspectOptions =>
   options.tsconfig
     ? { tsconfig: options.tsconfig, expandStrategy: 'always' }
     : { expandStrategy: 'always' };
 
-/** @throws {ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError} */
+/** @throws {ZeltRouteConfigurationError | ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError} */
 const resolveControllersWithMetadata = async (
-  metadata: HttpMetadata,
-  controllers: readonly ControllerClass[],
+  app: HttpStaticCapabilities,
   options: GenerateOpenApiOptions,
 ): Promise<readonly ControllerWithMeta[]> => {
   const results: ControllerWithMeta[] = [];
   const inspectOptions = buildInspectOptions(options);
 
-  for (const info of metadata.controllers) {
-    const cls = findControllerClass(controllers, info.name);
-    if (!cls) {
-      throw new ZeltDecoratorUsageError({
-        decoratorName: 'Controller',
-        reason: 'missing_decorator',
-        targetName: info.name,
-      });
-    }
-
+  const byClass = groupRoutes(app);
+  const schemaNames = new Set<string>();
+  for (const [cls, { basePath, routes }] of byClass) {
+    let name = cls.name;
+    for (let suffix = 2; schemaNames.has(name); suffix++) name = `${cls.name}_${suffix}`;
+    schemaNames.add(name);
+    const info = { name, routes, basePath };
     const typeMetadataResult = await getTypeMetadata(toInspectableClass(cls), inspectOptions);
     if (typeMetadataResult.isErr()) {
       const err = typeMetadataResult.error;
@@ -421,7 +413,6 @@ const resolveControllersWithMetadata = async (
 
     results.push({
       info: { ...info, sourceFile },
-      cls,
       typeMetadata: typeMetadataResult.value,
     });
   }
@@ -431,8 +422,7 @@ const resolveControllersWithMetadata = async (
 
 /** @throws {ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError | Error} */
 const buildOpenApiDoc = async (
-  metadata: HttpMetadata,
-  controllers: readonly ControllerClass[],
+  app: HttpStaticCapabilities,
   options: GenerateOpenApiOptions,
 ): Promise<OpenApiDoc> => {
   const schemas: SchemaMap = {};
@@ -451,7 +441,7 @@ const buildOpenApiDoc = async (
     schemaResolver: options.schemaResolver,
   };
 
-  const controllersWithMeta = await resolveControllersWithMetadata(metadata, controllers, options);
+  const controllersWithMeta = await resolveControllersWithMetadata(app, options);
   for (const { info, typeMetadata } of controllersWithMeta) {
     await buildControllerRoutes(info, typeMetadata, ctx, schemas, paths);
   }
@@ -478,16 +468,13 @@ const writeIfChanged = async (path: string, content: string): Promise<boolean> =
 
 /** @throws {ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError | Error} */
 export const generateOpenApi = async (
-  app: HttpAppLike,
+  app: HttpStaticCapabilities,
   options: GenerateOpenApiOptions,
 ): Promise<GenerateOpenApiResult> => {
   const distDir = resolve(options.distDir);
   await mkdir(distDir, { recursive: true });
 
-  const metadata = app.getMetadata();
-  const controllers = app.getControllers();
-  const openApiDoc = await buildOpenApiDoc(metadata, controllers, options);
-
+  const openApiDoc = await buildOpenApiDoc(app, options);
   const openApiContent = `${JSON.stringify(openApiDoc, null, 2)}\n`;
   const openApiPath = resolve(distDir, 'openapi.json');
 

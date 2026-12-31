@@ -1,10 +1,9 @@
-import { HTTPException } from 'hono/http-exception';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-
 import type { RuntimeApp } from '../../../app';
 import { createApp } from '../../../app';
 import { Config } from '../../../built-in-service';
 import { EnvAdaptor } from '../../../built-in-service/env/env.adaptor';
+import { HTTPException } from '../../../kernel';
 import { BadRequestException } from '../http.exceptions';
 
 import { DefaultErrorHandler } from './default.error-handler';

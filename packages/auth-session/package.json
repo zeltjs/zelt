@@ -35,8 +35,7 @@
   },
   "peerDependencies": {
     "@zeltjs/core": "workspace:*",
-    "@zeltjs/kv": "workspace:*",
-    "hono": "catalog:peer"
+    "@zeltjs/kv": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

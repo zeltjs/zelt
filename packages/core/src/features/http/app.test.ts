@@ -1,6 +1,5 @@
 import { injectable } from '@needle-di/core';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import type { Context } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../app';
 import { Config } from '../../built-in-service';
@@ -8,15 +7,17 @@ import type { Lifecycle } from '../../kernel';
 import { inject, LifecycleManager, runInContext } from '../../kernel';
 import { ErrorHandler } from './error/error-handler.decorator';
 import { http } from './http.feature';
-import { fromHonoMiddleware, MiddlewareWithOptions } from './middleware';
+import { MiddlewareWithOptions } from './middleware';
+import { fromHonoMiddleware } from './middleware/from-hono-middleware.feature';
 import { Middleware } from './middleware/middleware.decorator';
-import type { Next } from './middleware/middleware.types';
+import type { RequestContext as Context, Next } from './middleware/middleware.types';
 import { SecureHeadersMiddleware } from './middleware/secure-headers/secure-headers.middleware';
 import { SkipMiddleware } from './middleware/skip-middleware.decorator';
 import { UseMiddleware } from './middleware/use-middleware.decorator';
 import { registerAfterResponseCallback } from './request';
 import { middlewareOptions, middlewareValue, request } from './request/injection';
-import { response, responseHeaders } from './response';
+import { response, withResponseHeaders } from './response';
+import { collectControllers, resolveRoutes } from './routing';
 import { Controller } from './routing/controller.decorator';
 import { Get, Post } from './routing/http-method.decorator';
 
@@ -124,9 +125,8 @@ describe('createApp() — fetch', () => {
 
     @Middleware
     class TagMiddleware {
-      async use(next: Next<string>, req = request()): Promise<Response | undefined> {
-        await next(req.path().includes('outer') ? 'outer' : 'inner');
-        return undefined;
+      async use(next: Next<string>, req = request()): Promise<Response> {
+        return next(req.path().includes('outer') ? 'outer' : 'inner');
       }
     }
 
@@ -316,10 +316,9 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class TrackMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         executed.push('global');
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -374,10 +373,9 @@ describe('middleware', () => {
     const seen: unknown[] = [];
     @Middleware
     class CaptureBodyMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         seen.push(await request().body());
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -403,10 +401,9 @@ describe('middleware', () => {
     const seen: unknown[] = [];
     @Middleware
     class CaptureBodyMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         seen.push(await request().body());
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -435,26 +432,23 @@ describe('middleware', () => {
     const order: string[] = [];
     @Middleware
     class GlobalMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         order.push('global');
-        await next();
-        return undefined;
+        return next();
       }
     }
     @Middleware
     class ControllerMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         order.push('controller');
-        await next();
-        return undefined;
+        return next();
       }
     }
     @Middleware
     class MethodMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         order.push('method');
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -485,10 +479,9 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class AuthMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         executed.push('auth');
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -529,10 +522,9 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class AuthMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         executed.push('auth');
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -573,18 +565,16 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class AuthMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         executed.push('auth');
-        await next();
-        return undefined;
+        return next();
       }
     }
     @Middleware
     class LoggingMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         executed.push('logging');
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -626,10 +616,9 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class TrackingMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         executed.push('tracking');
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -660,10 +649,9 @@ describe('middleware', () => {
     const executed: string[] = [];
     @Middleware
     class TrackingMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         executed.push('tracking');
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -725,9 +713,8 @@ describe('middleware', () => {
     class DIMiddleware {
       constructor(private config = inject(ConfigService)) {}
 
-      async use(next: Next<string>): Promise<Response | undefined> {
-        await next(this.config.getValue());
-        return undefined;
+      async use(next: Next<string>): Promise<Response> {
+        return next(this.config.getValue());
       }
     }
 
@@ -750,9 +737,8 @@ describe('middleware', () => {
   it('middleware can pass a typed value to the handler via middlewareValue()', async () => {
     @Middleware
     class SetUserMiddleware {
-      async use(next: Next<{ id: number; name: string }>): Promise<Response | undefined> {
-        await next({ id: 123, name: 'alice' });
-        return undefined;
+      async use(next: Next<{ id: number; name: string }>): Promise<Response> {
+        return next({ id: 123, name: 'alice' });
       }
     }
 
@@ -781,7 +767,7 @@ describe('middleware', () => {
   it('middleware exception is handled by Koya error handler', async () => {
     @Middleware
     class ThrowingMiddleware {
-      use(): Response | undefined {
+      use(): Response {
         throw new Error('middleware error');
       }
     }
@@ -959,10 +945,9 @@ describe('errorHandlers', () => {
 
     @Middleware
     class BeforeMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         executed.push('middleware');
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -1038,9 +1023,8 @@ describe('errorHandlers', () => {
 
     const app = createApp([
       http({
-        controllers: [TestController],
         middlewares: [AfterMiddleware],
-        errorHandlers: [AsyncErrorHandler],
+        children: [http({ controllers: [TestController], errorHandlers: [AsyncErrorHandler] })],
       }),
     ]);
     const readyApp = await app.createRuntime();
@@ -1277,18 +1261,16 @@ describe('nested children', () => {
     const order: string[] = [];
     @Middleware
     class ParentMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         order.push('parent');
-        await next();
-        return undefined;
+        return next();
       }
     }
     @Middleware
     class ChildMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         order.push('child');
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -1638,7 +1620,7 @@ describe('nested children', () => {
     expect(await res.json()).toEqual({ items: ['a', 'b'] });
   });
 
-  it('getControllers() returns flattened array including children', async () => {
+  it('collectControllers() returns flattened array including children', async () => {
     @Controller('/a')
     class ControllerA {
       @Get('/')
@@ -1667,13 +1649,14 @@ describe('nested children', () => {
       }),
     ]);
 
-    const controllers = app.http.getControllers();
+    expect(app.http.getControllers()).toEqual([ControllerA]);
+    const controllers = collectControllers(app.http);
     expect(controllers).toContain(ControllerA);
     expect(controllers).toContain(ControllerB);
     expect(controllers).toHaveLength(2);
   });
 
-  it('getMetadata() returns prefix-joined paths for children', async () => {
+  it('resolveRoutes() returns prefix-joined paths for children', async () => {
     @Controller('/items')
     class MetaController {
       @Get('/:id')
@@ -1694,13 +1677,12 @@ describe('nested children', () => {
       }),
     ]);
 
-    const meta = app.http.getMetadata();
-    expect(meta.controllers).toHaveLength(1);
-    expect(meta.controllers[0]?.basePath).toBe('/api/items');
-    expect(meta.controllers[0]?.routes[0]?.fullPath).toBe('/api/items/:id');
+    expect(resolveRoutes(app.http)).toMatchObject([
+      { basePath: '/items', fullPath: '/api/items/:id' },
+    ]);
   });
 
-  it('getMetadata() records the controller class and the modules each controller is mounted through', () => {
+  it('resolveRoutes() records the controller class and the modules each controller is mounted through', () => {
     @Controller('/items')
     class MountedController {
       @Get('/')
@@ -1714,8 +1696,10 @@ describe('nested children', () => {
     const root = http({ controllers: [], children: [inner, twin] });
     const app = createApp([root]);
 
-    const meta = app.http.getMetadata();
-    expect(meta.controllers.map((info) => [info.controller, info.modules, info.basePath])).toEqual([
+    const meta = resolveRoutes(app.http);
+    expect(
+      meta.map((info) => [info.controller, info.scopes.map((s) => s.module), info.fullPath]),
+    ).toEqual([
       [MountedController, [root, inner], '/inner/items'],
       [MountedController, [root, twin], '/twin/items'],
     ]);
@@ -1842,12 +1826,12 @@ describe('warmup option', () => {
 
     @Middleware
     class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next, headers = responseHeaders()): Promise<Response | undefined> {
+      async use(next: Next): Promise<Response> {
         const options = middlewareOptions(RateLimitMiddleware);
-        headers.set('X-RateLimit-Limit', String(options.limit));
-        headers.set('X-RateLimit-Window', String(options.windowSec));
-        await next();
-        return undefined;
+        return withResponseHeaders(await next(), (headers) => {
+          headers.set('X-RateLimit-Limit', String(options.limit));
+          headers.set('X-RateLimit-Window', String(options.windowSec));
+        });
       }
     }
 
@@ -1882,9 +1866,8 @@ describe('warmup option', () => {
       async use(
         next: Next<{ id: number; role: string }>,
         opts = middlewareOptions(UserAuthMiddleware),
-      ): Promise<Response | undefined> {
-        await next({ id: 1, role: opts.role });
-        return undefined;
+      ): Promise<Response> {
+        return next({ id: 1, role: opts.role });
       }
     }
 

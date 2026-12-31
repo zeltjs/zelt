@@ -11,10 +11,9 @@ type RequestIdentity = {
 // value to the rest of the chain via `next(value)`.
 @Middleware
 export class AssignIdMiddleware {
-  async use(next: Next<RequestIdentity>, req = request()): Promise<Response | undefined> {
+  async use(next: Next<RequestIdentity>, req = request()): Promise<Response> {
     const id = req.queryParam('id') ?? 'anonymous';
-    await next({ requestId: id, chain: [] });
-    return undefined;
+    return next({ requestId: id, chain: [] });
   }
 }
 
@@ -24,21 +23,19 @@ export class AssignIdMiddleware {
 // request-scoped (AsyncLocalStorage).
 @Middleware
 export class AppendStageOneMiddleware {
-  async use(next: Next<string>): Promise<Response | undefined> {
+  async use(next: Next<string>): Promise<Response> {
     const { chain } = middlewareValue(AssignIdMiddleware);
     chain.push('stage-one');
-    await next('stage-one');
-    return undefined;
+    return next('stage-one');
   }
 }
 
 @Middleware
 export class AppendStageTwoMiddleware {
-  async use(next: Next<string>): Promise<Response | undefined> {
+  async use(next: Next<string>): Promise<Response> {
     const { chain } = middlewareValue(AssignIdMiddleware);
     chain.push('stage-two');
-    await next('stage-two');
-    return undefined;
+    return next('stage-two');
   }
 }
 
@@ -46,12 +43,11 @@ export class AppendStageTwoMiddleware {
 // in one request does not leak context to a sibling request.
 @Middleware
 export class ConditionalFailMiddleware {
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     if (req.queryParam('fail') === '1') {
       throw new Error('middleware intentionally failed');
     }
-    await next();
-    return undefined;
+    return next();
   }
 }
 

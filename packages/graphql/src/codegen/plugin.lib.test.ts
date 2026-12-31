@@ -2,6 +2,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { http } from '@zeltjs/core';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { GqlOutput } from '../index';
 import {
@@ -53,10 +54,7 @@ describe('generateGraphqlSdl', () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-'));
     const child = graphql({ path: '/graphql', resolvers: [ViewerResolver] });
 
-    const result = await generateGraphqlSdl(
-      { getControllers: () => child.blueprint().getControllers() },
-      { cwd, tsconfig },
-    );
+    const result = await generateGraphqlSdl(child.blueprint(), { cwd, tsconfig });
 
     expect(result.changed).toBe(true);
     const runtimeFile = resolve(cwd, `.zelt/graphql/graphql.runtime.ts`);
@@ -71,10 +69,7 @@ describe('generateGraphqlSdl', () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-hyphen-'));
     const child = graphql({ path: '/api/v1/graphql', resolvers: [ViewerResolver], name: 'api-v1' });
 
-    await generateGraphqlSdl(
-      { getControllers: () => child.blueprint().getControllers() },
-      { cwd, tsconfig },
-    );
+    await generateGraphqlSdl(child.blueprint(), { cwd, tsconfig });
 
     await expect(
       readFile(resolve(cwd, `.zelt/graphql/api-v1.runtime.ts`), 'utf8'),
@@ -85,10 +80,7 @@ describe('generateGraphqlSdl', () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-contribution-'));
     const child = graphql({ path: '/graphql', resolvers: [ViewerResolver] });
 
-    const result = await generateGraphqlSdl(
-      { getControllers: () => child.blueprint().getControllers() },
-      { cwd, tsconfig },
-    );
+    const result = await generateGraphqlSdl(child.blueprint(), { cwd, tsconfig });
 
     expect(result.contributions).toEqual([
       {
@@ -111,12 +103,7 @@ describe('generateGraphqlSdl', () => {
     });
 
     const result = await generateGraphqlSdl(
-      {
-        getControllers: () => [
-          ...viewerChild.blueprint().getControllers(),
-          ...scalarChild.blueprint().getControllers(),
-        ],
-      },
+      http({ children: [viewerChild, scalarChild] }).blueprint(),
       { cwd, tsconfig },
     );
 
@@ -137,15 +124,10 @@ describe('generateGraphqlSdl', () => {
     });
 
     await expect(
-      generateGraphqlSdl(
-        {
-          getControllers: () => [
-            ...viewerChild.blueprint().getControllers(),
-            ...scalarChild.blueprint().getControllers(),
-          ],
-        },
-        { cwd, tsconfig },
-      ),
+      generateGraphqlSdl(http({ children: [viewerChild, scalarChild] }).blueprint(), {
+        cwd,
+        tsconfig,
+      }),
     ).rejects.toThrow(
       /GraphQL endpoints share the key "graphql"\. Pass a distinct `name` to each graphql\(\) to disambiguate\./,
     );
@@ -162,15 +144,10 @@ describe('generateGraphqlSdl', () => {
     });
 
     await expect(
-      generateGraphqlSdl(
-        {
-          getControllers: () => [
-            ...adminChild.blueprint().getControllers(),
-            ...otherChild.blueprint().getControllers(),
-          ],
-        },
-        { cwd, tsconfig },
-      ),
+      generateGraphqlSdl(http({ children: [adminChild, otherChild] }).blueprint(), {
+        cwd,
+        tsconfig,
+      }),
     ).rejects.toThrow(
       /GraphQL endpoints "Admin" and "admin" share the key "admin" case-insensitively\. Pass a distinct `name` to each graphql\(\) to disambiguate\./,
     );
@@ -180,15 +157,10 @@ describe('generateGraphqlSdl', () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-same-instance-'));
     const child = graphql({ path: '/graphql', resolvers: [ViewerResolver] });
 
-    const result = await generateGraphqlSdl(
-      {
-        getControllers: () => [
-          ...child.blueprint().getControllers(),
-          ...child.blueprint().getControllers(),
-        ],
-      },
-      { cwd, tsconfig },
-    );
+    const result = await generateGraphqlSdl(http({ children: [child, child] }).blueprint(), {
+      cwd,
+      tsconfig,
+    });
 
     expect(result.contributions).toHaveLength(2);
     expect(result.contributions[0]).toEqual(result.contributions[1]);
@@ -199,15 +171,10 @@ describe('generateGraphqlSdl', () => {
     const childA = graphql({ path: '/graphql', resolvers: [ViewerResolver] });
     const childB = graphql({ path: '/graphql', resolvers: [ViewerResolver] });
 
-    const result = await generateGraphqlSdl(
-      {
-        getControllers: () => [
-          ...childA.blueprint().getControllers(),
-          ...childB.blueprint().getControllers(),
-        ],
-      },
-      { cwd, tsconfig },
-    );
+    const result = await generateGraphqlSdl(http({ children: [childA, childB] }).blueprint(), {
+      cwd,
+      tsconfig,
+    });
 
     expect(result.contributions).toHaveLength(2);
     expect(result.contributions[0]).toEqual(result.contributions[1]);
@@ -217,10 +184,7 @@ describe('generateGraphqlSdl', () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-hash-'));
     const child = graphql({ path: '/graphql', resolvers: [ViewerResolver] });
 
-    const result = await generateGraphqlSdl(
-      { getControllers: () => child.blueprint().getControllers() },
-      { cwd, tsconfig },
-    );
+    const result = await generateGraphqlSdl(child.blueprint(), { cwd, tsconfig });
 
     const contribution = result.contributions[0];
     if (!contribution) throw new Error('missing contribution');
@@ -236,10 +200,7 @@ describe('generateGraphqlSdl', () => {
     const cwd = await mkdtemp(join(tmpdir(), 'zelt-graphql-runtime-'));
     const child = graphql({ path: '/graphql', resolvers: [ViewerResolver] });
 
-    const result = await generateGraphqlSdl(
-      { getControllers: () => child.blueprint().getControllers() },
-      { cwd, tsconfig },
-    );
+    const result = await generateGraphqlSdl(child.blueprint(), { cwd, tsconfig });
 
     const contribution = result.contributions[0];
     if (!contribution) throw new Error('missing contribution');
@@ -265,10 +226,7 @@ describe('generateGraphqlSdl', () => {
       resolvers: [PluginScalarResolver],
     });
 
-    const result = await generateGraphqlSdl(
-      { getControllers: () => child.blueprint().getControllers() },
-      { cwd, tsconfig },
-    );
+    const result = await generateGraphqlSdl(child.blueprint(), { cwd, tsconfig });
 
     const contribution = result.contributions[0];
     if (!contribution) throw new Error('missing contribution');
@@ -296,7 +254,7 @@ describe('graphqlPlugin', () => {
       build: {},
       registerGeneratedFile: () => {},
       loadStaticApp: async () => ({
-        http: { getControllers: () => child.blueprint().getControllers() },
+        http: child.blueprint(),
       }),
     });
 
@@ -341,7 +299,7 @@ type ViewerPublic {
       build: {},
       registerGeneratedFile: () => {},
       loadStaticApp: async () => ({
-        http: { getControllers: () => child.blueprint().getControllers() },
+        http: child.blueprint(),
       }),
     });
 
@@ -420,12 +378,7 @@ type PluginPricePublic {
       build: {},
       registerGeneratedFile: () => {},
       loadStaticApp: async () => ({
-        http: {
-          getControllers: () => [
-            ...childA.blueprint().getControllers(),
-            ...childB.blueprint().getControllers(),
-          ],
-        },
+        http: http({ children: [childA, childB] }).blueprint(),
       }),
     });
 
@@ -480,12 +433,7 @@ type ViewerPublic {
       build: {},
       registerGeneratedFile: () => {},
       loadStaticApp: async () => ({
-        http: {
-          getControllers: () => [
-            ...schemaFirstChild.blueprint().getControllers(),
-            ...codeFirstChild.blueprint().getControllers(),
-          ],
-        },
+        http: http({ children: [schemaFirstChild, codeFirstChild] }).blueprint(),
       }),
     });
 
@@ -524,7 +472,7 @@ type ViewerPublic {
         build: {},
         registerGeneratedFile: () => {},
         loadStaticApp: async () => ({
-          http: { getControllers: () => child.blueprint().getControllers() },
+          http: child.blueprint(),
         }),
       }),
     ).rejects.toThrow(/zelt graphql codegen/);
@@ -558,7 +506,7 @@ type ViewerPublic {
         build: {},
         registerGeneratedFile: () => {},
         loadStaticApp: async () => ({
-          http: { getControllers: () => child.blueprint().getControllers() },
+          http: child.blueprint(),
         }),
       }),
     ).rejects.toThrow(/helper-1\.ts.*helper-2\.ts|helper-2\.ts.*helper-1\.ts/s);
@@ -596,7 +544,7 @@ type ViewerPublic {
         build: {},
         registerGeneratedFile: () => {},
         loadStaticApp: async () => ({
-          http: { getControllers: () => child.blueprint().getControllers() },
+          http: child.blueprint(),
         }),
       }),
     ).rejects.toThrow('Schema-first resolver binding missing for Query.other');
@@ -655,7 +603,7 @@ type UserPublic {
       build: {},
       registerGeneratedFile: () => {},
       loadStaticApp: async () => ({
-        http: { getControllers: () => child.blueprint().getControllers() },
+        http: child.blueprint(),
       }),
     });
 

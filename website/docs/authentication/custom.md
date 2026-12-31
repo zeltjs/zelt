@@ -45,7 +45,7 @@ class ApiKeyRepository {
 export class ApiKeyAuthMiddleware {
   constructor(private apiKeyRepo = inject(ApiKeyRepository)) {}
 
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     const apiKey = req.header('X-API-Key');
 
     if (apiKey) {
@@ -58,8 +58,7 @@ export class ApiKeyAuthMiddleware {
       }
     }
 
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -68,7 +67,7 @@ export class ApiKeyAuthMiddleware {
 
 ```typescript
 import { Middleware, Injectable, inject, request, setUser, type Next } from '@zeltjs/core';
-import { HTTPException } from 'hono/http-exception';
+import { HTTPException } from '@zeltjs/core';
 
 type ApiKey = { id: string; name: string; tier: string; scopes: string[]; revokedAt?: Date };
 
@@ -85,12 +84,11 @@ class ApiKeyService {
 export class ApiKeyAuthMiddleware {
   constructor(private apiKeyService = inject(ApiKeyService)) {}
 
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     const apiKey = req.header('X-API-Key');
 
     if (!apiKey) {
-      await next();
-      return undefined;
+      return next();
     }
 
     const client = await this.apiKeyService.findByKey(apiKey);
@@ -109,8 +107,7 @@ export class ApiKeyAuthMiddleware {
       client.scopes
     );
 
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -134,7 +131,7 @@ class UserService {
 export class BasicAuthMiddleware {
   constructor(private userService = inject(UserService)) {}
 
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     const auth = req.header('Authorization');
 
     if (auth?.startsWith('Basic ')) {
@@ -148,8 +145,7 @@ export class BasicAuthMiddleware {
       }
     }
 
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -201,7 +197,7 @@ export class OAuthMiddleware {
     private userRepo = inject(UserRepository)
   ) {}
 
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     const token = req.header('Authorization')?.replace('Bearer ', '');
 
     if (token) {
@@ -220,8 +216,7 @@ export class OAuthMiddleware {
       }
     }
 
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -315,7 +310,7 @@ export class MultiAuthMiddleware {
     private jwtService = inject(JwtService)
   ) {}
 
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     const auth = req.header('Authorization');
     const apiKey = req.header('X-API-Key');
 
@@ -324,8 +319,7 @@ export class MultiAuthMiddleware {
       const client = await this.apiKeyRepo.findByKey(apiKey);
       if (client) {
         setUser({ id: client.id, type: 'api' }, client.scopes);
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -340,8 +334,7 @@ export class MultiAuthMiddleware {
       }
     }
 
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -352,7 +345,7 @@ For secure machine-to-machine communication:
 
 ```typescript
 import { Middleware, Injectable, inject, request, setUser, type Next } from '@zeltjs/core';
-import { HTTPException } from 'hono/http-exception';
+import { HTTPException } from '@zeltjs/core';
 
 type Client = { id: string; name: string; secret: string; permissions: string[] };
 
@@ -397,14 +390,13 @@ export class HmacAuthMiddleware {
     private cryptoService = inject(CryptoService)
   ) {}
 
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     const signature = req.header('X-Signature');
     const timestamp = req.header('X-Timestamp');
     const clientId = req.header('X-Client-ID');
 
     if (!signature || !timestamp || !clientId) {
-      await next();
-      return undefined;
+      return next();
     }
 
     // Check timestamp (5 minute window)
@@ -430,8 +422,7 @@ export class HmacAuthMiddleware {
     }
 
     setUser({ id: client.id, name: client.name }, client.permissions);
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -454,10 +445,9 @@ class UserController {
 // Middleware sets user within request context — required for setUser to work
 @Middleware
 class MockAuthMiddleware {
-  async use(next: Next): Promise<Response | undefined> {
+  async use(next: Next): Promise<Response> {
     setUser({ id: '123', name: 'Test User' }, ['admin']);
-    await next();
-    return undefined;
+    return next();
   }
 }
 

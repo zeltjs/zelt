@@ -3,11 +3,11 @@
 
 # Error Handling
 
-Zelt provides a simple error handling mechanism based on Hono's `HTTPException`.
+Throw an `HTTPException` to return an HTTP error. Register error handlers on a module to handle failures from its routes and children.
 
 ## Error Response Format
 
-All errors are returned in a consistent JSON format:
+Validation failures and unhandled internal errors use JSON by default. An `HTTPException` returns its explicit response or a text body containing its message.
 
 ```json
 {
@@ -64,7 +64,7 @@ In development mode (`NODE_ENV=development`), the actual error message is includ
 
 ## Throwing HTTPExceptions
 
-Use Hono's `HTTPException` to throw HTTP errors by specifying a status code and either a message or a custom response.
+Use Zelt's `HTTPException` to throw HTTP errors by specifying a status code and either a message or a custom response.
 
 ### Custom Message
 
@@ -111,24 +111,23 @@ throw new HTTPException(401, { res: errorResponse });
 Use the `cause` option to attach the original error for debugging:
 
 ```typescript
-import { Middleware, HTTPException, type RequestContext, type Next } from '@zeltjs/core';
+import { Middleware, HTTPException, requestContext, type RequestContext, type Next } from '@zeltjs/core';
 
 async function authorize(c: RequestContext): Promise<void> {
-  const token = c.req.header('Authorization');
+  const token = c.request.headers.get('Authorization');
   if (!token) throw new Error('No token');
 }
 
 @Middleware
 class AuthMiddleware {
 // ---cut---
-  async use(c: RequestContext, next: Next) {
+  async use(next: Next, c = requestContext()) {
     try {
       await authorize(c);
     } catch (cause) {
       throw new HTTPException(401, { message: 'Authorization failed', cause });
     }
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -190,13 +189,13 @@ These types define the structure of error responses:
 
 ```mermaid
 flowchart TD
-  REQ["Request"] --> MW["Middleware chain"]
-  MW --> RH["Route handler"]
-  RH -- "throws HTTPException" --> GETRESP["HTTPException.getResponse()"]
-  GETRESP --> CUSTOM["Custom error response"]
-  RH -- "throws Error" --> HANDLE["handleError()"]
-  HANDLE --> ERR500["500 INTERNAL_ERROR"]
-  RH --> SUCCESS["Success response"]
+  FAIL["Middleware or controller throws"] --> LOCAL["Module error handlers"]
+  LOCAL -- "handled" --> RESPONSE["Response to upstream middleware"]
+  LOCAL -- "all decline" --> PARENT["Parent error handlers"]
+  PARENT -- "handled" --> RESPONSE
+  PARENT -- "unhandled at root" --> DEFAULT["DefaultErrorHandler"]
+  DEFAULT -- "HTTPException" --> GETRESP["HTTPException.getResponse()"]
+  DEFAULT -- "Other errors" --> ERR500["500 INTERNAL_ERROR"]
 ```
 
 ## Custom Error Handlers
@@ -224,9 +223,9 @@ class DatabaseErrorHandler {
 
 The `onError` method receives:
 - `error` — The thrown error
-- `c` — The Hono request context
+- `c` — A Zelt context with a Web `Request` at `c.request`
 
-Return a `Response` to handle the error, or `undefined` to pass it to the next handler.
+Return a `Response` or `HttpReply` to handle the error, or `undefined` to pass it to the next handler.
 
 ### Registering Error Handlers
 
@@ -251,7 +250,7 @@ Error handlers execute in the order they are registered in `http({ errorHandlers
 
 1. First handler's `onError` is called
 2. If it returns `undefined`, the next handler is called
-3. If all handlers return `undefined`, the default error handler runs
+3. If all handlers decline, the error propagates to the parent module. The default handler runs after the root declines.
 
 ```typescript
 import { createApp, Controller, Get, ErrorHandler, RequestContext, http } from '@zeltjs/core';
@@ -296,7 +295,7 @@ class LoggingErrorHandler {
   constructor(private logger = inject(LoggerService)) {}
 
   onError(error: Error, c: RequestContext) {
-    this.logger.error('Request failed', { error, path: c.req.path });
+    this.logger.error('Request failed', { error, path: new URL(c.request.url).pathname });
     return undefined;
   }
 }

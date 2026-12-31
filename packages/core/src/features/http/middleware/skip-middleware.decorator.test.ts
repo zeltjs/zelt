@@ -6,16 +6,14 @@ import type { MiddlewareInstance } from './middleware.types';
 import { SkipMiddleware } from './skip-middleware.decorator';
 
 class AuthMiddleware implements MiddlewareInstance {
-  async use(next: () => Promise<void>) {
-    await next();
-    return undefined;
+  async use(next: () => Promise<Response>) {
+    return next();
   }
 }
 
 class LoggingMiddleware implements MiddlewareInstance {
-  async use(next: () => Promise<void>) {
-    await next();
-    return undefined;
+  async use(next: () => Promise<Response>) {
+    return next();
   }
 }
 

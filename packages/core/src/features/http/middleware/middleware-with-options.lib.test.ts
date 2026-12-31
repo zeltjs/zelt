@@ -5,9 +5,8 @@ import { MiddlewareWithOptions } from './middleware-with-options.lib';
 type RateLimitOptions = { limit: number; windowSec: number };
 
 class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-  async use(next: Next): Promise<undefined> {
-    await next();
-    return undefined;
+  async use(next: Next): Promise<Response> {
+    return next();
   }
 }
 

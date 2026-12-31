@@ -1,7 +1,6 @@
 import { inject } from '@needle-di/core';
-import { HTTPException } from 'hono/http-exception';
-
 import { Env } from '../../../built-in-service';
+import { HTTPException } from '../../../kernel';
 import type { RequestContext } from '../middleware/middleware.types';
 import { ErrorHandler } from './error-handler.decorator';
 

@@ -8,16 +8,14 @@ import { MiddlewareWithOptions } from './middleware-with-options.lib';
 import { UseMiddleware } from './use-middleware.decorator';
 
 class TestMiddleware implements MiddlewareInstance {
-  async use(next: () => Promise<void>) {
-    await next();
-    return undefined;
+  async use(next: () => Promise<Response>) {
+    return next();
   }
 }
 
 class AnotherMiddleware implements MiddlewareInstance {
-  async use(next: () => Promise<void>) {
-    await next();
-    return undefined;
+  async use(next: () => Promise<Response>) {
+    return next();
   }
 }
 
@@ -88,9 +86,8 @@ describe('@UseMiddleware', () => {
   it('registers a binding (from .with()) on method metadata, keeping the exact bound object as identity', () => {
     @Injectable()
     class OptionsMiddleware extends MiddlewareWithOptions<{ limit: number }> {
-      async use(next: () => Promise<void>) {
-        await next();
-        return undefined;
+      async use(next: () => Promise<Response>) {
+        return next();
       }
     }
     const bound = OptionsMiddleware.with({ limit: 100 });
@@ -113,9 +110,8 @@ describe('@UseMiddleware', () => {
   it('registers a binding (from .with()) on controller metadata, keeping the exact bound object as identity', () => {
     @Injectable()
     class OptionsMiddleware extends MiddlewareWithOptions<{ limit: number }> {
-      async use(next: () => Promise<void>) {
-        await next();
-        return undefined;
+      async use(next: () => Promise<Response>) {
+        return next();
       }
     }
     const bound = OptionsMiddleware.with({ limit: 50 });
@@ -142,9 +138,8 @@ describe('@UseMiddleware', () => {
   it('accepts a MiddlewareWithOptions<undefined> subclass bare, without .with()', () => {
     @Injectable()
     class OptionalConfigMiddleware extends MiddlewareWithOptions {
-      async use(next: () => Promise<void>) {
-        await next();
-        return undefined;
+      async use(next: () => Promise<Response>) {
+        return next();
       }
     }
 
@@ -159,9 +154,8 @@ describe('@UseMiddleware', () => {
   it('rejects registering an options-required middleware without .with() at the type level', () => {
     @Injectable()
     class OptionsMiddleware extends MiddlewareWithOptions<{ limit: number }> {
-      async use(next: () => Promise<void>) {
-        await next();
-        return undefined;
+      async use(next: () => Promise<Response>) {
+        return next();
       }
     }
 
@@ -179,9 +173,8 @@ describe('@UseMiddleware', () => {
   it('rejects a hand-crafted { middleware, options } object at the type level, even with a valid options shape', () => {
     @Injectable()
     class OptionsMiddleware extends MiddlewareWithOptions<{ limit: number }> {
-      async use(next: () => Promise<void>) {
-        await next();
-        return undefined;
+      async use(next: () => Promise<Response>) {
+        return next();
       }
     }
 

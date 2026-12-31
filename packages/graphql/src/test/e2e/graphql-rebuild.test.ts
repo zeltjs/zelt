@@ -41,7 +41,7 @@ export class FreshResolver {
     const FreshResolver: unknown = Reflect.get(loaded, 'FreshResolver');
     if (!isClassConstructor(FreshResolver)) throw new Error('Fixture resolver missing');
     const endpoint = graphql({ path: '/graphql', resolvers: [FreshResolver] });
-    const app = { getControllers: () => endpoint.blueprint().getControllers() };
+    const app = endpoint.blueprint();
     const options = { cwd, tsconfig };
     await generateGraphqlSdl(app, options);
     const output = join(cwd, '.zelt/graphql/graphql.runtime.graphql');
@@ -103,7 +103,7 @@ export class AugmentedResolver {
     const AugmentedResolver: unknown = Reflect.get(loaded, 'AugmentedResolver');
     if (!isClassConstructor(AugmentedResolver)) throw new Error('Fixture resolver missing');
     const endpoint = graphql({ path: '/graphql', resolvers: [AugmentedResolver] });
-    const app = { getControllers: () => endpoint.blueprint().getControllers() };
+    const app = endpoint.blueprint();
     const options = { cwd, tsconfig };
     const output = join(cwd, '.zelt/graphql/graphql.runtime.graphql');
     const hash = await computeGraphqlPrebuiltHash('/graphql', [AugmentedResolver]);

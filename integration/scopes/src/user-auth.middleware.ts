@@ -20,9 +20,8 @@ export class UserAuthMiddleware extends MiddlewareWithOptions<RoleAuthOptions> {
   async use(
     next: Next<AuthenticatedUser>,
     opts = middlewareOptions(UserAuthMiddleware),
-  ): Promise<Response | undefined> {
-    await next({ id: `user-${opts.role}`, role: opts.role });
-    return undefined;
+  ): Promise<Response> {
+    return next({ id: `user-${opts.role}`, role: opts.role });
   }
 }
 

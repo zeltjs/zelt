@@ -1,4 +1,4 @@
-import type { FeatureName, ServiceResolver } from '../../app';
+import type { FeatureManagedClass, FeatureName, ServiceResolver } from '../../app';
 import { Feature } from '../../app';
 import { HttpRequestConfig } from '../../built-in-service';
 import { ContextRuntimeService } from '../../kernel';
@@ -7,20 +7,12 @@ import type {
   ControllerClass,
   HttpCapabilities,
   HttpFeatureCapabilities,
-  HttpMetadata,
   HttpModuleOptions,
   HttpMountableCapabilities,
   HttpMountableFeatureModule,
   HttpStaticCapabilities,
 } from './http.types';
-import {
-  collectOwnControllerMetadata,
-  mountControllerMetadata,
-  prefixHttpMetadata,
-} from './http-children.lib';
-import type { MiddlewareInput } from './middleware/middleware.types';
-import { collectRoutes } from './routing';
-
+import { requireController, resolveRoutes } from './routing';
 export const HTTP_FEATURE_KEY = 'http' as const;
 
 /** @throws {ZeltDecoratorUsageError | ZeltReadyFailedError | ZeltLifecycleStateError} */
@@ -45,73 +37,34 @@ export class HttpFeature<TName extends string = string>
     this.path = opts.path ?? '/';
     this.controllers = opts.controllers ?? [];
     this.children = opts.children ?? [];
-    collectRoutes(this.collectControllers());
+    for (const controller of this.controllers) requireController(controller);
   }
 
-  readonly featureClasses = (): readonly ControllerClass[] => {
+  readonly featureClasses = (): readonly FeatureManagedClass[] => {
     return [...this.controllers, ...this.children.flatMap((child) => child.featureClasses())];
   };
 
-  // featureClasses() は controllers(+子feature)のみを返し、feature全体に適用される
-  // グローバル middleware(opts.middlewares)は含まない。studio の root 収集がこれらにも
-  // 到達できるよう、読み取り専用の別メソッドとして公開する(feature.types.ts のインターフェースは変えない)。
-  // featureClasses() と同様、children を再帰する(子 feature のグローバル middleware も
-  // 発見できるようにする)。children の要素が globalMiddlewares を持たない実装
-  // (HttpMountableFeatureModule の他の実装)の場合は構造的に無視する
-  readonly globalMiddlewares = (): readonly MiddlewareInput[] => [
-    ...(this.opts.middlewares ?? []),
-    ...this.children.flatMap((child) => {
-      const record: HttpMountableFeatureModule & {
-        readonly globalMiddlewares?: () => readonly MiddlewareInput[];
-      } = child;
-      return record.globalMiddlewares?.() ?? [];
-    }),
-  ];
+  readonly blueprint = (): HttpStaticCapabilities => ({
+    module: this,
+    path: this.path,
+    getControllers: () => this.controllers,
+    getMiddlewares: () => this.opts.middlewares ?? [],
+    getErrorHandlers: () => this.opts.errorHandlers ?? [],
+    getChildren: () => this.children.map((child) => child.blueprint()),
+  });
 
-  readonly blueprint = (): HttpStaticCapabilities => {
-    const controllers = this.collectControllers();
-    const metadata = this.collectMetadata();
-    return {
-      getControllers: () => controllers,
-      getMetadata: () => metadata,
-    };
+  readonly prepare = async (resolver: ServiceResolver): Promise<void> => {
+    for (const child of this.children) await child.prepare?.(resolver);
   };
 
   readonly realize = async (resolver: ServiceResolver): Promise<HttpFeatureCapabilities> => {
     const service = await resolver.get(HttpService);
     const requests = await resolver.get(HttpRequestConfig);
     const context = await resolver.get(ContextRuntimeService);
-    const local = await service.createLocalRouter(this.opts);
-
-    for (const child of this.children) {
-      const childCaps = await child.realize(resolver);
-      local.mount(childCaps.router, child.blueprint().getMetadata());
-    }
-
-    return this.toCapabilities(local.router, requests, context);
+    const routes = resolveRoutes(this.blueprint());
+    await this.prepare(resolver);
+    return this.toCapabilities(await service.createRouter(routes), requests, context);
   };
-
-  private collectMetadata(): HttpMetadata {
-    const ownControllers = collectOwnControllerMetadata(this.controllers, this.path);
-    const childControllers = this.children.flatMap((child) => {
-      const metadata = child.blueprint().getMetadata();
-      return prefixHttpMetadata(metadata, this.path).controllers.map((info) =>
-        mountControllerMetadata(info, child),
-      );
-    });
-    return {
-      controllers: [...ownControllers, ...childControllers].map((info) =>
-        mountControllerMetadata(info, this),
-      ),
-    };
-  }
-
-  private collectControllers(): readonly ControllerClass[] {
-    return [
-      ...this.controllers,
-      ...this.children.flatMap((child) => child.blueprint().getControllers()),
-    ];
-  }
 
   /** @throws {TypeError} from the returned HTTP operations */
   private toCapabilities(

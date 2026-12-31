@@ -56,7 +56,7 @@ const app = createApp([http({
 import { Controller, Post, inject } from '@zeltjs/core';
 import { request } from '@zeltjs/core';
 import { JwtService } from '@zeltjs/auth-jwt';
-import { HTTPException } from 'hono/http-exception';
+import { HTTPException } from '@zeltjs/core';
 import * as v from 'valibot';
 declare function validateCredentials(email: string, password: string): Promise<{ id: string; roles: string[] } | null>;
 // ---cut---

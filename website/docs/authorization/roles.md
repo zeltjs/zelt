@@ -103,7 +103,7 @@ const rolePermissions: Record<string, Permission[]> = {
 Store roles with the user record:
 
 ```typescript
-import { Middleware, Injectable, inject, setUser, type RequestContext, type Next } from '@zeltjs/core';
+import { Middleware, Injectable, inject, setUser, request, type Next } from '@zeltjs/core';
 import { JwtService } from '@zeltjs/auth-jwt';
 
 type User = { id: string; name: string; roles: string[] };
@@ -122,15 +122,14 @@ class AuthMiddleware {
     private userRepo = inject(UserRepository)
   ) {}
 
-  async use(c: RequestContext, next: Next): Promise<Response | undefined> {
-    const token = c.req.header('Authorization')?.replace('Bearer ', '');
+  async use(next: Next, req = request()): Promise<Response> {
+    const token = req.header('Authorization')?.replace('Bearer ', '');
     if (token) {
       const payload = await this.jwtService.verify(token);
       const user = await this.userRepo.findById(payload.sub!);
       setUser({ id: user.id, name: user.name }, user.roles);
     }
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -175,7 +174,7 @@ class MyJwtConfig extends JwtConfig {
 Store roles in the session:
 
 ```typescript
-import { Middleware, Injectable, inject, setUser, type RequestContext, type Next } from '@zeltjs/core';
+import { Middleware, Injectable, inject, setUser, request, type Next } from '@zeltjs/core';
 
 type Session = { userId: string; roles: string[] };
 type User = { id: string; name: string };
@@ -203,14 +202,13 @@ class SessionAuthMiddleware {
     private userRepo = inject(UserRepository)
   ) {}
 
-  async use(c: RequestContext, next: Next): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     const session = this.sessionService.getSession();
     if (session) {
       const user = await this.userRepo.findById(session.userId);
       setUser(user, session.roles);
     }
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -220,7 +218,7 @@ class SessionAuthMiddleware {
 Fetch roles from an identity provider:
 
 ```typescript
-import { Middleware, Injectable, inject, setUser, type RequestContext, type Next } from '@zeltjs/core';
+import { Middleware, Injectable, inject, setUser, request, type Next } from '@zeltjs/core';
 
 type UserInfo = { sub: string; name: string };
 
@@ -239,8 +237,8 @@ class IdentityProviderService {
 class ExternalAuthMiddleware {
   constructor(private idp = inject(IdentityProviderService)) {}
 
-  async use(c: RequestContext, next: Next): Promise<Response | undefined> {
-    const token = c.req.header('Authorization')?.replace('Bearer ', '');
+  async use(next: Next, req = request()): Promise<Response> {
+    const token = req.header('Authorization')?.replace('Bearer ', '');
 
     if (token) {
       const userInfo = await this.idp.getUserInfo(token);
@@ -248,8 +246,7 @@ class ExternalAuthMiddleware {
       setUser({ id: userInfo.sub, name: userInfo.name }, roles);
     }
 
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -292,7 +289,7 @@ class UserRolesController {
 Roles are computed based on context:
 
 ```typescript
-import { Middleware, Injectable, inject, setUser, currentUser, type RequestContext, type Next } from '@zeltjs/core';
+import { Middleware, Injectable, inject, setUser, currentUser, request, type Next } from '@zeltjs/core';
 
 type Project = { ownerId: string; memberIds: string[] };
 type User = { id: string; name: string };
@@ -308,9 +305,9 @@ class ProjectRepository {
 class ProjectRolesMiddleware {
   constructor(private projectRepo = inject(ProjectRepository)) {}
 
-  async use(c: RequestContext, next: Next): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     const user = currentUser() as User | undefined;
-    const projectId = c.req.param('projectId');
+    const projectId = req.pathParam('projectId');
 
     if (user && projectId) {
       const project = await this.projectRepo.findById(projectId);
@@ -326,8 +323,7 @@ class ProjectRolesMiddleware {
       setUser(user, roles);
     }
 
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```

@@ -50,7 +50,7 @@ describe('transaction middleware request scope', () => {
 
     @Middleware
     class PostProcessing {
-      async use(next: Next): Promise<undefined> {
+      async use(next: Next): Promise<Response> {
         await next();
         throw failure;
       }

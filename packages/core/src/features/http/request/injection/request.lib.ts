@@ -1,8 +1,8 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { getCookie } from 'hono/cookie';
 import { captureContext } from '../../../../kernel';
-
 import type { ValidationIssue } from '../../error/error.types';
+import { createHonoContext } from '../../hono-transport.feature';
 import { UnsupportedMediaTypeException } from '../../http.exceptions';
 import {
   AsyncValidationUnsupportedException,
@@ -10,8 +10,8 @@ import {
 } from '../validated.exceptions';
 import type { ValidationIssueOf } from '../validation-issue.types';
 import { bodyRaw, getBody } from './body.lib';
-import { getHonoContext } from './hono-context.lib';
 import { pathParam } from './path-param.lib';
+import { getRequestContext } from './request-context-store.lib';
 import { resolveClientIp } from './resolve-client-ip.lib';
 
 declare const __zeltRequestBodyBrand: unique symbol;
@@ -138,7 +138,8 @@ export function request<Schema extends StandardSchemaV1>(
   schema?: Schema,
   opts?: RequestOptions,
 ): RequestAccessorBase<unknown> {
-  const ctx = getHonoContext();
+  const { request: raw } = getRequestContext();
+  const ctx = createHonoContext(raw);
   const captured = captureContext();
   const bodySchema = schema ?? anySchema;
   const target: ValidationTarget = opts?.target ?? 'json';

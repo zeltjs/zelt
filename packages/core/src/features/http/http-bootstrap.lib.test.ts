@@ -1,18 +1,7 @@
-import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
-import { LifecycleManager, runInContext } from '../../kernel';
-import { createBootstrapMiddleware, createRequestRootChecker } from './http-bootstrap.lib';
+import { LifecycleManager } from '../../kernel';
+import { createBootstrapMiddleware } from './http-bootstrap.lib';
 import { registerAfterResponseCallback } from './request';
-
-describe('createRequestRootChecker', () => {
-  it('treats an existing non-request context without a store creator as request root', () => {
-    const isRoot = createRequestRootChecker(Symbol('router'));
-
-    runInContext(() => {
-      expect(isRoot()).toBe(true);
-    });
-  });
-});
 
 describe('createBootstrapMiddleware', () => {
   it('notifies waitUntil once with an empty, closed callback registry', async () => {
@@ -23,14 +12,8 @@ describe('createBootstrapMiddleware', () => {
       completions.push(completion);
       registrations.push(registerAfterResponseCallback(callback));
     });
-    const hono = new Hono();
-    hono.use(
-      createBootstrapMiddleware(new LifecycleManager(), Symbol('router'), undefined, waitUntil),
-    );
-    hono.get('/', (c) => c.json({ ok: true }));
-
-    const response = await hono.request('/');
-
+    const run = createBootstrapMiddleware(new LifecycleManager(), undefined, waitUntil);
+    const response = await run(async () => Response.json({ ok: true }));
     expect(await response.json()).toEqual({ ok: true });
     expect(waitUntil).toHaveBeenCalledOnce();
     expect(registrations).toEqual([false]);
@@ -49,14 +32,10 @@ describe('createBootstrapMiddleware', () => {
         throw error;
       });
       const onAfterResponseError = vi.fn();
-      const middleware = createBootstrapMiddleware(
-        lifecycle,
-        Symbol('router'),
-        onAfterResponseError,
-      );
+      const middleware = createBootstrapMiddleware(lifecycle, onAfterResponseError);
 
       await expect(
-        middleware({ req: { raw: new Request('https://example.test/') } } as never, async () => {
+        middleware(async () => {
           registerAfterResponseCallback(callback);
           throw new Error('boom');
         }),
@@ -79,17 +58,10 @@ describe('createBootstrapMiddleware', () => {
     const waitUntil = vi.fn(() => {
       throw error;
     });
-    const next = vi.fn(async () => {});
-    const middleware = createBootstrapMiddleware(
-      lifecycle,
-      Symbol('router'),
-      onAfterResponseError,
-      waitUntil,
-    );
+    const next = vi.fn(async () => new Response());
+    const middleware = createBootstrapMiddleware(lifecycle, onAfterResponseError, waitUntil);
 
-    await expect(
-      middleware({ req: { raw: new Request('https://example.test/') } } as never, next),
-    ).resolves.toBeUndefined();
+    await expect(middleware(next)).resolves.toBeInstanceOf(Response);
 
     expect(next).toHaveBeenCalledOnce();
     expect(waitUntil).toHaveBeenCalledOnce();
@@ -104,20 +76,14 @@ describe('createBootstrapMiddleware', () => {
       } as unknown as LifecycleManager;
       const onAfterResponseError = vi.fn();
       const error = new Error('boom');
-      const middleware = createBootstrapMiddleware(
-        lifecycle,
-        Symbol('router'),
-        onAfterResponseError,
-      );
+      const middleware = createBootstrapMiddleware(lifecycle, onAfterResponseError);
 
-      await middleware(
-        { req: { raw: new Request('https://example.test/') } } as never,
-        async () => {
-          registerAfterResponseCallback(async () => {
-            throw error;
-          });
-        },
-      );
+      await middleware(async () => {
+        registerAfterResponseCallback(async () => {
+          throw error;
+        });
+        return new Response();
+      });
 
       await vi.runOnlyPendingTimersAsync();
       expect(onAfterResponseError).toHaveBeenCalledWith(error);

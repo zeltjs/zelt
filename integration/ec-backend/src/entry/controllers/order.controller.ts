@@ -3,13 +3,13 @@ import {
   Authorized,
   Controller,
   Get,
+  HTTPException,
   inject,
   Post,
   request,
   response,
   UseMiddleware,
 } from '@zeltjs/core';
-import { HTTPException } from 'hono/http-exception';
 import { OrderService } from '../../usecase/order.service';
 import { requireUser } from './current-user.lib';
 

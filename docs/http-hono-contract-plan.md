@@ -1,6 +1,6 @@
 # HTTP の公開契約と Hono の実行境界を分ける計画
 
-レビュー用の設計案。基準は `origin/main` の `bbac768e`。実装・依存更新は未着手。
+実装の基準は `origin/main` の `bbac768e`。以下の「現行」は変更前を指す。
 [設計ポリシー](zeltjs-design-philosophy.md) と [Blueprint / Realize の全体像](../website/i18n/ja/docusaurus-plugin-content-docs/current/big-picture.md) を判断基準にする。
 
 ## 目的と採用する構成
@@ -288,16 +288,20 @@ export type MiddlewareInstance = {
 
 ---
 
-## 未決事項（実装前に検証して決めること）
+## 実装時の判断と検証結果
 
-- [ ] **`fromHonoMiddleware()` の互換範囲**: 明示的な連携入口に分ける案を前提に、前後のヘッダー・短絡・子のエラー・本文読み取り・複数適用を実物で検証する。Hono Context を Zelt の実行状態に戻さず、保持できない動作は移行例とともに破壊的変更として明示する。
-- [ ] **応答 stream の寿命管理**: 差し替え・例外・HEAD・クライアント切断・ヘッダー不正時に不要になった stream が終了することを確認する。同じ body をラップして返す場合は採用 stream を cancel しない。Hono の streaming helper が先に最終応答を確定してしまう場合は接続方式を見直す。
-- [ ] **生成物の保証範囲**: [interceptors.spec.ts](../integration/hello-world/e2e/interceptors.spec.ts) の `/interceptors/status`（実行時は 400 とオブジェクト）と [openapi.expected.json](../integration/hello-world/e2e/fixtures/openapi.expected.json)（200 と文字列）の乖離。Blueprint から導ける適用関係と任意の middleware による出力変換を区別し、外部契約を変える変換の扱いを確認する。
+- **Hono の版**　4.13.16 と 4.13.28 で変更前のテストを比較し、いずれも 2,699 件成功、2 件スキップ。4.13.28 に固定した。HEAD の本文の破棄は Hono が担当する。
+- **パス**　4.13.28 の既定ルーターでは `/a|b/:id` が `/b/42` にも一致し、`/v@2/:id` が意図どおり一致しなかった。リテラルの `@` または `|` を含むルートがある場合だけ、同じ Hono アプリのルーターに TrieRouter を指定する。
+- **検証のタイミング**　直下の `@Controller` 欠落は宣言時に検出する。循環と重複経路は木の走査時に検出する。GraphQL の prebuilt 検証などの起動処理は経路導出に成功した後で実行する。
+- **Hono 連携**　`fromHonoMiddleware` は `@zeltjs/core/hono` から読み込む。各適用に専用の Context があり、前後のヘッダー操作、短絡、本文読み取り、子のエラー応答の観測に対応する。別の適用との `c.set` の共有は `next(value)` と `middlewareValue()` に、`c.req.param()` は `request().pathParam()` に移行する。例は [middleware](../website/i18n/ja/docusaurus-plugin-content-docs/current/middleware.md#response-and-hono) を参照。
+- **応答の寿命**　`withResponseHeaders(res, headers => headers.append('Set-Cookie', cookie))` は未読の本文を共有する。差し替え時と例外時には採用しなかった未読の本文をキャンセルする。本文を読んだ場合は `response()` で新しい応答を作る。ストリーム開始前にヘッダーを適用する。回帰ケースは [http-contract.test.ts](../packages/core/src/features/http/http-contract.test.ts) に置いた。
+- **エラー処理**　子のエラー応答は親の `await next()` に戻る。同一モジュールのハンドラーはミドルウェアの外側にある。既定の 404 や 500 もログで観測したい場合は [EC サンプル](../integration/ec-backend/src/app.ts) のように子に `DefaultErrorHandler` を登録する。
+- **生成物の範囲**　OpenAPI とクライアントのパスは実効経路から、型は文字列メソッドの宣言から得る。任意のミドルウェアによる変換は推論しない。`/interceptors/status` は変換のテストなので、実行時の 400 とオブジェクト、生成時の 200 と文字列をそれぞれ維持する。公開契約に含めるステータスや本文はコントローラーが `HttpReply` で返す。
 
 ---
 
 ## 判断の根拠と検証の限界
 
-- 基準版の [Hono 4.13.16](../pnpm-workspace.yaml) は [TrieRouter の修正（4.13.27）](https://github.com/honojs/hono/security/advisories/GHSA-4g8q-x826-x59j) と [HEAD 処理の修正（4.13.28）](https://github.com/honojs/hono/security/advisories/GHSA-mw99-gmf7-9h45) の対象範囲にある（Zelt での実影響は未確定）。Hono アプリケーションを残すことで、HEAD 処理を含む上流修正を取り込める。
+- 基準版の Hono 4.13.16 は [TrieRouter の修正（4.13.27）](https://github.com/honojs/hono/security/advisories/GHSA-4g8q-x826-x59j) と [HEAD 処理の修正（4.13.28）](https://github.com/honojs/hono/security/advisories/GHSA-mw99-gmf7-9h45) の対象範囲にある（Zelt での実影響は未確定）。Hono アプリケーションを残すことで、HEAD 処理を含む上流修正を取り込める。
 - 旧試作（Hono 4.13.16・インメモリ）では、単一合成 handler による短絡・変換・エラー処理・100 件並行実行を確認した。また、共有した `c.res` を先に確定すると単独ルートとワイルドカード併存時で結果が変わることも実測した。Hono 更新後に同条件を再検証する。
 - 旧試作は Zelt の DI・全 adapter・stream 終了を含む統合検証には相当しない。特殊文字パスの少数例だけでは Router の差し替えを決めない。

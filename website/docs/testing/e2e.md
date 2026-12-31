@@ -3,7 +3,7 @@
 
 # E2E Testing
 
-Test your application's HTTP endpoints end-to-end using Hono's built-in request helper or the type-safe client.
+Test your application's HTTP endpoints end-to-end using Zelt's `runtime.http.request()` or the type-safe client.
 
 ## HTTP Testing
 

@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  HTTPException,
   inject,
   Post,
   Put,
@@ -11,7 +12,6 @@ import {
   response,
   UseMiddleware,
 } from '@zeltjs/core';
-import { HTTPException } from 'hono/http-exception';
 import { CreateProductSchema, UpdateProductSchema } from '../../domain/product.schema';
 import { ProductService } from '../../usecase/product.service';
 

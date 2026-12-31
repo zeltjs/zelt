@@ -3,8 +3,8 @@ import {
   Middleware,
   MiddlewareWithOptions,
   middlewareOptions,
-  requestContext,
-  responseHeaders,
+  response,
+  withResponseHeaders,
 } from '@zeltjs/core';
 
 @Middleware
@@ -17,20 +17,16 @@ export class OverrideMiddleware {
 @Middleware
 export class TransformMiddleware {
   async use(next: Next) {
-    await next();
-    const c = requestContext();
-    const original = await c.res.json();
-    return c.json({ data: original });
+    const original: unknown = await (await next()).json();
+    return response().json({ data: original });
   }
 }
 
 @Middleware
 export class StatusMiddleware extends MiddlewareWithOptions<{ statusCode: 200 | 400 | 500 }> {
   async use(next: Next, options = middlewareOptions(StatusMiddleware)) {
-    await next();
-    const c = requestContext();
-    const original = await c.res.json();
-    return c.json({ data: original }, options.statusCode);
+    const original: unknown = await (await next()).json();
+    return response().status(options.statusCode).json({ data: original });
   }
 }
 
@@ -39,13 +35,9 @@ export class HeaderMiddleware extends MiddlewareWithOptions<{
   headerName: string;
   headerValue: string;
 }> {
-  async use(
-    next: Next,
-    options = middlewareOptions(HeaderMiddleware),
-    headers = responseHeaders(),
-  ) {
-    headers.set(options.headerName, options.headerValue);
-    await next();
-    return undefined;
+  async use(next: Next, options = middlewareOptions(HeaderMiddleware)) {
+    return withResponseHeaders(await next(), (headers) => {
+      headers.set(options.headerName, options.headerValue);
+    });
   }
 }

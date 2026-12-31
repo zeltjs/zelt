@@ -1,7 +1,16 @@
 import type { LogEntry, TransportBinding } from '@zeltjs/core';
-import { Config, Controller, createApp, Get, http, LoggerConfig, Post } from '@zeltjs/core';
+import {
+  Config,
+  Controller,
+  createApp,
+  DefaultErrorHandler,
+  Get,
+  HTTPException,
+  http,
+  LoggerConfig,
+  Post,
+} from '@zeltjs/core';
 import { onTest, shutdownAll } from '@zeltjs/testing';
-import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { LoggingMiddleware } from './logging.middleware';
@@ -49,11 +58,18 @@ class ProbeController {
 }
 
 const startProbeApp = () =>
-  onTest(createApp([http({ controllers: [ProbeController], middlewares: [LoggingMiddleware] })]), {
-    configs: [RecordingLoggerConfig],
-  });
+  onTest(
+    createApp([
+      http({
+        children: [http({ controllers: [ProbeController], errorHandlers: [DefaultErrorHandler] })],
+        middlewares: [LoggingMiddleware],
+      }),
+    ]),
+    {
+      configs: [RecordingLoggerConfig],
+    },
+  );
 
-// requestContext() は HTTP パイプラインの中でしか得られないため、実アプリ経由で use を通す
 describe('LoggingMiddleware (real LoggerService, LoggerConfig swapped for a recorder)', () => {
   let app: Awaited<ReturnType<typeof startProbeApp>>;
   let entries: LogEntry[];

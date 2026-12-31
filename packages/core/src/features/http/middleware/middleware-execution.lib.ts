@@ -1,18 +1,81 @@
 import type { ResolverHandle } from '../../../kernel';
-import { preserveResponseIsolation } from '../response/response-ownership.feature';
-import type { HonoMiddleware, MiddlewareInput } from './middleware.types';
-import { resolveMiddleware } from './middleware-guard.lib';
+import {
+  captureContext,
+  ZeltContextNotAvailableError,
+  ZeltMiddlewareExecutionError,
+} from '../../../kernel';
+import { activeRequest } from '../request';
+import { recordMiddlewareOptions, recordMiddlewareValue } from '../request/injection';
+import { renderReplyResult } from '../response/response-rendering.feature';
+import type { MiddlewareClass, MiddlewareInput, RequestContext } from './middleware.types';
 
-// User middleware may retain a response reference before outer middleware runs.
-// Establish isolation at its execution boundary, after skip has been decided.
-/** @throws {TypeError | ZeltContextNotAvailableError | ZeltLifecycleStateError} */
-export const resolveIsolatedMiddleware = (
-  input: MiddlewareInput,
-  resolver: ResolverHandle,
-): HonoMiddleware => {
-  const middleware = resolveMiddleware(input, resolver);
-  return (ctx, next) => {
-    preserveResponseIsolation(ctx);
-    return middleware(ctx, next);
-  };
+export type Handler = (ctx: RequestContext) => Promise<Response>;
+
+const discardBody = (unused: Response | undefined, selected?: Response) => {
+  const body = unused?.body;
+  if (body && body !== selected?.body && !body.locked && !unused.bodyUsed) {
+    // A tee can wait for the other branch, so cleanup must not block delivery.
+    void body.cancel().catch(() => undefined);
+  }
 };
+
+/** @throws {TypeError} */
+const resolveInstance = (cls: MiddlewareClass, resolver: ResolverHandle) => {
+  const instance = resolver.get(cls);
+  if (typeof instance.use !== 'function')
+    throw new TypeError('Invalid middleware class. Missing use() method.');
+  return instance;
+};
+
+/** @throws {TypeError} */
+export const composeMiddleware = (
+  inputs: readonly MiddlewareInput[],
+  resolver: ResolverHandle,
+  handler: Handler,
+): Handler =>
+  inputs.reduceRight<Handler>((downstream, input) => {
+    const cls = typeof input === 'function' ? input : input.middleware;
+    const instance = resolveInstance(cls, resolver);
+    return async (ctx) => {
+      const captured = captureContext();
+      const restore =
+        typeof input === 'function'
+          ? undefined
+          : recordMiddlewareOptions(input.middleware, input.options);
+      let active = true;
+      let called = false;
+      let inner: Response | undefined;
+      let selected: Response | undefined;
+      /** @throws {ZeltContextNotAvailableError | ZeltMiddlewareExecutionError} */
+      const next = async (...args: unknown[]) => {
+        if (!active)
+          throw new ZeltContextNotAvailableError({ primitive: 'next', requiredContext: 'entry' });
+        if (called)
+          throw new ZeltMiddlewareExecutionError({
+            reason: 'next_called_multiple_times',
+            middlewareName: cls.name,
+          });
+        called = true;
+        const scope = activeRequest() === ctx ? captureContext() : captured;
+        return scope.run(async () => {
+          if (args.length) recordMiddlewareValue(input, args[0]);
+          inner = await downstream(ctx);
+          if (!active) discardBody(inner, selected);
+          return inner;
+        });
+      };
+      try {
+        const result = await instance.use(next);
+        selected = renderReplyResult(ctx, result);
+        if (!selected)
+          throw new TypeError(
+            `Middleware '${cls.name}' must return next(), Response or HttpReply.`,
+          );
+        return selected;
+      } finally {
+        active = false;
+        if (restore) captured.run(restore);
+        discardBody(inner, selected);
+      }
+    };
+  }, handler);

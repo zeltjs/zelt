@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../../../app';
 import { LifecycleManager, runInContext, ZeltContextNotAvailableError } from '../../../../kernel';
 import { http } from '../../http.feature';
-import { fromHonoMiddleware } from '../../middleware';
+import { fromHonoMiddleware } from '../../middleware/from-hono-middleware.feature';
 import { Middleware } from '../../middleware/middleware.decorator';
 import { response } from '../../response';
-import { buildRoutes } from '../../routing';
+import { buildRoutes, resolveRoutes } from '../../routing';
 import { Controller } from '../../routing/controller.decorator';
 import { Get, Post } from '../../routing/http-method.decorator';
 import { requestContext } from '..';
@@ -400,7 +400,7 @@ describe('body source injection', () => {
       if (!runtime) {
         buildRoutes({
           hono,
-          controllers: [UnreadController],
+          routes: resolveRoutes(http({ controllers: [UnreadController] }).blueprint()),
           resolver: { get: (cls) => new cls() },
           lifecycle: new LifecycleManager(),
         });
@@ -431,16 +431,15 @@ describe('body source injection', () => {
     async (reader) => {
       @Middleware
       class DirectContextMiddleware {
-        async use(next: () => Promise<void>) {
+        async use(next: () => Promise<Response>) {
           const ctx = requestContext();
-          const raw = ctx.req.raw;
+          const raw = ctx.request;
           expect(requestContext()).toBe(ctx);
           if (reader === 'json') expect(await raw.json()).toEqual({ name: 'Ada' });
           else if (reader === 'stream')
             expect(await new Response(raw.body).text()).toBe('{ "name": "Ada" }');
           else expect(await new Request(raw).json()).toEqual({ name: 'Ada' });
-          await next();
-          return undefined;
+          return next();
         }
       }
       @Controller('/')
@@ -488,7 +487,7 @@ describe('body source injection', () => {
       class BodyController {
         @Post('/')
         async handle() {
-          expect(requestContext().req.raw).toBe(raw);
+          expect(requestContext().request).toBe(raw);
           return { parsed: await request().body(), text: await request().bodyRaw() };
         }
       }

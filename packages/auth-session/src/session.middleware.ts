@@ -1,5 +1,5 @@
 import type { Next, RequestAccessor } from '@zeltjs/core';
-import { captureContext, inject, Middleware, request, responseHeaders } from '@zeltjs/core';
+import { captureContext, inject, Middleware, request, withResponseHeaders } from '@zeltjs/core';
 import type { KVStore } from '@zeltjs/kv';
 
 import { SessionConfig } from './session.config';
@@ -16,11 +16,7 @@ export class SessionMiddleware {
   }
 
   /** @throws {TypeError | ZeltContextNotAvailableError} */
-  async use(
-    next: Next,
-    req = request(),
-    headers = responseHeaders(),
-  ): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     const captured = captureContext();
     const { sessionId, session, isNew } = await this.loadOrCreateSession(req);
 
@@ -32,14 +28,14 @@ export class SessionMiddleware {
       isDirty: false,
     };
 
-    await captured.run(() => runWithSessionContext(context, next));
+    const result = await captured.run(() => runWithSessionContext(context, next));
 
     const cookieHeader = await this.getCookieHeader(sessionId, context);
     if (cookieHeader) {
-      headers.set('Set-Cookie', cookieHeader, { type: 'append' });
+      return withResponseHeaders(result, (headers) => headers.append('Set-Cookie', cookieHeader));
     }
 
-    return undefined;
+    return result;
   }
 
   private async getCookieHeader(

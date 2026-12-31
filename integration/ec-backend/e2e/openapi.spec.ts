@@ -1,10 +1,9 @@
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { SchemaResolver } from '@zeltjs/openapi';
 import { generateOpenApi } from '@zeltjs/openapi';
 import { valibotAdapter } from '@zeltjs/validator-valibot/openapi';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { app } from '../src/app';
 
@@ -19,19 +18,28 @@ type OpenApiDoc = {
 };
 
 describe('OpenAPI generation', () => {
-  it('generates spec with all endpoints', async () => {
-    const dist = await mkdtemp(join(tmpdir(), 'ec-openapi-'));
-    await generateOpenApi(app.http, {
-      distDir: dist,
-      tsconfig,
-      title: 'EC Backend API',
-      version: '1.0.0',
-      schemaAdapter: valibotAdapter,
-      schemaResolver,
-    });
+  let doc: OpenApiDoc;
+  beforeAll(async () => {
+    const root = resolve(__dirname, '../../../.tmp');
+    await mkdir(root, { recursive: true });
+    const dist = await mkdtemp(join(root, 'ec-openapi-'));
+    try {
+      await generateOpenApi(app.http, {
+        distDir: dist,
+        tsconfig,
+        title: 'EC Backend API',
+        version: '1.0.0',
+        schemaAdapter: valibotAdapter,
+        schemaResolver,
+      });
 
-    const doc = JSON.parse(await readFile(join(dist, 'openapi.json'), 'utf8')) as OpenApiDoc;
+      doc = JSON.parse(await readFile(join(dist, 'openapi.json'), 'utf8')) as OpenApiDoc;
+    } finally {
+      await rm(dist, { recursive: true, force: true });
+    }
+  }, 30_000);
 
+  it('generates spec with all endpoints', () => {
     expect(doc.info.title).toBe('EC Backend API');
     expect(doc.info.version).toBe('1.0.0');
 
@@ -49,19 +57,7 @@ describe('OpenAPI generation', () => {
     expect(paths).toContain('/api/orders/{id}');
   });
 
-  it('includes request body schemas for POST endpoints', async () => {
-    const dist = await mkdtemp(join(tmpdir(), 'ec-openapi-'));
-    await generateOpenApi(app.http, {
-      distDir: dist,
-      tsconfig,
-      title: 'EC Backend API',
-      version: '1.0.0',
-      schemaAdapter: valibotAdapter,
-      schemaResolver,
-    });
-
-    const doc = JSON.parse(await readFile(join(dist, 'openapi.json'), 'utf8')) as OpenApiDoc;
-
+  it('includes request body schemas for POST endpoints', () => {
     const registerPath = doc.paths['/api/auth/register'] as Record<
       string,
       { requestBody?: unknown }

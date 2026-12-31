@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "snapshotId": "4ae65b538a949284790bccce057f3f0215f932f2b8b5f5182410c55f609710e2",
+  "snapshotId": "cdf7fd9f1d9e55f4f0bf721020b2f114172ae0079c667c59bf6f2b68df280ee2",
   "project": {
     "id": "ec-backend",
     "name": "ec-backend"
@@ -32,8 +32,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 21,
-                      "endLine": 21
+                      "startLine": 26,
+                      "endLine": 26
                     },
                     "expression": "EcCorsConfig"
                   }
@@ -50,8 +50,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 21,
-                      "endLine": 21
+                      "startLine": 26,
+                      "endLine": 26
                     },
                     "expression": "EcJwtConfig"
                   }
@@ -68,8 +68,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 16,
-                      "endLine": 16
+                      "startLine": 18,
+                      "endLine": 18
                     },
                     "expression": "AuthController"
                   }
@@ -86,8 +86,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 16,
-                      "endLine": 16
+                      "startLine": 18,
+                      "endLine": 18
                     },
                     "expression": "CartController"
                   }
@@ -104,8 +104,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 16,
-                      "endLine": 16
+                      "startLine": 18,
+                      "endLine": 18
                     },
                     "expression": "OrderController"
                   }
@@ -122,8 +122,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 16,
-                      "endLine": 16
+                      "startLine": 18,
+                      "endLine": 18
                     },
                     "expression": "ProductController"
                   }
@@ -140,8 +140,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 19,
-                      "endLine": 19
+                      "startLine": 24,
+                      "endLine": 24
                     },
                     "expression": "OrderHandlers"
                   }
@@ -158,8 +158,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -176,8 +176,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 19,
-                      "endLine": 19
+                      "startLine": 24,
+                      "endLine": 24
                     },
                     "expression": "MemoryEventBusAdaptor"
                   }
@@ -189,12 +189,12 @@
               "location": {
                 "filePath": "integration/ec-backend/src/app.ts",
                 "startLine": 13,
-                "endLine": 22
+                "endLine": 27
               },
-              "signature": "app = createApp(\n  [\n    http({\n      controllers: [AuthController, ProductController, CartController, OrderController],\n      middlewares: [LoggingMiddleware],\n    }),\n    eventbus({ adaptor: MemoryEventBusAdaptor, handlers: [OrderHandlers] }),\n  ],\n  { configs: [EcJwtConfig, EcCorsConfig] },\n)",
+              "signature": "app = createApp(\n  [\n    http({\n      children: [\n        http({\n          controllers: [AuthController, ProductController, CartController, OrderController],\n          errorHandlers: [DefaultErrorHandler],\n        }),\n      ],\n      middlewares: [LoggingMiddleware],\n    }),\n    eventbus({ adaptor: MemoryEventBusAdaptor, handlers: [OrderHandlers] }),\n  ],\n  { configs: [EcJwtConfig, EcCorsConfig] },\n)",
               "excerpt": {
                 "kind": "code",
-                "text": "app = createApp(\n  [\n    http({\n      controllers: [AuthController, ProductController, CartController, OrderController],\n      middlewares: [LoggingMiddleware],\n    }),\n    eventbus({ adaptor: MemoryEventBusAdaptor, handlers: [OrderHandlers] }),\n  ],\n  { configs: [EcJwtConfig, EcCorsConfig] },\n)"
+                "text": "app = createApp(\n  [\n    http({\n      children: [\n        http({\n          controllers: [AuthController, ProductController, CartController, OrderController],\n          errorHandlers: [DefaultErrorHandler],\n        }),\n      ],\n      middlewares: [LoggingMiddleware],\n    }),\n    eventbus({ adaptor: MemoryEventBusAdaptor, handlers: [OrderHandlers] }),\n  ],\n  { configs: [EcJwtConfig, EcCorsConfig] },\n)"
               }
             },
             "unitTests": {
@@ -232,7 +232,7 @@
           "location": {
             "filePath": "integration/ec-backend/src/app.ts",
             "startLine": 1,
-            "endLine": 23
+            "endLine": 28
           },
           "signature": "integration/ec-backend/src/app.ts",
           "excerpt": {
@@ -2303,8 +2303,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 11,
-                      "endLine": 11
+                      "startLine": 10,
+                      "endLine": 10
                     },
                     "expression": "inject(AuthService)"
                   }
@@ -2314,8 +2314,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                "startLine": 11,
-                "endLine": 11
+                "startLine": 10,
+                "endLine": 10
               },
               "signature": "constructor(private readonly authService = inject(AuthService))",
               "excerpt": {
@@ -2373,8 +2373,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -2390,8 +2390,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 16,
+                      "endLine": 16
                     },
                     "expression": "this.authService.register(data)"
                   }
@@ -2408,8 +2408,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 13,
-                      "endLine": 13
+                      "startLine": 12,
+                      "endLine": 12
                     },
                     "expression": "@RateLimit({ limit: 3, windowSec: 60, key: 'auth:register' })"
                   }
@@ -2430,8 +2430,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 15,
-                      "endLine": 15
+                      "startLine": 14,
+                      "endLine": 14
                     },
                     "expression": "RegisterSchema"
                   }
@@ -2448,8 +2448,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 13,
-                      "endLine": 13
+                      "startLine": 12,
+                      "endLine": 12
                     },
                     "expression": "@RateLimit({ limit: 3, windowSec: 60, key: 'auth:register' })"
                   }
@@ -2459,8 +2459,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                "startLine": 13,
-                "endLine": 19
+                "startLine": 12,
+                "endLine": 18
               },
               "signature": "async register(req = request(RegisterSchema))",
               "excerpt": {
@@ -2530,8 +2530,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -2547,8 +2547,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 25,
-                      "endLine": 25
+                      "startLine": 24,
+                      "endLine": 24
                     },
                     "expression": "this.authService.login(data.email, data.password)"
                   }
@@ -2565,8 +2565,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 21,
-                      "endLine": 21
+                      "startLine": 20,
+                      "endLine": 20
                     },
                     "expression": "@RateLimit({ limit: 5, windowSec: 60, key: 'auth:login' })"
                   }
@@ -2587,8 +2587,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 23,
-                      "endLine": 23
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoginSchema"
                   }
@@ -2605,8 +2605,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 21,
-                      "endLine": 21
+                      "startLine": 20,
+                      "endLine": 20
                     },
                     "expression": "@RateLimit({ limit: 5, windowSec: 60, key: 'auth:login' })"
                   }
@@ -2616,8 +2616,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                "startLine": 21,
-                "endLine": 27
+                "startLine": 20,
+                "endLine": 26
               },
               "signature": "async login(req = request(LoginSchema))",
               "excerpt": {
@@ -2687,8 +2687,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -2704,8 +2704,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 33,
-                      "endLine": 33
+                      "startLine": 32,
+                      "endLine": 32
                     },
                     "expression": "this.authService.getProfile(user.id)"
                   }
@@ -2722,8 +2722,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 29,
-                      "endLine": 29
+                      "startLine": 28,
+                      "endLine": 28
                     },
                     "expression": "@UseMiddleware(JwtMiddleware)"
                   }
@@ -2739,8 +2739,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 32,
-                      "endLine": 32
+                      "startLine": 31,
+                      "endLine": 31
                     },
                     "expression": "requireUser()"
                   }
@@ -2757,8 +2757,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                      "startLine": 29,
-                      "endLine": 29
+                      "startLine": 28,
+                      "endLine": 28
                     },
                     "expression": "@UseMiddleware(JwtMiddleware)"
                   }
@@ -2768,8 +2768,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-                "startLine": 29,
-                "endLine": 38
+                "startLine": 28,
+                "endLine": 37
               },
               "signature": "async me()",
               "excerpt": {
@@ -2828,8 +2828,8 @@
         "source": {
           "location": {
             "filePath": "integration/ec-backend/src/entry/controllers/auth.controller.ts",
-            "startLine": 9,
-            "endLine": 39
+            "startLine": 8,
+            "endLine": 38
           },
           "signature": "@Controller('/api/auth')\nexport class AuthController",
           "excerpt": {
@@ -2952,8 +2952,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -3151,8 +3151,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -3325,8 +3325,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -3499,8 +3499,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -3651,8 +3651,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -3846,16 +3846,16 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.ts",
-                      "startLine": 6,
-                      "endLine": 6
+                      "startLine": 5,
+                      "endLine": 5
                     },
                     "expression": "EcUser"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.ts",
-                      "startLine": 9,
-                      "endLine": 9
+                      "startLine": 8,
+                      "endLine": 8
                     },
                     "expression": "EcUser"
                   }
@@ -3866,8 +3866,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.ts",
-                "startLine": 6,
-                "endLine": 10
+                "startLine": 5,
+                "endLine": 9
               },
               "signature": "requireUser = (): EcUser =>",
               "excerpt": {
@@ -3878,155 +3878,155 @@
             "unitTests": {
               "cases": [
                 {
-                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:8",
+                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:7",
                   "name": "returns the authenticated user",
                   "suite": [
                     "requireUser"
                   ],
                   "location": {
                     "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                    "startLine": 8,
-                    "endLine": 15
+                    "startLine": 7,
+                    "endLine": 14
                   },
                   "calls": [
                     {
                       "setup": null,
                       "invocation": {
                         "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                        "startLine": 11,
-                        "endLine": 11
+                        "startLine": 10,
+                        "endLine": 10
                       }
                     }
                   ]
                 },
                 {
-                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:17",
+                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:16",
                   "name": "returns the user regardless of roles",
                   "suite": [
                     "requireUser"
                   ],
                   "location": {
                     "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                    "startLine": 17,
-                    "endLine": 24
+                    "startLine": 16,
+                    "endLine": 23
                   },
                   "calls": [
                     {
                       "setup": null,
                       "invocation": {
                         "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                        "startLine": 20,
-                        "endLine": 20
+                        "startLine": 19,
+                        "endLine": 19
                       }
                     }
                   ]
                 },
                 {
-                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:26",
+                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:25",
                   "name": "throws 401 when no user is authenticated",
                   "suite": [
                     "requireUser"
                   ],
                   "location": {
                     "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                    "startLine": 26,
-                    "endLine": 31
+                    "startLine": 25,
+                    "endLine": 30
                   },
                   "calls": [
                     {
                       "setup": null,
                       "invocation": {
                         "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                        "startLine": 27,
-                        "endLine": 27
+                        "startLine": 26,
+                        "endLine": 26
                       }
                     }
                   ]
                 },
                 {
-                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:33",
+                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:32",
                   "name": "throws an HTTPException carrying status 401",
                   "suite": [
                     "requireUser"
                   ],
                   "location": {
                     "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                    "startLine": 33,
-                    "endLine": 37
+                    "startLine": 32,
+                    "endLine": 36
                   },
                   "calls": [
                     {
                       "setup": null,
                       "invocation": {
                         "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                        "startLine": 34,
-                        "endLine": 34
+                        "startLine": 33,
+                        "endLine": 33
                       }
                     }
                   ]
                 },
                 {
-                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:39",
+                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:38",
                   "name": "sees the user set by the enclosing context",
                   "suite": [
                     "requireUser"
                   ],
                   "location": {
                     "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                    "startLine": 39,
-                    "endLine": 46
+                    "startLine": 38,
+                    "endLine": 45
                   },
                   "calls": [
                     {
                       "setup": null,
                       "invocation": {
                         "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                        "startLine": 42,
-                        "endLine": 42
+                        "startLine": 41,
+                        "endLine": 41
                       }
                     }
                   ]
                 },
                 {
-                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:48",
+                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:47",
                   "name": "returns the stored object without validating its shape (現状の振る舞い)",
                   "suite": [
                     "requireUser"
                   ],
                   "location": {
                     "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                    "startLine": 48,
-                    "endLine": 55
+                    "startLine": 47,
+                    "endLine": 54
                   },
                   "calls": [
                     {
                       "setup": null,
                       "invocation": {
                         "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                        "startLine": 51,
-                        "endLine": 51
+                        "startLine": 50,
+                        "endLine": 50
                       }
                     }
                   ]
                 },
                 {
-                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:57",
+                  "id": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts:56",
                   "name": "throws when called outside of a request context",
                   "suite": [
                     "requireUser"
                   ],
                   "location": {
                     "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                    "startLine": 57,
-                    "endLine": 59
+                    "startLine": 56,
+                    "endLine": 58
                   },
                   "calls": [
                     {
                       "setup": null,
                       "invocation": {
                         "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.test.ts",
-                        "startLine": 58,
-                        "endLine": 58
+                        "startLine": 57,
+                        "endLine": 57
                       }
                     }
                   ]
@@ -4065,7 +4065,7 @@
           "location": {
             "filePath": "integration/ec-backend/src/entry/controllers/current-user.lib.ts",
             "startLine": 1,
-            "endLine": 11
+            "endLine": 10
           },
           "signature": "integration/ec-backend/src/entry/controllers/current-user.lib.ts",
           "excerpt": {
@@ -4171,8 +4171,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -4323,8 +4323,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -4475,8 +4475,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -4757,8 +4757,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -4996,8 +4996,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -5189,8 +5189,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -5501,8 +5501,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -5721,8 +5721,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/app.ts",
-                      "startLine": 17,
-                      "endLine": 17
+                      "startLine": 22,
+                      "endLine": 22
                     },
                     "expression": "LoggingMiddleware"
                   }
@@ -6844,8 +6844,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/entry/middleware/logging.middleware.ts",
-                      "startLine": 14,
-                      "endLine": 19
+                      "startLine": 13,
+                      "endLine": 18
                     },
                     "expression": "this.logger.info('request', {"
                   }
@@ -6857,12 +6857,12 @@
               "location": {
                 "filePath": "integration/ec-backend/src/entry/middleware/logging.middleware.ts",
                 "startLine": 8,
-                "endLine": 22
+                "endLine": 21
               },
-              "signature": "async use(next: Next, req = request()): Promise<Response | undefined>",
+              "signature": "async use(next: Next, req = request()): Promise<Response>",
               "excerpt": {
                 "kind": "code",
-                "text": "async use(next: Next, req = request()): Promise<Response | undefined> {\n    const start = performance.now();\n    await next();\n    const duration = Math.round(performance.now() - start);\n    const c = requestContext();\n\n    this.logger.info('request', {\n      method: req.method(),\n      path: req.path(),\n      status: c.res.status,\n      duration,\n    });\n\n    return undefined;\n  }"
+                "text": "async use(next: Next, req = request()): Promise<Response> {\n    const start = performance.now();\n    const res = await next();\n    const duration = Math.round(performance.now() - start);\n\n    this.logger.info('request', {\n      method: req.method(),\n      path: req.path(),\n      status: res.status,\n      duration,\n    });\n\n    return res;\n  }"
               }
             },
             "unitTests": {
@@ -6900,7 +6900,7 @@
           "location": {
             "filePath": "integration/ec-backend/src/entry/middleware/logging.middleware.ts",
             "startLine": 4,
-            "endLine": 23
+            "endLine": 22
           },
           "signature": "@Middleware\nexport class LoggingMiddleware",
           "excerpt": {
@@ -8768,8 +8768,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                "startLine": 11,
-                "endLine": 11
+                "startLine": 10,
+                "endLine": 10
               },
               "signature": "scryptAsync = promisify(scrypt)",
               "excerpt": {
@@ -8821,8 +8821,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 15,
-                      "endLine": 15
+                      "startLine": 14,
+                      "endLine": 14
                     },
                     "expression": "scryptAsync"
                   }
@@ -8833,8 +8833,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                "startLine": 13,
-                "endLine": 17
+                "startLine": 12,
+                "endLine": 16
               },
               "signature": "hashPassword = async (password: string): Promise<string> =>",
               "excerpt": {
@@ -8886,8 +8886,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 21,
+                      "endLine": 21
                     },
                     "expression": "scryptAsync"
                   }
@@ -8898,8 +8898,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                "startLine": 19,
-                "endLine": 24
+                "startLine": 18,
+                "endLine": 23
               },
               "signature": "verifyPassword = async (password: string, hash: string): Promise<boolean> =>",
               "excerpt": {
@@ -8942,7 +8942,7 @@
           "location": {
             "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
             "startLine": 1,
-            "endLine": 84
+            "endLine": 83
           },
           "signature": "integration/ec-backend/src/usecase/auth.service.ts",
           "excerpt": {
@@ -8978,8 +8978,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 29,
-                      "endLine": 29
+                      "startLine": 28,
+                      "endLine": 28
                     },
                     "expression": "inject(DrizzleService)"
                   }
@@ -8994,8 +8994,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 30,
-                      "endLine": 30
+                      "startLine": 29,
+                      "endLine": 29
                     },
                     "expression": "inject(JwtService)"
                   }
@@ -9005,8 +9005,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                "startLine": 28,
-                "endLine": 31
+                "startLine": 27,
+                "endLine": 30
               },
               "signature": "constructor(\n    private readonly drizzle = inject(DrizzleService),\n    private readonly jwtService = inject(JwtService),\n  )",
               "excerpt": {
@@ -9063,16 +9063,16 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 34,
-                      "endLine": 34
+                      "startLine": 33,
+                      "endLine": 33
                     },
                     "expression": "this.drizzle.db"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 41,
-                      "endLine": 41
+                      "startLine": 40,
+                      "endLine": 40
                     },
                     "expression": "this.drizzle.db"
                   }
@@ -9088,8 +9088,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 33,
-                      "endLine": 33
+                      "startLine": 32,
+                      "endLine": 32
                     },
                     "expression": "RegisterInput"
                   }
@@ -9110,16 +9110,16 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 34,
-                      "endLine": 34
+                      "startLine": 33,
+                      "endLine": 33
                     },
                     "expression": "users"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 42,
-                      "endLine": 42
+                      "startLine": 41,
+                      "endLine": 41
                     },
                     "expression": "users"
                   }
@@ -9135,8 +9135,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 40,
-                      "endLine": 40
+                      "startLine": 39,
+                      "endLine": 39
                     },
                     "expression": "hashPassword(data.password)"
                   }
@@ -9147,8 +9147,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                "startLine": 33,
-                "endLine": 53
+                "startLine": 32,
+                "endLine": 52
               },
               "signature": "async register(data: RegisterInput): Promise<{ id: number; email: string; name: string }>",
               "excerpt": {
@@ -10654,8 +10654,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 56,
-                      "endLine": 56
+                      "startLine": 55,
+                      "endLine": 55
                     },
                     "expression": "this.drizzle.db"
                   }
@@ -10671,8 +10671,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 67,
-                      "endLine": 71
+                      "startLine": 66,
+                      "endLine": 70
                     },
                     "expression": "this.jwtService.sign({"
                   }
@@ -10693,8 +10693,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 56,
-                      "endLine": 56
+                      "startLine": 55,
+                      "endLine": 55
                     },
                     "expression": "users"
                   }
@@ -10710,8 +10710,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 62,
-                      "endLine": 62
+                      "startLine": 61,
+                      "endLine": 61
                     },
                     "expression": "verifyPassword(password, user.passwordHash)"
                   }
@@ -10722,8 +10722,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                "startLine": 55,
-                "endLine": 74
+                "startLine": 54,
+                "endLine": 73
               },
               "signature": "async login(email: string, password: string): Promise<{ token: string }>",
               "excerpt": {
@@ -11580,8 +11580,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 79,
-                      "endLine": 79
+                      "startLine": 78,
+                      "endLine": 78
                     },
                     "expression": "this.drizzle.db"
                   }
@@ -11602,8 +11602,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                      "startLine": 79,
-                      "endLine": 79
+                      "startLine": 78,
+                      "endLine": 78
                     },
                     "expression": "users"
                   }
@@ -11614,8 +11614,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-                "startLine": 76,
-                "endLine": 82
+                "startLine": 75,
+                "endLine": 81
               },
               "signature": "async getProfile(\n    userId: number,\n  ): Promise<{ id: number; email: string; name: string; role: string } | undefined>",
               "excerpt": {
@@ -11890,8 +11890,8 @@
         "source": {
           "location": {
             "filePath": "integration/ec-backend/src/usecase/auth.service.ts",
-            "startLine": 26,
-            "endLine": 83
+            "startLine": 25,
+            "endLine": 82
           },
           "signature": "@Injectable()\nexport class AuthService",
           "excerpt": {
@@ -11921,8 +11921,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 8,
-                "endLine": 12
+                "startLine": 7,
+                "endLine": 11
               },
               "signature": "type CartItem = {\n  readonly productId: number;\n  readonly quantity: number;\n  readonly price: number;\n};",
               "excerpt": {
@@ -11974,8 +11974,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 15,
-                      "endLine": 15
+                      "startLine": 14,
+                      "endLine": 14
                     },
                     "expression": "CartItem"
                   }
@@ -11986,8 +11986,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 14,
-                "endLine": 16
+                "startLine": 13,
+                "endLine": 15
               },
               "signature": "type CartData = {\n  readonly items: readonly CartItem[];\n};",
               "excerpt": {
@@ -12033,8 +12033,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 18,
-                "endLine": 18
+                "startLine": 17,
+                "endLine": 17
               },
               "signature": "CART_TTL_SEC = 86400",
               "excerpt": {
@@ -12077,7 +12077,7 @@
           "location": {
             "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
             "startLine": 1,
-            "endLine": 112
+            "endLine": 111
           },
           "signature": "integration/ec-backend/src/usecase/cart.service.ts",
           "excerpt": {
@@ -12113,8 +12113,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 22,
-                      "endLine": 22
+                      "startLine": 21,
+                      "endLine": 21
                     },
                     "expression": "KVStore"
                   }
@@ -12125,8 +12125,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 22,
-                "endLine": 22
+                "startLine": 21,
+                "endLine": 21
               },
               "signature": "private readonly store: KVStore;",
               "excerpt": {
@@ -12178,8 +12178,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 28,
-                      "endLine": 28
+                      "startLine": 27,
+                      "endLine": 27
                     },
                     "expression": "this.kv.namespace('cart:')"
                   }
@@ -12196,8 +12196,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 25,
-                      "endLine": 25
+                      "startLine": 24,
+                      "endLine": 24
                     },
                     "expression": "inject(MemoryKVAdaptor)"
                   }
@@ -12212,8 +12212,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 26,
-                      "endLine": 26
+                      "startLine": 25,
+                      "endLine": 25
                     },
                     "expression": "inject(ProductService)"
                   }
@@ -12223,8 +12223,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 24,
-                "endLine": 29
+                "startLine": 23,
+                "endLine": 28
               },
               "signature": "constructor(\n    private readonly kv = inject(MemoryKVAdaptor),\n    private readonly productService = inject(ProductService),\n  )",
               "excerpt": {
@@ -12281,8 +12281,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 32,
-                      "endLine": 32
+                      "startLine": 31,
+                      "endLine": 31
                     },
                     "expression": "this.store"
                   }
@@ -12298,16 +12298,16 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 31,
-                      "endLine": 31
+                      "startLine": 30,
+                      "endLine": 30
                     },
                     "expression": "CartData"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 32,
-                      "endLine": 32
+                      "startLine": 31,
+                      "endLine": 31
                     },
                     "expression": "CartData"
                   }
@@ -12323,8 +12323,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 32,
-                      "endLine": 32
+                      "startLine": 31,
+                      "endLine": 31
                     },
                     "expression": "this.store.get<CartData>(String(userId))"
                   }
@@ -12335,8 +12335,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 31,
-                "endLine": 34
+                "startLine": 30,
+                "endLine": 33
               },
               "signature": "async getCart(userId: number): Promise<CartData>",
               "excerpt": {
@@ -13190,8 +13190,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 46,
-                      "endLine": 46
+                      "startLine": 45,
+                      "endLine": 45
                     },
                     "expression": "(item) =>"
                   }
@@ -13207,8 +13207,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 55,
-                      "endLine": 56
+                      "startLine": 54,
+                      "endLine": 55
                     },
                     "expression": "(item, i) =>"
                   }
@@ -13224,8 +13224,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 45,
-                      "endLine": 45
+                      "startLine": 44,
+                      "endLine": 44
                     },
                     "expression": "this.getCart(userId)"
                   }
@@ -13241,8 +13241,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 63,
-                      "endLine": 63
+                      "startLine": 62,
+                      "endLine": 62
                     },
                     "expression": "this.store"
                   }
@@ -13258,8 +13258,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 37,
-                      "endLine": 37
+                      "startLine": 36,
+                      "endLine": 36
                     },
                     "expression": "this.productService.findById(productId)"
                   }
@@ -13275,16 +13275,16 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 36,
-                      "endLine": 36
+                      "startLine": 35,
+                      "endLine": 35
                     },
                     "expression": "CartData"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 62,
-                      "endLine": 62
+                      "startLine": 61,
+                      "endLine": 61
                     },
                     "expression": "CartData"
                   }
@@ -13300,24 +13300,24 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 48,
-                      "endLine": 48
+                      "startLine": 47,
+                      "endLine": 47
                     },
                     "expression": "CartItem"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 57,
-                      "endLine": 57
+                      "startLine": 56,
+                      "endLine": 56
                     },
                     "expression": "CartItem"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 59,
-                      "endLine": 59
+                      "startLine": 58,
+                      "endLine": 58
                     },
                     "expression": "CartItem"
                   }
@@ -13333,8 +13333,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 63,
-                      "endLine": 63
+                      "startLine": 62,
+                      "endLine": 62
                     },
                     "expression": "CART_TTL_SEC"
                   }
@@ -13350,8 +13350,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 63,
-                      "endLine": 63
+                      "startLine": 62,
+                      "endLine": 62
                     },
                     "expression": "this.store.set(String(userId), updated, { ttlSec: CART_TTL_SEC })"
                   }
@@ -13362,8 +13362,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 36,
-                "endLine": 65
+                "startLine": 35,
+                "endLine": 64
               },
               "signature": "async addItem(userId: number, productId: number, quantity: number): Promise<CartData>",
               "excerpt": {
@@ -16097,8 +16097,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 46,
-                "endLine": 46
+                "startLine": 45,
+                "endLine": 45
               },
               "signature": "(item) =>",
               "excerpt": {
@@ -16144,8 +16144,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 55,
-                "endLine": 56
+                "startLine": 54,
+                "endLine": 55
               },
               "signature": "(item, i) =>",
               "excerpt": {
@@ -16197,8 +16197,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 81,
-                      "endLine": 81
+                      "startLine": 80,
+                      "endLine": 80
                     },
                     "expression": "(item) =>"
                   }
@@ -16214,8 +16214,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 86,
-                      "endLine": 87
+                      "startLine": 85,
+                      "endLine": 86
                     },
                     "expression": "(item) =>"
                   }
@@ -16231,8 +16231,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 80,
-                      "endLine": 80
+                      "startLine": 79,
+                      "endLine": 79
                     },
                     "expression": "this.getCart(userId)"
                   }
@@ -16248,8 +16248,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 69,
-                      "endLine": 69
+                      "startLine": 68,
+                      "endLine": 68
                     },
                     "expression": "this.removeItem(userId, productId)"
                   }
@@ -16265,8 +16265,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 90
                     },
                     "expression": "this.store"
                   }
@@ -16282,8 +16282,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 72,
-                      "endLine": 72
+                      "startLine": 71,
+                      "endLine": 71
                     },
                     "expression": "this.productService.findById(productId)"
                   }
@@ -16299,16 +16299,16 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 67,
-                      "endLine": 67
+                      "startLine": 66,
+                      "endLine": 66
                     },
                     "expression": "CartData"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 90,
-                      "endLine": 90
+                      "startLine": 89,
+                      "endLine": 89
                     },
                     "expression": "CartData"
                   }
@@ -16324,8 +16324,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 88,
-                      "endLine": 88
+                      "startLine": 87,
+                      "endLine": 87
                     },
                     "expression": "CartItem"
                   }
@@ -16341,8 +16341,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 90
                     },
                     "expression": "CART_TTL_SEC"
                   }
@@ -16358,8 +16358,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 90,
+                      "endLine": 90
                     },
                     "expression": "this.store.set(String(userId), updated, { ttlSec: CART_TTL_SEC })"
                   }
@@ -16370,8 +16370,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 67,
-                "endLine": 93
+                "startLine": 66,
+                "endLine": 92
               },
               "signature": "async updateQuantity(userId: number, productId: number, quantity: number): Promise<CartData>",
               "excerpt": {
@@ -17116,8 +17116,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 81,
-                "endLine": 81
+                "startLine": 80,
+                "endLine": 80
               },
               "signature": "(item) =>",
               "excerpt": {
@@ -17163,8 +17163,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 86,
-                "endLine": 87
+                "startLine": 85,
+                "endLine": 86
               },
               "signature": "(item) =>",
               "excerpt": {
@@ -17216,8 +17216,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 97,
-                      "endLine": 97
+                      "startLine": 96,
+                      "endLine": 96
                     },
                     "expression": "(item) =>"
                   }
@@ -17233,8 +17233,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 96,
-                      "endLine": 96
+                      "startLine": 95,
+                      "endLine": 95
                     },
                     "expression": "this.getCart(userId)"
                   }
@@ -17250,16 +17250,16 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 101,
-                      "endLine": 101
+                      "startLine": 100,
+                      "endLine": 100
                     },
                     "expression": "this.store"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 103,
-                      "endLine": 103
+                      "startLine": 102,
+                      "endLine": 102
                     },
                     "expression": "this.store"
                   }
@@ -17275,16 +17275,16 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 95,
-                      "endLine": 95
+                      "startLine": 94,
+                      "endLine": 94
                     },
                     "expression": "CartData"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 99,
-                      "endLine": 99
+                      "startLine": 98,
+                      "endLine": 98
                     },
                     "expression": "CartData"
                   }
@@ -17300,8 +17300,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 97,
-                      "endLine": 97
+                      "startLine": 96,
+                      "endLine": 96
                     },
                     "expression": "CartItem"
                   }
@@ -17317,8 +17317,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 103,
-                      "endLine": 103
+                      "startLine": 102,
+                      "endLine": 102
                     },
                     "expression": "CART_TTL_SEC"
                   }
@@ -17334,8 +17334,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 101,
-                      "endLine": 101
+                      "startLine": 100,
+                      "endLine": 100
                     },
                     "expression": "this.store.del(String(userId))"
                   }
@@ -17351,8 +17351,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 103,
-                      "endLine": 103
+                      "startLine": 102,
+                      "endLine": 102
                     },
                     "expression": "this.store.set(String(userId), updated, { ttlSec: CART_TTL_SEC })"
                   }
@@ -17363,8 +17363,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 95,
-                "endLine": 106
+                "startLine": 94,
+                "endLine": 105
               },
               "signature": "async removeItem(userId: number, productId: number): Promise<CartData>",
               "excerpt": {
@@ -17675,8 +17675,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 97,
-                "endLine": 97
+                "startLine": 96,
+                "endLine": 96
               },
               "signature": "(item) =>",
               "excerpt": {
@@ -17728,8 +17728,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 109,
-                      "endLine": 109
+                      "startLine": 108,
+                      "endLine": 108
                     },
                     "expression": "this.store"
                   }
@@ -17745,8 +17745,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                      "startLine": 109,
-                      "endLine": 109
+                      "startLine": 108,
+                      "endLine": 108
                     },
                     "expression": "this.store.del(String(userId))"
                   }
@@ -17757,8 +17757,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-                "startLine": 108,
-                "endLine": 110
+                "startLine": 107,
+                "endLine": 109
               },
               "signature": "async clearCart(userId: number): Promise<void>",
               "excerpt": {
@@ -18051,8 +18051,8 @@
         "source": {
           "location": {
             "filePath": "integration/ec-backend/src/usecase/cart.service.ts",
-            "startLine": 20,
-            "endLine": 111
+            "startLine": 19,
+            "endLine": 110
           },
           "signature": "@Injectable()\nexport class CartService",
           "excerpt": {
@@ -18088,8 +18088,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 14,
-                      "endLine": 14
+                      "startLine": 13,
+                      "endLine": 13
                     },
                     "expression": "inject(DrizzleService)"
                   }
@@ -18104,8 +18104,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 15,
-                      "endLine": 15
+                      "startLine": 14,
+                      "endLine": 14
                     },
                     "expression": "inject(CartService)"
                   }
@@ -18120,8 +18120,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 16,
-                      "endLine": 16
+                      "startLine": 15,
+                      "endLine": 15
                     },
                     "expression": "inject(MemoryEventBusAdaptor)"
                   }
@@ -18131,8 +18131,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                "startLine": 13,
-                "endLine": 17
+                "startLine": 12,
+                "endLine": 16
               },
               "signature": "constructor(\n    private readonly drizzle = inject(DrizzleService),\n    private readonly cartService = inject(CartService),\n    private readonly eventBus = inject(MemoryEventBusAdaptor),\n  )",
               "excerpt": {
@@ -18207,8 +18207,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 27,
-                      "endLine": 27
+                      "startLine": 26,
+                      "endLine": 26
                     },
                     "expression": "this.drizzle.db"
                   }
@@ -18224,8 +18224,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 68,
-                      "endLine": 68
+                      "startLine": 67,
+                      "endLine": 67
                     },
                     "expression": "this.cartService.clearCart(userId)"
                   }
@@ -18241,8 +18241,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 20,
-                      "endLine": 20
+                      "startLine": 19,
+                      "endLine": 19
                     },
                     "expression": "this.cartService.getCart(userId)"
                   }
@@ -18258,8 +18258,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 25,
-                      "endLine": 25
+                      "startLine": 24,
+                      "endLine": 24
                     },
                     "expression": "(sum, item) =>"
                   }
@@ -18275,8 +18275,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 27,
-                      "endLine": 66
+                      "startLine": 26,
+                      "endLine": 65
                     },
                     "expression": "(tx) =>"
                   }
@@ -18292,8 +18292,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 73,
-                      "endLine": 76
+                      "startLine": 72,
+                      "endLine": 75
                     },
                     "expression": "(item) =>"
                   }
@@ -18309,8 +18309,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 70,
-                      "endLine": 77
+                      "startLine": 69,
+                      "endLine": 76
                     },
                     "expression": "this.eventBus.emit('order:created', {"
                   }
@@ -18343,8 +18343,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 19,
-                      "endLine": 19
+                      "startLine": 18,
+                      "endLine": 18
                     },
                     "expression": "Order"
                   }
@@ -18355,8 +18355,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                "startLine": 19,
-                "endLine": 80
+                "startLine": 18,
+                "endLine": 79
               },
               "signature": "async createOrder(userId: number): Promise<Order>",
               "excerpt": {
@@ -19856,8 +19856,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                "startLine": 25,
-                "endLine": 25
+                "startLine": 24,
+                "endLine": 24
               },
               "signature": "(sum, item) =>",
               "excerpt": {
@@ -19914,8 +19914,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 55,
-                      "endLine": 55
+                      "startLine": 54,
+                      "endLine": 54
                     },
                     "expression": "orderItems"
                   }
@@ -19936,8 +19936,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 44,
-                      "endLine": 44
+                      "startLine": 43,
+                      "endLine": 43
                     },
                     "expression": "orders"
                   }
@@ -19958,8 +19958,16 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 29,
-                      "endLine": 29
+                      "startLine": 28,
+                      "endLine": 28
+                    },
+                    "expression": "products"
+                  },
+                  {
+                    "location": {
+                      "filePath": "integration/ec-backend/src/usecase/order.service.ts",
+                      "startLine": 36,
+                      "endLine": 36
                     },
                     "expression": "products"
                   },
@@ -19978,14 +19986,6 @@
                       "endLine": 38
                     },
                     "expression": "products"
-                  },
-                  {
-                    "location": {
-                      "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 39,
-                      "endLine": 39
-                    },
-                    "expression": "products"
                   }
                 ]
               }
@@ -19994,8 +19994,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                "startLine": 27,
-                "endLine": 66
+                "startLine": 26,
+                "endLine": 65
               },
               "signature": "(tx) =>",
               "excerpt": {
@@ -20041,8 +20041,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                "startLine": 73,
-                "endLine": 76
+                "startLine": 72,
+                "endLine": 75
               },
               "signature": "(item) =>",
               "excerpt": {
@@ -20094,16 +20094,16 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 87,
-                      "endLine": 87
+                      "startLine": 86,
+                      "endLine": 86
                     },
                     "expression": "this.drizzle.db"
                   },
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 96,
-                      "endLine": 96
+                      "startLine": 95,
+                      "endLine": 95
                     },
                     "expression": "this.drizzle.db"
                   }
@@ -20119,8 +20119,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 86,
-                      "endLine": 86
+                      "startLine": 85,
+                      "endLine": 85
                     },
                     "expression": "Order"
                   }
@@ -20141,6 +20141,14 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
+                      "startLine": 88,
+                      "endLine": 88
+                    },
+                    "expression": "orders"
+                  },
+                  {
+                    "location": {
+                      "filePath": "integration/ec-backend/src/usecase/order.service.ts",
                       "startLine": 89,
                       "endLine": 89
                     },
@@ -20157,8 +20165,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 91,
-                      "endLine": 91
+                      "startLine": 97,
+                      "endLine": 97
                     },
                     "expression": "orders"
                   },
@@ -20169,14 +20177,6 @@
                       "endLine": 98
                     },
                     "expression": "orders"
-                  },
-                  {
-                    "location": {
-                      "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 99,
-                      "endLine": 99
-                    },
-                    "expression": "orders"
                   }
                 ]
               }
@@ -20185,8 +20185,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                "startLine": 82,
-                "endLine": 103
+                "startLine": 81,
+                "endLine": 102
               },
               "signature": "async findByUser(\n    userId: number,\n    page = 1,\n    limit = 20,\n  ): Promise<{ items: Order[]; total: number }>",
               "excerpt": {
@@ -20809,8 +20809,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 106,
-                      "endLine": 106
+                      "startLine": 105,
+                      "endLine": 105
                     },
                     "expression": "this.drizzle.db"
                   }
@@ -20826,8 +20826,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 105,
-                      "endLine": 105
+                      "startLine": 104,
+                      "endLine": 104
                     },
                     "expression": "Order"
                   }
@@ -20848,8 +20848,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 106,
-                      "endLine": 106
+                      "startLine": 105,
+                      "endLine": 105
                     },
                     "expression": "orders"
                   }
@@ -20860,8 +20860,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                "startLine": 105,
-                "endLine": 110
+                "startLine": 104,
+                "endLine": 109
               },
               "signature": "async findById(orderId: number, userId: number): Promise<Order | undefined>",
               "excerpt": {
@@ -21192,8 +21192,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 113,
-                      "endLine": 113
+                      "startLine": 112,
+                      "endLine": 112
                     },
                     "expression": "this.drizzle.db"
                   }
@@ -21214,8 +21214,8 @@
                   {
                     "location": {
                       "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                      "startLine": 113,
-                      "endLine": 113
+                      "startLine": 112,
+                      "endLine": 112
                     },
                     "expression": "orderItems"
                   }
@@ -21226,8 +21226,8 @@
             "source": {
               "location": {
                 "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-                "startLine": 112,
-                "endLine": 114
+                "startLine": 111,
+                "endLine": 113
               },
               "signature": "async getOrderItems(orderId: number)",
               "excerpt": {
@@ -21621,8 +21621,8 @@
         "source": {
           "location": {
             "filePath": "integration/ec-backend/src/usecase/order.service.ts",
-            "startLine": 11,
-            "endLine": 115
+            "startLine": 10,
+            "endLine": 114
           },
           "signature": "@Injectable()\nexport class OrderService",
           "excerpt": {
@@ -24712,12 +24712,12 @@
               "location": {
                 "filePath": "packages/auth-jwt/src/jwt.middleware.ts",
                 "startLine": 19,
-                "endLine": 41
+                "endLine": 40
               },
-              "signature": "async use(next: Next, req = request()): Promise<Response | undefined>",
+              "signature": "async use(next: Next, req = request()): Promise<Response>",
               "excerpt": {
                 "kind": "code",
-                "text": "async use(next: Next, req = request()): Promise<Response | undefined> {\n    // Sync-context apps lose ambient access after await, so setUser runs in the entry context.\n    const context = captureContext();\n    const token = this.extractToken(req);\n\n    if (!token) {\n      throw new UnauthorizedException({ reason: 'missing_token' });\n    }\n\n    const verified = await this.jwtService.verify(token).then(\n      (payload) => ({ ok: true as const, payload }),\n      () => ({ ok: false as const }),\n    );\n\n    if (!verified.ok) {\n      throw new UnauthorizedException({ reason: 'invalid_token' });\n    }\n\n    const { user, roles } = await this.config.resolveUser(verified.payload);\n    context.run(() => setUser(user, roles));\n    await next();\n    return undefined;\n  }"
+                "text": "async use(next: Next, req = request()): Promise<Response> {\n    // Sync-context apps lose ambient access after await, so setUser runs in the entry context.\n    const context = captureContext();\n    const token = this.extractToken(req);\n\n    if (!token) {\n      throw new UnauthorizedException({ reason: 'missing_token' });\n    }\n\n    const verified = await this.jwtService.verify(token).then(\n      (payload) => ({ ok: true as const, payload }),\n      () => ({ ok: false as const }),\n    );\n\n    if (!verified.ok) {\n      throw new UnauthorizedException({ reason: 'invalid_token' });\n    }\n\n    const { user, roles } = await this.config.resolveUser(verified.payload);\n    context.run(() => setUser(user, roles));\n    return next();\n  }"
               }
             },
             "unitTests": {
@@ -24740,7 +24740,7 @@
           "location": {
             "filePath": "packages/auth-jwt/src/jwt.middleware.ts",
             "startLine": 7,
-            "endLine": 54
+            "endLine": 53
           },
           "signature": "@Middleware\nexport class JwtMiddleware",
           "excerpt": {
@@ -25253,12 +25253,12 @@
               "location": {
                 "filePath": "packages/rate-limit/src/rate-limit.middleware.ts",
                 "startLine": 32,
-                "endLine": 66
+                "endLine": 60
               },
-              "signature": "async use(\n    next: Next,\n    opts = middlewareOptions(RateLimitMiddleware),\n    headers = responseHeaders(),\n  ): Promise<Response | undefined>",
+              "signature": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)): Promise<Response>",
               "excerpt": {
                 "kind": "code",
-                "text": "async use(\n    next: Next,\n    opts = middlewareOptions(RateLimitMiddleware),\n    headers = responseHeaders(),\n  ): Promise<Response | undefined> {\n    if (!this.config.enabled) {\n      await next();\n      return undefined;\n    }\n\n    const key = typeof opts.key === 'string' ? opts.key : await opts.key();\n    const r = await this.limiter.hit(key, {\n      limit: opts.limit,\n      windowSec: opts.windowSec,\n    });\n\n    if (!r.ok) {\n      throw new RateLimitUnavailableException({});\n    }\n\n    const result = r.value;\n    headers.set('X-RateLimit-Limit', String(result.limit));\n    headers.set('X-RateLimit-Remaining', String(result.remaining));\n\n    if (!result.allowed) {\n      throw new RateLimitExceededException({\n        limit: result.limit,\n        remaining: result.remaining,\n        retryAfterSec: result.retryAfterSec,\n      });\n    }\n\n    await next();\n    return undefined;\n  }"
+                "text": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)): Promise<Response> {\n    if (!this.config.enabled) {\n      return next();\n    }\n\n    const key = typeof opts.key === 'string' ? opts.key : await opts.key();\n    const r = await this.limiter.hit(key, {\n      limit: opts.limit,\n      windowSec: opts.windowSec,\n    });\n\n    if (!r.ok) {\n      throw new RateLimitUnavailableException({});\n    }\n\n    const result = r.value;\n    if (!result.allowed) {\n      throw new RateLimitExceededException({\n        limit: result.limit,\n        remaining: result.remaining,\n        retryAfterSec: result.retryAfterSec,\n      });\n    }\n\n    return withResponseHeaders(await next(), (headers) => {\n      headers.set('X-RateLimit-Limit', String(result.limit));\n      headers.set('X-RateLimit-Remaining', String(result.remaining));\n    });\n  }"
               }
             },
             "unitTests": {
@@ -25281,7 +25281,7 @@
           "location": {
             "filePath": "packages/rate-limit/src/rate-limit.middleware.ts",
             "startLine": 16,
-            "endLine": 67
+            "endLine": 61
           },
           "signature": "@Middleware\nexport class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions>",
           "excerpt": {

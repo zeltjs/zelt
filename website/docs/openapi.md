@@ -3,6 +3,8 @@
 
 # OpenAPI
 
+Generated paths come from `resolveRoutes(app.http)`. Response types come from controller return types. Arbitrary middleware changes to status or body cannot be inferred. Express public response changes in the controller, for example with `response().status(400).json(...)`.
+
 Zelt automatically generates OpenAPI 3.1 specifications from your controllers — no decorators or annotations required.
 
 ## Overview

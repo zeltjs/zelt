@@ -789,9 +789,9 @@ flowchart LR
 | 読むもの | 使うAPI |
 | --- | --- |
 | featureが登録したclass（controller・handler・adaptor） | `feature.featureClasses()` |
-| app全体のmiddleware | `feature.globalMiddlewares()` |
+| モジュールのmiddlewareとエラー処理 | `blueprint.getMiddlewares()` と `blueprint.getErrorHandlers()` |
 | Config class | `app.configs` |
-| routeのmethodとfullPath | blueprintの `getControllers()` と `getMetadata()` |
+| routeのmethodとfullPath | `resolveRoutes(blueprint)` |
 | decoratorの内容（`@UseMiddleware`・`@Authorized`・`@Controller`・`@Injectable` 等） | `getClassMetadata(cls)` |
 | classの所在（module export。node_modulesのclassはpackageの公開entryに正規化される） | `getClassSource(cls)` |
 | decoratorを書いた行 | `getDecoratorApplicationPosition(cls, target, matches)` |
@@ -820,12 +820,14 @@ interface ZeltClass {
 }
 interface ZeltRoute {
   controller: ZeltClassRef; methodName: string; method: string; fullPath: string;
+  scopes: { path: string; middlewares: ZeltClassRef[]; errorHandlers: ZeltClassRef[] }[];
+  controllerUses: number[];
+  methodUses: number[];
 }
 interface ZeltInspection {
   applicationId: Id;
   app: ExportReference;
   registered: ZeltClassRef[];                // featureClasses + app middlewares + configs
-  globalMiddlewares: ZeltClassRef[];         // appが書いた登録順
   classes: ZeltClass[];
   routes: ZeltRoute[];
   diagnostics: { code: string; message: string }[];
@@ -854,7 +856,7 @@ mentionSites(ownerId: Id, ref: ExportReference): CoreSourceSite[];  // classを�
 | runtimeとsource | 子プロセスはappの位置から解決した `@zeltjs/decorator-metadata` を動的importする。decorator metadataはmoduleごとのWeakMapに入るので、別instanceだと記録が空に見える（AI 判断: CLI側のcopyを静的importすると、file:・workspaceで実体が分かれて記録を読めない。②4の「取れないものを取れたことにしない」） |
 | 読取対象のclass | 登録されたclassとglobal middlewareを起点に、`inject()` の依存をたどって集める。packageのclassは境界の箱なので中の配線はたどらない。意味を付けるのはconfigの `include` に入るclassだけ（ライブラリのclassにDIの意味は付けない） |
 | classの同定 | `getClassSource` のmodule exportで同定する。`package` が付いた参照はconfigの `sourceModules` で索引のmoduleへ移し、`exportSite`／`memberSite` でIDを引く。`sourceModules` に無いpackageは地図に載らないので線を引かず報告に残す。名前一致では結ばない |
-| HTTP route | blueprintの `getControllers()` と `getMetadata()` を同じ位置で対応させる（名前が食い違えば報告してskip）。method・fullPathはblueprintの値をそのまま使い、pathの結合規則を再実装しない。controller methodに hint `<METHOD> <fullPath>`。E2E照合用に、app・method・pathを持つrouteの材料を返す（配信しない） |
+| HTTP route | `resolveRoutes(blueprint)` が返すcontroller参照を使う。method・fullPathは導出結果をそのまま使い、pathの結合規則を再実装しない。controller methodに hint `<METHOD> <fullPath>`。E2E照合用に、app・method・pathを持つrouteの材料を返す（配信しない） |
 | middlewareの順 | route全体を通る順は、router全体（appの `middlewares`）→ controllerの `@UseMiddleware` → methodの `@UseMiddleware` → `@Authorized`。これはZeltの登録の仕方（http.serviceがrouterに `use`、route-builderがrouteのchainに積む）の組み合わせで、pluginが知っていてよい知識。coreがrouterごとに先頭で登録する組込み（`CorsMiddleware`・`SecureHeadersMiddleware`）はこのchainに入れない（ユーザー判断 2026-09-24: appが書いていないものは地図に出さない）。したがって `order` は、組込みを除いた並びの0始まりの位置 |
 | middlewareの線 | routeのcontroller method → middleware実行method（`use`）へ、付与された線 `middleware`。chain内の位置を `order` に入れ、解決できなかった要素でも位置は詰めない |
 | 根拠の所在 | decoratorはそれを書いた行（`getDecoratorApplicationPosition`）の `setupSites`、appの登録式は `mentionSites`。登録式が引けないときだけmiddlewareの宣言に落とす |

@@ -35,6 +35,4 @@ export type PortableGenerateOptions = Pick<SourceContext, 'loadModule'> & {
 
 export type GenerateOptions = StandardGenerateOptions | PortableGenerateOptions;
 
-export type HttpAppLike = {
-  getMetadata: () => HttpMetadata;
-};
+export type HttpAppLike = import('@zeltjs/core').HttpStaticCapabilities;

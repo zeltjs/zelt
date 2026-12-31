@@ -93,6 +93,17 @@ describe('honoClientPlugin', () => {
     expect(output.match(/import type \{ PluginUserController \}/g)).toHaveLength(1);
   });
 
+  it('emits an empty route list for a mounted empty module', async () => {
+    const empty = http({});
+    await honoClientPlugin({ module: empty }).preBuild?.({
+      cwd,
+      build: {},
+      loadStaticApp: async () => createApp([http({ children: [commands, empty] })]),
+      registerGeneratedFile: () => undefined,
+    });
+    const output = await readFile(join(cwd, 'generated', 'app-type.ts'), 'utf8');
+    expect(output).toMatch(/BuildAppType<\[\s*\]>/);
+  });
   it('rejects a module that is not mounted in the app', async () => {
     const detached = http({ path: '/detached', controllers: [PluginUserController] });
     const other = createApp([http({ controllers: [] })]);

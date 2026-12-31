@@ -274,10 +274,9 @@ describe.each(['sync', 'async'] as const)('GraphQL HTTP context mode: %s', (cont
   it('preserves HTTP middleware values and resolver args across asynchronous execution', async () => {
     @Middleware
     class Identity {
-      async use(next: Next<string>, req = request()): Promise<undefined> {
+      async use(next: Next<string>, req = request()): Promise<Response> {
         await Promise.resolve();
-        await next(req.header('X-Request-Id') ?? '');
-        return undefined;
+        return next(req.header('X-Request-Id') ?? '');
       }
     }
     @Resolver()

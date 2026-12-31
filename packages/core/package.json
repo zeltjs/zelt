@@ -53,6 +53,16 @@
         "types": "./dist/internal-bridge/errors.d.cts",
         "default": "./dist/internal-bridge/errors.cjs"
       }
+    },
+    "./hono": {
+      "import": {
+        "types": "./dist/hono.d.ts",
+        "default": "./dist/hono.js"
+      },
+      "require": {
+        "types": "./dist/hono.d.cts",
+        "default": "./dist/hono.cjs"
+      }
     }
   },
   "files": [

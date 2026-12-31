@@ -56,6 +56,7 @@ describe('createTransactionMiddleware', () => {
 
     await middleware.use(async () => {
       nextCalled = true;
+      return new Response();
     });
 
     expect(nextCalled).toBe(true);
@@ -66,14 +67,11 @@ describe('createTransactionMiddleware', () => {
     const TransactionMiddleware = createTransactionMiddleware(MockDatabaseService);
     const middleware = new TransactionMiddleware();
 
-    // use() returns Promise<Response | undefined>, next() returns Promise<void>
-    // so the return value from next is discarded; we just verify it completes
-    let nextCalled = false;
-    const result = await middleware.use(async () => {
-      nextCalled = true;
-    });
-
-    expect(nextCalled).toBe(true);
-    expect(result).toBeUndefined();
+    const result = await middleware.use(async () => new Response('ok', { status: 201 }));
+    expect(result).toBeInstanceOf(Response);
+    if (result instanceof Response) {
+      expect(result.status).toBe(201);
+      expect(await result.text()).toBe('ok');
+    }
   });
 });

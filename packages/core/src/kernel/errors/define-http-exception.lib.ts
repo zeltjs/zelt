@@ -1,5 +1,20 @@
-import { HTTPException } from 'hono/http-exception';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { ContentfulStatusCode } from './http-status.types';
+
+export class HTTPException extends Error {
+  readonly res: Response | undefined;
+  constructor(
+    readonly status: ContentfulStatusCode = 500,
+    options?: { message?: string; cause?: unknown; res?: Response },
+  ) {
+    super(options?.message, { cause: options?.cause });
+    this.res = options?.res;
+  }
+  getResponse(): Response {
+    if (this.res)
+      return new Response(this.res.body, { status: this.status, headers: this.res.headers });
+    return new Response(this.message, { status: this.status });
+  }
+}
 
 type HttpExceptionOptions<TCtx> = {
   buildResponse?: (ctx: TCtx, status: ContentfulStatusCode, message: string) => Response;
@@ -32,7 +47,11 @@ export const defineHttpException = <TCtx>(
       const message = messageFormatter(context);
 
       if (buildResponse) {
-        super(status, { res: buildResponse(context, status, message), cause: opts?.cause });
+        super(status, {
+          message,
+          res: buildResponse(context, status, message),
+          cause: opts?.cause,
+        });
       } else {
         super(status, { message, cause: opts?.cause });
       }

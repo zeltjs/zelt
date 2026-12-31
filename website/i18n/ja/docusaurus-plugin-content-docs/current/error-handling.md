@@ -3,11 +3,11 @@
 
 # Error Handling
 
-Zeltは、Honoの`HTTPException`をベースにしたシンプルなエラーハンドリング機構を提供します。
+HTTP エラーを返すには `HTTPException` を投げます。モジュールにエラーハンドラを登録すると、直下と子モジュールの例外を処理できます。
 
 ## Error Response Format {#error-response-format}
 
-全てのエラーは一貫したJSON形式で返されます:
+バリデーションエラーと未処理の内部エラーは、既定で JSON を返します。`HTTPException` の場合は明示した応答、またはメッセージを本文とする応答を返します。
 
 ```json
 {
@@ -64,7 +64,7 @@ Zeltは、Honoの`HTTPException`をベースにしたシンプルなエラーハ
 
 ## Throwing HTTPExceptions {#throwing-httpexceptions}
 
-Honoの`HTTPException`を使い、ステータスコードとメッセージまたはカスタムレスポンスを指定してHTTPエラーを投げます。
+Zeltの`HTTPException`を使い、ステータスコードとメッセージまたはカスタムレスポンスを指定してHTTPエラーを投げます。
 
 ### Custom Message {#custom-message}
 
@@ -111,24 +111,23 @@ throw new HTTPException(401, { res: errorResponse });
 デバッグのために元のエラーを付加するには`cause`オプションを使います:
 
 ```typescript
-import { Middleware, HTTPException, type RequestContext, type Next } from '@zeltjs/core';
+import { Middleware, HTTPException, requestContext, type RequestContext, type Next } from '@zeltjs/core';
 
 async function authorize(c: RequestContext): Promise<void> {
-  const token = c.req.header('Authorization');
+  const token = c.request.headers.get('Authorization');
   if (!token) throw new Error('No token');
 }
 
 @Middleware
 class AuthMiddleware {
 // ---cut---
-  async use(c: RequestContext, next: Next) {
+  async use(next: Next, c = requestContext()) {
     try {
       await authorize(c);
     } catch (cause) {
       throw new HTTPException(401, { message: 'Authorization failed', cause });
     }
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -190,13 +189,13 @@ import type { ErrorBody, ValidationErrorBody } from '@zeltjs/core';
 
 ```mermaid
 flowchart TD
-  REQ["リクエスト"] --> MW["Middlewareチェーン"]
-  MW --> RH["ルートハンドラ"]
-  RH -- "HTTPExceptionを投げる" --> GETRESP["HTTPException.getResponse()"]
-  GETRESP --> CUSTOM["カスタムエラーレスポンス"]
-  RH -- "Errorを投げる" --> HANDLE["handleError()"]
-  HANDLE --> ERR500["500 INTERNAL_ERROR"]
-  RH --> SUCCESS["成功レスポンス"]
+  FAIL["ミドルウェアまたはコントローラーで例外"] --> LOCAL["所属モジュールのエラーハンドラ"]
+  LOCAL -- "処理済み" --> RESPONSE["上流のミドルウェアに応答を返す"]
+  LOCAL -- "全て辞退" --> PARENT["親モジュールのエラーハンドラ"]
+  PARENT -- "処理済み" --> RESPONSE
+  PARENT -- "最上位でも未処理" --> DEFAULT["DefaultErrorHandler"]
+  DEFAULT -- "HTTPException" --> GETRESP["HTTPException.getResponse()"]
+  DEFAULT -- "その他の例外" --> ERR500["500 INTERNAL_ERROR"]
 ```
 
 ## Custom Error Handlers {#custom-error-handlers}
@@ -224,9 +223,9 @@ class DatabaseErrorHandler {
 
 `onError`メソッドは次を受け取ります:
 - `error` — 投げられたエラー
-- `c` — Honoのリクエストcontext
+- `c` — `c.request` から Web 標準の `Request` を取得できる Zelt のコンテキスト
 
-エラーを処理する場合は`Response`を返し、次のハンドラへ渡す場合は`undefined`を返します。
+エラーを処理する場合は `Response` または `HttpReply` を返し、次のハンドラへ渡す場合は`undefined`を返します。
 
 ### Registering Error Handlers {#registering-error-handlers}
 
@@ -251,7 +250,7 @@ const app = createApp([http({
 
 1. 最初のハンドラの`onError`が呼ばれる
 2. `undefined`が返された場合、次のハンドラが呼ばれる
-3. 全てのハンドラが`undefined`を返した場合、デフォルトのエラーハンドラが実行される
+3. 全てのハンドラが辞退した場合は親モジュールへ伝播し、ルートでも処理されなければ既定のハンドラが応答を返す。
 
 ```typescript
 import { createApp, Controller, Get, ErrorHandler, RequestContext, http } from '@zeltjs/core';
@@ -296,7 +295,7 @@ class LoggingErrorHandler {
   constructor(private logger = inject(LoggerService)) {}
 
   onError(error: Error, c: RequestContext) {
-    this.logger.error('Request failed', { error, path: c.req.path });
+    this.logger.error('Request failed', { error, path: new URL(c.request.url).pathname });
     return undefined;
   }
 }

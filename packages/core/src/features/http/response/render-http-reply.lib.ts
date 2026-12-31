@@ -1,27 +1,15 @@
+import type { Context } from 'hono';
 import { deleteCookie, setCookie } from 'hono/cookie';
 import { stream, streamSSE, streamText } from 'hono/streaming';
-import { match, P } from 'ts-pattern';
-
+import { match } from 'ts-pattern';
+import { createHonoContext } from '../hono-transport.feature';
 import type { RequestContext } from '../middleware/middleware.types';
 import { getHttpReply } from './http-reply.lib';
 import type { AnyHttpReply, ResponseHeaderOperation } from './http-reply.types';
-import {
-  BodyReply,
-  EmptyReply,
-  JsonReply,
-  RedirectReply,
-  SSEReply,
-  StreamReply,
-  TextReply,
-} from './http-reply-data.lib';
 import { ResponseBuilder } from './response.lib';
-import { trackGeneratedResponse } from './response-ownership.lib';
 
 /** @throws {TypeError} */
-const renderBody = (
-  ctx: RequestContext,
-  reply: Extract<AnyHttpReply, { format: 'body' }>,
-): Response => {
+const renderBody = (ctx: Context, reply: Extract<AnyHttpReply, { format: 'body' }>): Response => {
   // Hono's body overloads cover fewer BodyInit variants than its runtime accepts.
   const result: unknown = Reflect.apply(ctx.body, ctx, [reply.body, reply.status]);
   if (!(result instanceof Response))
@@ -29,7 +17,7 @@ const renderBody = (
   return result;
 };
 
-const applyHeaderOperation = (ctx: RequestContext, operation: ResponseHeaderOperation): void => {
+const applyHeaderOperation = (ctx: Context, operation: ResponseHeaderOperation): void => {
   if (operation.kind === 'header') {
     ctx.header(operation.name, operation.value, { append: operation.append });
     return;
@@ -44,7 +32,7 @@ const applyHeaderOperation = (ctx: RequestContext, operation: ResponseHeaderOper
 };
 
 const renderStream = (
-  ctx: RequestContext,
+  ctx: Context,
   reply: Extract<AnyHttpReply, { format: 'stream' | 'streamText' | 'sse' }>,
 ): Response => {
   ctx.status(reply.status);
@@ -56,10 +44,10 @@ const renderStream = (
 };
 
 /** @throws {TypeError} */
-export const renderHttpReply = (ctx: RequestContext, reply: AnyHttpReply): Response => {
+export const renderHttpReply = (request: RequestContext, reply: AnyHttpReply): Response => {
+  const ctx = createHonoContext(request.request);
   for (const operation of reply.headerOperations) applyHeaderOperation(ctx, operation);
-  if (reply.format === 'json')
-    return trackGeneratedResponse(ctx, ctx.json(reply.body, reply.status, reply.headers));
+  if (reply.format === 'json') return ctx.json(reply.body, reply.status, reply.headers);
   const result = match(reply)
     .with({ format: 'text' }, (value) => ctx.text(value.body, value.status))
     .with({ format: 'body' }, (value) => renderBody(ctx, value))
@@ -69,8 +57,11 @@ export const renderHttpReply = (ctx: RequestContext, reply: AnyHttpReply): Respo
       renderStream(ctx, value),
     )
     .exhaustive();
-  return trackGeneratedResponse(ctx, result);
+  return result;
 };
+
+const isResponse = (value: unknown): boolean =>
+  value instanceof Response || Object.prototype.toString.call(value) === '[object Response]';
 
 /** @throws {TypeError} */
 export const renderReplyResult = (
@@ -78,20 +69,10 @@ export const renderReplyResult = (
   result: Response | AnyHttpReply | undefined,
 ): Response | undefined => {
   if (result === undefined) return undefined;
-  return match(result)
-    .with(
-      P.union(
-        P.instanceOf(JsonReply),
-        P.instanceOf(TextReply),
-        P.instanceOf(BodyReply),
-        P.instanceOf(RedirectReply),
-        P.instanceOf(EmptyReply),
-        P.instanceOf(StreamReply),
-        P.instanceOf(SSEReply),
-      ),
-      (reply) => renderHttpReply(ctx, reply),
-    )
-    .otherwise((nativeResponse) => nativeResponse);
+  if (result instanceof Response) return result;
+  const reply = getHttpReply(result);
+  if (reply) return renderHttpReply(ctx, reply);
+  throw new TypeError('Expected Response or HttpReply.');
 };
 
 /** @throws {TypeError} */
@@ -102,13 +83,10 @@ export const renderControllerResult = (ctx: RequestContext, result: unknown): Re
     throw new TypeError(
       'Finish the response() builder with json(), text(), body(), redirect(), empty(), or a stream method.',
     );
-  if (
-    result instanceof Response ||
-    Object.prototype.toString.call(result) === '[object Response]'
-  ) {
+  if (isResponse(result)) {
     throw new TypeError(
       'Controllers must return JSON data or response() reply data, not a native Response.',
     );
   }
-  return trackGeneratedResponse(ctx, ctx.json(result));
+  return createHonoContext(ctx.request).json(result);
 };

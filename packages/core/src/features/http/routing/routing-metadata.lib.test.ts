@@ -51,8 +51,8 @@ describe('metadata collectors (via decorators)', () => {
 
   it('collects controller-level UseMiddleware', () => {
     class MwA {
-      async use(): Promise<undefined> {
-        return undefined;
+      async use(): Promise<Response> {
+        return new Response();
       }
     }
     @UseMiddleware(MwA)
@@ -64,8 +64,8 @@ describe('metadata collectors (via decorators)', () => {
 
   it('collects method-level UseMiddleware', () => {
     class MwA {
-      async use(): Promise<undefined> {
-        return undefined;
+      async use(): Promise<Response> {
+        return new Response();
       }
     }
     @Controller('/y')
@@ -80,8 +80,8 @@ describe('metadata collectors (via decorators)', () => {
 
   it('collects SkipMiddleware metadata', () => {
     class MwA {
-      async use(): Promise<undefined> {
-        return undefined;
+      async use(): Promise<Response> {
+        return new Response();
       }
     }
     @Controller('/z')
@@ -96,8 +96,8 @@ describe('metadata collectors (via decorators)', () => {
 
   it('collects controller-level SkipMiddleware metadata', () => {
     class MwA {
-      async use(): Promise<undefined> {
-        return undefined;
+      async use(): Promise<Response> {
+        return new Response();
       }
     }
     @SkipMiddleware(MwA)
@@ -127,8 +127,8 @@ describe('metadata collectors (via decorators)', () => {
 
   it('combines multiple class-level decorators (stacked props)', () => {
     class MwA {
-      async use(): Promise<undefined> {
-        return undefined;
+      async use(): Promise<Response> {
+        return new Response();
       }
     }
     @UseMiddleware(MwA)

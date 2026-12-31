@@ -16,7 +16,7 @@ export class JwtMiddleware {
    * @throws {UnauthorizedException} When token is invalid or expired (401)
    * @throws {ZeltContextNotAvailableError}
    */
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()): Promise<Response> {
     // Sync-context apps lose ambient access after await, so setUser runs in the entry context.
     const context = captureContext();
     const token = this.extractToken(req);
@@ -36,8 +36,7 @@ export class JwtMiddleware {
 
     const { user, roles } = await this.config.resolveUser(verified.payload);
     context.run(() => setUser(user, roles));
-    await next();
-    return undefined;
+    return next();
   }
 
   private extractToken(req: RequestAccessor): string | null {

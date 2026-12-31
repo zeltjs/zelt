@@ -146,7 +146,7 @@ describe('graphql realize() prebuilt requirements', () => {
   it('throws when the runtime resolver has no prebuilt module', async () => {
     const child = graphql({ path: '/graphql', resolvers: [UserResolver] });
 
-    await expect(child.realize(createServiceResolver(undefined))).rejects.toThrow(
+    await expect(child.prepare(createServiceResolver(undefined))).rejects.toThrow(
       /requires a prebuilt module/i,
     );
   });
@@ -155,7 +155,7 @@ describe('graphql realize() prebuilt requirements', () => {
     const child = graphql({ path: '/graphql', resolvers: [UserResolver] });
     const prebuilt: ZeltPrebuilt = { version: 1, features: { graphql: {} } };
 
-    await expect(child.realize(createServiceResolver(prebuilt))).rejects.toThrow(
+    await expect(child.prepare(createServiceResolver(prebuilt))).rejects.toThrow(
       /no graphql prebuilt entry for key "graphql"/i,
     );
   });
@@ -177,6 +177,6 @@ describe('graphql realize() prebuilt requirements', () => {
       },
     };
 
-    await expect(child.realize(createServiceResolver(prebuilt))).rejects.toThrow(/stale/i);
+    await expect(child.prepare(createServiceResolver(prebuilt))).rejects.toThrow(/stale/i);
   });
 });

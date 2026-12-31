@@ -14,8 +14,8 @@ export function createTransactionMiddleware<T>(
   class TransactionMiddleware implements MiddlewareInstance {
     constructor(private service: DatabaseService<T> = inject(serviceClass)) {}
 
-    use(next: Next): Promise<Response | undefined> {
-      return this.service.withTransaction(() => next()).then(() => undefined);
+    use(next: Next): Promise<Response> {
+      return this.service.withTransaction(next);
     }
   }
   return TransactionMiddleware;

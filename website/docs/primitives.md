@@ -393,17 +393,18 @@ class FileController {
 
 ## Headers in middleware
 
-Use `responseHeaders()` for request-scoped header effects. Unlike the immutable `response()` builder, this accessor changes the running HTTP response.
+Return the response from `withResponseHeaders()` to preserve its status and unread body while changing headers. Use `response()` for a new body.
 
 ```typescript
-import { Middleware, responseHeaders } from '@zeltjs/core';
+import { Middleware, withResponseHeaders } from '@zeltjs/core';
 import type { Next } from '@zeltjs/core';
 
 @Middleware
 class HeaderMiddleware {
-  async use(next: Next, headers = responseHeaders()) {
-    headers.set('X-Example', 'yes');
-    await next();
+  async use(next: Next) {
+    return withResponseHeaders(await next(), (headers) => {
+      headers.set('X-Example', 'yes');
+    });
   }
 }
 ```

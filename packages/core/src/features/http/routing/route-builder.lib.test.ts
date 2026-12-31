@@ -1,14 +1,13 @@
 import { Hono } from 'hono';
-import { HTTPException } from 'hono/http-exception';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../../app';
-import { LifecycleManager, ZeltRouteConfigurationError } from '../../../kernel';
+import { HTTPException, LifecycleManager, ZeltRouteConfigurationError } from '../../../kernel';
 import { http } from '../http.feature';
 import { request } from '../request/injection';
 import { Controller } from './controller.decorator';
 import { Get, Post } from './http-method.decorator';
 
-import { buildRoutes, collectRoutes, joinPath } from './route-builder.lib';
+import { buildRoutes, joinPath, resolveRoutes } from './index';
 
 describe('joinPath', () => {
   it.each([
@@ -23,7 +22,7 @@ describe('joinPath', () => {
   });
 });
 
-describe('collectRoutes', () => {
+describe('resolveRoutes', () => {
   it('flattens controller routes with full paths', () => {
     @Controller('/users')
     class UserController {
@@ -33,13 +32,13 @@ describe('collectRoutes', () => {
       create() {}
     }
 
-    const routes = collectRoutes([UserController]);
+    const routes = resolveRoutes(http({ controllers: [UserController] }).blueprint());
     expect(routes).toHaveLength(2);
     expect(routes[0]).toMatchObject({
       method: 'GET',
       fullPath: '/users/:id',
       methodName: 'show',
-      controllerClass: UserController,
+      controller: UserController,
     });
     expect(routes[1]).toMatchObject({
       method: 'POST',
@@ -53,7 +52,7 @@ describe('collectRoutes', () => {
       @Get('/')
       list() {}
     }
-    expect(() => collectRoutes([NoDecorator])).toThrow(/missing @Controller/);
+    expect(() => http({ controllers: [NoDecorator] })).toThrow(/missing @Controller/);
   });
 });
 
@@ -101,7 +100,7 @@ describe('buildRoutes request and handler contracts', () => {
     hono.onError(() => new Response('resolution failed', { status: 500 }));
     buildRoutes({
       hono,
-      controllers: [SharedController],
+      routes: resolveRoutes(http({ controllers: [SharedController] }).blueprint()),
       resolver: {
         get: (cls) => {
           resolutions++;
@@ -140,7 +139,7 @@ describe('buildRoutes request and handler contracts', () => {
     });
     buildRoutes({
       hono,
-      controllers: [DynamicController],
+      routes: resolveRoutes(http({ controllers: [DynamicController] }).blueprint()),
       resolver: { get: (cls) => new cls() },
       lifecycle: new LifecycleManager(),
     });
@@ -172,7 +171,7 @@ describe('buildRoutes request and handler contracts', () => {
     const hono = new Hono();
     buildRoutes({
       hono,
-      controllers: [IsolatedController],
+      routes: resolveRoutes(http({ controllers: [IsolatedController] }).blueprint()),
       resolver: { get: (cls) => new cls() },
       lifecycle: new LifecycleManager(),
     });

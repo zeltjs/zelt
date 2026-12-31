@@ -34,16 +34,16 @@ export class CorsConfig {
   readonly origin: string[] = [];
 }
 export class CorsMiddleware {
-  async use(next: () => Promise<void>): Promise<void> {
-    await next();
+  async use(next: () => Promise<Response>): Promise<Response> {
+    return next();
   }
 }
 export class RateLimitMiddleware {
   static with(options: unknown): unknown {
     return options;
   }
-  async use(next: () => Promise<void>): Promise<void> {
-    await next();
+  async use(next: () => Promise<Response>): Promise<Response> {
+    return next();
   }
 }
 export const RateLimit = (options: unknown) => UseMiddleware(RateLimitMiddleware.with(options));
@@ -114,8 +114,8 @@ import { Middleware } from '@zeltjs/core';
 
 @Middleware
 export class AuditMiddleware {
-  async use(next: () => Promise<void>): Promise<void> {
-    await next();
+  async use(next: () => Promise<Response>): Promise<Response> {
+    return next();
   }
 }
 `,
@@ -320,7 +320,7 @@ const inspection: ZeltInspection = {
   applicationId: 'test',
   app: { filePath: 'app/app.ts', exportName: 'app' },
   registered: [CONTROLLER, BUS, HANDLERS, AUDIT, EC_CONFIG],
-  globalMiddlewares: [AUDIT],
+
   classes: [
     {
       ref: CONTROLLER,
@@ -412,9 +412,33 @@ const inspection: ZeltInspection = {
     },
   ],
   routes: [
-    { controller: CONTROLLER, methodName: 'list', method: 'GET', fullPath: '/api/things' },
-    { controller: CONTROLLER, methodName: 'detail', method: 'GET', fullPath: '/api/things/:id' },
-    { controller: CONTROLLER, methodName: 'create', method: 'POST', fullPath: '/api/things' },
+    {
+      scopes: [{ path: '/', middlewares: [AUDIT], errorHandlers: [] }],
+      controllerUses: [0],
+      methodUses: [],
+      controller: CONTROLLER,
+      methodName: 'list',
+      method: 'GET',
+      fullPath: '/api/things',
+    },
+    {
+      scopes: [{ path: '/', middlewares: [AUDIT], errorHandlers: [] }],
+      controllerUses: [0],
+      methodUses: [],
+      controller: CONTROLLER,
+      methodName: 'detail',
+      method: 'GET',
+      fullPath: '/api/things/:id',
+    },
+    {
+      scopes: [{ path: '/', middlewares: [AUDIT], errorHandlers: [] }],
+      controllerUses: [0],
+      methodUses: [0],
+      controller: CONTROLLER,
+      methodName: 'create',
+      method: 'POST',
+      fullPath: '/api/things',
+    },
   ],
   diagnostics: [],
 };

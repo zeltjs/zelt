@@ -1,23 +1,16 @@
-import type { FeatureName, ServiceResolver } from '../../app';
+import type { FeatureManagedClass, FeatureName, ServiceResolver } from '../../app';
 import type { ErrorHandlerClass, MiddlewareInput } from './middleware/middleware.types';
-import type { ControllerClass, ControllerRouteInfo } from './routing';
 
-export type { ControllerClass } from './routing';
+export type ControllerClass = new (...args: never[]) => object;
 
-export type HttpControllerMetadata = ControllerRouteInfo & {
-  readonly controller: ControllerClass;
-  // Outermost first. Lets tools tell which module a route belongs to, which the class alone
-  // cannot when the same class or class name is mounted by several modules.
-  readonly modules: readonly HttpMountableFeatureModule[];
-};
-
-export type HttpMetadata = {
-  readonly controllers: readonly HttpControllerMetadata[];
-};
-
+export type HttpModuleRef = Pick<HttpMountableFeatureModule, 'blueprint'>;
 export type HttpStaticCapabilities = {
+  readonly module: HttpModuleRef;
+  readonly path: string;
   readonly getControllers: () => readonly ControllerClass[];
-  readonly getMetadata: () => HttpMetadata;
+  readonly getMiddlewares: () => readonly MiddlewareInput[];
+  readonly getErrorHandlers: () => readonly ErrorHandlerClass[];
+  readonly getChildren: () => readonly HttpStaticCapabilities[];
 };
 
 export type HttpMountableRouter = {
@@ -32,14 +25,11 @@ export type HttpMountableCapabilities = {
 
 export type HttpFeatureCapabilities = HttpMountableCapabilities;
 
-// Parents bind middleware from the declared controllers. The self-contained
-// router must expose the same methods and paths, with its own prefix applied,
-// so mounting cannot introduce an unprotected route or intercept a sibling.
 export type HttpMountableFeatureModule = {
   readonly path: string;
-  readonly featureClasses: () => readonly ControllerClass[];
+  readonly featureClasses: () => readonly FeatureManagedClass[];
   readonly blueprint: () => HttpStaticCapabilities;
-  readonly realize: (resolver: ServiceResolver) => Promise<HttpMountableCapabilities>;
+  readonly prepare?: (resolver: ServiceResolver) => void | Promise<void>;
 };
 
 export type HttpModuleOptions<TName extends string = 'http'> = {

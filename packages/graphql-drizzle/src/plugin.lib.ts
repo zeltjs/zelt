@@ -20,7 +20,7 @@ export type DrizzleGraphqlPluginOptions = {
 };
 
 type HttpStaticApp = {
-  readonly http: Pick<HttpStaticCapabilities, 'getControllers'>;
+  readonly http: HttpStaticCapabilities;
 };
 
 const importSpecifier = (out: string, module: string): string => {
