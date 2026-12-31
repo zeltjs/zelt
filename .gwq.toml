@@ -1,6 +1,6 @@
 [[repository_settings]]
 repository = '.'
-copy_files = ['lefthook-local.yml', '.codepolicy/cache/*']
+copy_files = ['lefthook-local.yml']
 setup_commands = [
   'pnpm i',
   'sh ./scripts/gwq-bg-build.sh',
