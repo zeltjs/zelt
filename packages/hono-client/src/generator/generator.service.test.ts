@@ -27,18 +27,16 @@ describe('GeneratorService', () => {
     [PublicController, 'PublicController as InternalController'],
     [DefaultController, 'default as DefaultController'],
   ] as const)('uses verified exports for %s', async (cls, binding) => {
-    const output = await new GeneratorService().generateFromApp(
+    const output = await new GeneratorService().generateFromMetadata(
       {
-        getMetadata: () => ({
-          controllers: [
-            {
-              controller: cls,
-              name: cls.name,
-              basePath: '/',
-              routes: [{ method: 'GET', path: '/', fullPath: '/', methodName: 'show' }],
-            },
-          ],
-        }),
+        controllers: [
+          {
+            controller: cls,
+            name: cls.name,
+            basePath: '/',
+            routes: [{ method: 'GET', path: '/', fullPath: '/', methodName: 'show' }],
+          },
+        ],
       },
       { distDir: '/app/generated' },
     );
@@ -49,11 +47,9 @@ describe('GeneratorService', () => {
   it('reports an unexported controller before emitting an invalid import', async () => {
     const cls = hiddenController();
     await expect(
-      new GeneratorService().generateFromApp(
+      new GeneratorService().generateFromMetadata(
         {
-          getMetadata: () => ({
-            controllers: [{ controller: cls, name: cls.name, basePath: '/', routes: [] }],
-          }),
+          controllers: [{ controller: cls, name: cls.name, basePath: '/', routes: [] }],
         },
         { distDir: '/app/generated' },
       ),
@@ -76,9 +72,9 @@ describe('GeneratorService', () => {
 
   it('generates AppType from app', async () => {
     const service = new GeneratorService();
-    const app = { getMetadata: () => metadata };
+    const app = metadata;
 
-    const output = await service.generateFromApp(app, { distDir: '/app/generated' });
+    const output = await service.generateFromMetadata(app, { distDir: '/app/generated' });
 
     expect(output).toContain("import type { Route, BuildAppType } from '@zeltjs/hono-client'");
     expect(output).toContain('import type { UserController }');
@@ -89,9 +85,9 @@ describe('GeneratorService', () => {
     'generates portable AppType from app',
     async () => {
       const service = new GeneratorService();
-      const app = { getMetadata: () => metadata };
+      const app = metadata;
 
-      const output = await service.generateFromApp(app, {
+      const output = await service.generateFromMetadata(app, {
         distDir: resolve(__dirname, '../../generated'),
         portable: true,
         projectRoot: resolve(__dirname, '../..'),

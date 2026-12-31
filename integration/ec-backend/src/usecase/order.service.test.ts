@@ -1,8 +1,8 @@
+import { HTTPException } from '@zeltjs/core';
 import { MemoryEventBusAdaptor } from '@zeltjs/eventbus';
 import type { TestTargetResult } from '@zeltjs/testing';
 import { createTestTarget } from '@zeltjs/testing';
 import { eq } from 'drizzle-orm';
-import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { DrizzleService } from '../infra/db/drizzle.service';

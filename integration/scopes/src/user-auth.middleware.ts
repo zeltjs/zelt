@@ -17,12 +17,8 @@ export type AuthenticatedUser = {
 // identity can read it back.
 @Middleware
 export class UserAuthMiddleware extends MiddlewareWithOptions<RoleAuthOptions> {
-  async use(
-    next: Next<AuthenticatedUser>,
-    opts = middlewareOptions(UserAuthMiddleware),
-  ): Promise<Response | undefined> {
-    await next({ id: `user-${opts.role}`, role: opts.role });
-    return undefined;
+  async use(next: Next<AuthenticatedUser>, opts = middlewareOptions(UserAuthMiddleware)) {
+    return next({ id: `user-${opts.role}`, role: opts.role });
   }
 }
 

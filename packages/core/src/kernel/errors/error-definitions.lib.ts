@@ -58,12 +58,10 @@ export const formatZeltAppConfigurationError = (
 export const formatZeltRouteConfigurationError = (
   ctx:
     | { reason: 'missing_path_param' | 'invalid_route'; paramName?: string }
-    | { reason: 'undeclared_route' | 'missing_route'; route: string },
+    | { reason: 'duplicate_route' | 'module_cycle'; route: string },
 ) => {
-  if (ctx.reason === 'undeclared_route')
-    return `Undeclared HTTP route in child router: ${ctx.route}`;
-  if (ctx.reason === 'missing_route')
-    return `Declared HTTP route missing from child router: ${ctx.route}`;
+  if (ctx.reason === 'duplicate_route') return `Duplicate HTTP route: ${ctx.route}`;
+  if (ctx.reason === 'module_cycle') return `Circular HTTP module: ${ctx.route}`;
   return ctx.reason === 'missing_path_param'
     ? `path parameter "${ctx.paramName}" is not defined`
     : 'Invalid route configuration';
@@ -97,7 +95,7 @@ export const formatZeltPluginConfigurationError = (
 ) => {
   if (ctx.reason === 'missing_entry') return `[${ctx.pluginName}] entry is required`;
   if (ctx.reason === 'app_not_found')
-    return `[${ctx.pluginName}] Could not find app with getMetadata() in ${ctx.details}`;
+    return `[${ctx.pluginName}] Could not find an HTTP blueprint in ${ctx.details}`;
   return `[${ctx.pluginName}] Invalid app configuration: ${ctx.details}`;
 };
 
@@ -131,11 +129,12 @@ export const formatZeltBodyTypeMismatchError = (ctx: { expected: string; actual:
   `Expected body type '${ctx.expected}' but received '${ctx.actual}'`;
 
 export const formatZeltInternalError = (ctx: {
-  reason: 'container_not_attached' | 'http_router_init_failed';
+  reason: 'container_not_attached' | 'http_router_init_failed' | 'http_non_error_thrown';
 }) =>
   match(ctx.reason)
     .with('container_not_attached', () => 'No DI container attached to this app')
-    .with('http_router_init_failed', () => 'HttpService createLocalRouter failed')
+    .with('http_non_error_thrown', () => 'HTTP handler threw a non-Error value')
+    .with('http_router_init_failed', () => 'HttpService createRouter failed')
     .exhaustive();
 
 export const coreErrorDefinitions = {

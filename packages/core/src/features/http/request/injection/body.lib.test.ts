@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../../../app';
 import { LifecycleManager, runInContext, ZeltContextNotAvailableError } from '../../../../kernel';
 import { http } from '../../http.feature';
-import { fromHonoMiddleware } from '../../middleware';
 import { Middleware } from '../../middleware/middleware.decorator';
+import type { Next } from '../../middleware/middleware.types';
 import { response } from '../../response';
-import { buildRoutes } from '../../routing';
+import { buildRoutes, resolveRoutes } from '../../routing';
 import { Controller } from '../../routing/controller.decorator';
 import { Get, Post } from '../../routing/http-method.decorator';
 import { requestContext } from '..';
@@ -400,7 +400,7 @@ describe('body source injection', () => {
       if (!runtime) {
         buildRoutes({
           hono,
-          controllers: [UnreadController],
+          routes: resolveRoutes(http({ controllers: [UnreadController] }).blueprint()),
           resolver: { get: (cls) => new cls() },
           lifecycle: new LifecycleManager(),
         });
@@ -431,16 +431,15 @@ describe('body source injection', () => {
     async (reader) => {
       @Middleware
       class DirectContextMiddleware {
-        async use(next: () => Promise<void>) {
+        async use(next: Next) {
           const ctx = requestContext();
-          const raw = ctx.req.raw;
+          const raw = ctx.request;
           expect(requestContext()).toBe(ctx);
           if (reader === 'json') expect(await raw.json()).toEqual({ name: 'Ada' });
           else if (reader === 'stream')
             expect(await new Response(raw.body).text()).toBe('{ "name": "Ada" }');
           else expect(await new Request(raw).json()).toEqual({ name: 'Ada' });
-          await next();
-          return undefined;
+          return next();
         }
       }
       @Controller('/')
@@ -470,25 +469,30 @@ describe('body source injection', () => {
     },
   );
 
-  it.each(['zelt', 'raw', 'hono', 'transfer', 'prototype'])(
+  it.each(['zelt', 'raw', 'transfer', 'prototype'])(
     'shares the body between a %s middleware and controller',
     async (mode) => {
       let middlewareBody: unknown;
-      const middleware = fromHonoMiddleware(async (ctx, next) => {
-        if (mode === 'transfer') middlewareBody = await new Request(ctx.req.raw).json();
-        else if (mode === 'prototype')
-          middlewareBody = await Request.prototype.json.call(ctx.req.raw);
-        else if (mode === 'raw') middlewareBody = await ctx.req.raw.json();
-        else if (mode === 'hono') middlewareBody = await ctx.req.json();
-        else middlewareBody = await request().body();
-        await next();
-        expect(await request().body()).toEqual(middlewareBody);
-      });
+      @Middleware
+      class ReadBody {
+        async use(next: Next, req = request()) {
+          if (mode === 'zelt') middlewareBody = await req.body();
+          else {
+            const raw = requestContext().request;
+            if (mode === 'transfer') middlewareBody = await new Request(raw).json();
+            else if (mode === 'prototype') middlewareBody = await Request.prototype.json.call(raw);
+            else middlewareBody = await raw.json();
+          }
+          const result = await next();
+          expect(await req.body()).toEqual(middlewareBody);
+          return result;
+        }
+      }
       @Controller('/')
       class BodyController {
         @Post('/')
         async handle() {
-          expect(requestContext().req.raw).toBe(raw);
+          expect(requestContext().request).toBe(raw);
           return { parsed: await request().body(), text: await request().bodyRaw() };
         }
       }
@@ -498,7 +502,7 @@ describe('body source injection', () => {
         headers: { 'Content-Type': 'application/json' },
       });
       const runtime = await createApp([
-        http({ controllers: [BodyController], middlewares: [middleware] }),
+        http({ controllers: [BodyController], middlewares: [ReadBody] }),
       ]).createRuntime();
       try {
         const response = await runtime.http.fetch(raw);

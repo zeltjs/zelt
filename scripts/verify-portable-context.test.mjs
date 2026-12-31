@@ -112,7 +112,7 @@ describe('portable context distribution', () => {
         class Value {
           async use(next, req = core.request()) {
             await Promise.resolve();
-            await next(req.queryParam('id'));
+            return next(req.queryParam('id'));
           }
         }
         core.Middleware(Value);

@@ -20,9 +20,8 @@ import { RequestIdService } from './request-id.service';
 // reaching into request-scoped storage itself.
 @Middleware
 export class RequestStateMiddleware {
-  async use(next: Next<RequestState>): Promise<Response | undefined> {
-    await next({ counter: 0, trace: [] });
-    return undefined;
+  async use(next: Next<RequestState>) {
+    return next({ counter: 0, trace: [] });
   }
 }
 

@@ -14,17 +14,28 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **core:** `HttpBlueprint.getChildren()` returns module references. Call
+  `child.blueprint()` to read its declaration. Pass the module reference
+  directly to `resolveRoutes()` and `collectControllers()`. Route ownership
+  follows the mounted reference even when multiple modules share a declaration.
+
+* **core:** `await next()` now returns an `HttpExecutionResult`. Read HTTP data
+  from `result.response` and return the result to preserve its error information.
+  Errors are handled at each middleware and controller boundary. The default
+  handler is internal. Replace child `prepare()` hooks with `runtimeFeatures()`
+  returning stable objects with a `realize(resolver)` method.
+
 * **di:** `inject(token, options)` is no longer part of the Zelt API. Code using
   needle-di options such as `{ optional: true }` through `inject()` should model
   the dependency explicitly instead of relying on optional injection.
 * **core:** `body`, `validated`, `pathParam`, `queryParam`, `header`, `cookie`,
   `ip`, `url`, `path`, and `method` injection functions are removed. Use the
   unified `request()` accessor instead.
-* **core:** `FunctionMiddleware` is removed in favor of `HonoMiddleware`.
-  `MiddlewareInstance.use()` now takes `(next, options?)` instead of
-  `(context, next, options)`; read the request via `requestContext()` inside
-  `use()` instead of a `context` parameter. Use the new `fromHonoMiddleware()`
-  to adapt a raw Hono middleware handler into a `MiddlewareClass`.
+* **core:** Write application middleware as Zelt classes with `use(next)`.
+  Return `next()`, a Web `Response`, or a Zelt `HttpReply`. Use `request()`
+  for request data and `withResponseHeaders(await next(), update)` for headers.
+  Raw Hono middleware and `fromHonoMiddleware()` are unsupported. Configure
+  the built-in CORS and SecureHeaders middleware through their Zelt configs.
 
 ## [0.5.0](https://github.com/zeltjs/zelt/compare/core-v0.4.0...core-v0.5.0) (2026-05-17)
 
@@ -38,6 +49,12 @@
 
 
 ### ⚠ BREAKING CHANGES
+
+* **core:** `await next()` now returns an `HttpExecutionResult`. Read HTTP data
+  from `result.response` and return the result to preserve its error information.
+  Errors are handled at each middleware and controller boundary. The default
+  handler is internal. Replace child `prepare()` hooks with `runtimeFeatures()`
+  returning stable objects with a `realize(resolver)` method.
 
 * **core:** MiddlewareInstance.use() signature now includes options parameter
 * **adapters:** onNode() and onCloudflareWorkers() now return Promise.
@@ -140,6 +157,12 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **core:** `await next()` now returns an `HttpExecutionResult`. Read HTTP data
+  from `result.response` and return the result to preserve its error information.
+  Errors are handled at each middleware and controller boundary. The default
+  handler is internal. Replace child `prepare()` hooks with `runtimeFeatures()`
+  returning stable objects with a `realize(resolver)` method.
+
 * **core:** MiddlewareInstance.use() signature now includes options parameter
 * **adapters:** onNode() and onCloudflareWorkers() now return Promise.
 * **core:** make createHttpApp sync with 2-phase initialization
@@ -240,6 +263,12 @@
 
 
 ### ⚠ BREAKING CHANGES
+
+* **core:** `await next()` now returns an `HttpExecutionResult`. Read HTTP data
+  from `result.response` and return the result to preserve its error information.
+  Errors are handled at each middleware and controller boundary. The default
+  handler is internal. Replace child `prepare()` hooks with `runtimeFeatures()`
+  returning stable objects with a `realize(resolver)` method.
 
 * **core:** MiddlewareInstance.use() signature now includes options parameter
 * **adapters:** onNode() and onCloudflareWorkers() now return Promise.
@@ -349,6 +378,12 @@
 
 
 ### ⚠ BREAKING CHANGES
+
+* **core:** `await next()` now returns an `HttpExecutionResult`. Read HTTP data
+  from `result.response` and return the result to preserve its error information.
+  Errors are handled at each middleware and controller boundary. The default
+  handler is internal. Replace child `prepare()` hooks with `runtimeFeatures()`
+  returning stable objects with a `realize(resolver)` method.
 
 * **core:** Error response format changed from { error: '...' } to { code: '...' }
 

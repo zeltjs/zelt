@@ -1,8 +1,8 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-
 import { Controller, createApp, Get, http } from '@zeltjs/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { GeneratorService } from './generator';
 
 import { hiddenController } from './generator/test/fixtures/aliased.controller';
 import type { HonoClientPluginOptions } from './plugin.lib';
@@ -76,6 +76,31 @@ describe('honoClientPlugin', () => {
     expect(output.match(/import type \{ PluginUserController \}/g)).toHaveLength(1);
   });
 
+  it('selects the mounted wrapper independently of its blueprint provider', async () => {
+    const delegated = {
+      path: commands.path,
+      blueprint: commands.blueprint,
+      featureClasses: commands.featureClasses,
+      runtimeFeatures: commands.runtimeFeatures,
+    };
+    const root = http({
+      path: '/api',
+      children: [delegated, http({ path: '/direct', children: [commands] })],
+    });
+    const service = new GeneratorService();
+    const options = { distDir: cwd };
+    const { http: published } = createApp([root]);
+    const all = await service.generateFromApp(published, options, root);
+    expect(all).toContain("Route<'GET', '/api/commands/users'");
+    expect(all).toContain("Route<'GET', '/api/direct/commands/users'");
+    const wrapped = await service.generateFromApp(published, options, delegated);
+    expect(wrapped).toContain("Route<'GET', '/api/commands/users'");
+    expect(wrapped).not.toContain('/direct/');
+    const direct = await service.generateFromApp(published, options, commands);
+    expect(direct).toContain("Route<'GET', '/api/direct/commands/users'");
+    expect(direct).not.toContain("'/api/commands/users'");
+  });
+
   it('generates every mount of a module mounted more than once', async () => {
     const remounted = createApp([
       http({ children: [commands, http({ path: '/v2', children: [commands] })] }),
@@ -93,6 +118,17 @@ describe('honoClientPlugin', () => {
     expect(output.match(/import type \{ PluginUserController \}/g)).toHaveLength(1);
   });
 
+  it('emits an empty route list for a mounted empty module', async () => {
+    const empty = http({});
+    await honoClientPlugin({ module: empty }).preBuild?.({
+      cwd,
+      build: {},
+      loadStaticApp: async () => createApp([http({ children: [commands, empty] })]),
+      registerGeneratedFile: () => undefined,
+    });
+    const output = await readFile(join(cwd, 'generated', 'app-type.ts'), 'utf8');
+    expect(output).toMatch(/BuildAppType<\[\s*\]>/);
+  });
   it('rejects a module that is not mounted in the app', async () => {
     const detached = http({ path: '/detached', controllers: [PluginUserController] });
     const other = createApp([http({ controllers: [] })]);
@@ -106,4 +142,24 @@ describe('honoClientPlugin', () => {
       }),
     ).rejects.toThrow('module has no controllers mounted');
   });
+});
+
+it('reports symbol routes only in selected client modules', async () => {
+  const key = Symbol('read');
+  @Controller('/items')
+  class Items {
+    @Get('/') [key]() {
+      return { id: 1 };
+    }
+  }
+  const symbols = http({ path: '/admin', controllers: [Items] });
+  const root = http({ path: '/api', children: [commands, symbols] });
+  const options = { distDir: resolve('.tmp') };
+  const service = new GeneratorService();
+  await expect(service.generateFromApp(root, options)).rejects.toThrow(
+    /GET \/api\/admin\/items.*Items.*Symbol\(read\)/,
+  );
+  await expect(service.generateFromApp(root, options, commands)).resolves.toContain(
+    '/api/commands/users',
+  );
 });

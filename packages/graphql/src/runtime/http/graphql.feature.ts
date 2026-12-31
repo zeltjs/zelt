@@ -1,15 +1,13 @@
 import type {
   ControllerClass,
-  HttpMountableCapabilities,
+  HttpBlueprint,
   HttpMountableFeatureModule,
-  HttpStaticCapabilities,
   ServiceResolver,
 } from '@zeltjs/core';
 import {
   Controller,
   captureContext,
   Get,
-  http,
   inject,
   LoggerService,
   Post,
@@ -74,7 +72,9 @@ export type GraphqlOptions = Pick<CreateGraphqlExecutorOptions, 'allowMultipleMu
   readonly schema?: GqlSchemaRef;
 };
 
-export type GraphqlChildOptions = HttpMountableFeatureModule;
+export type GraphqlChildOptions = HttpMountableFeatureModule & {
+  readonly realize: (resolver: ServiceResolver) => Promise<void>;
+};
 
 const toObject = (value: unknown): object | undefined => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
@@ -118,13 +118,15 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
     ...this.options.resolvers,
   ];
 
-  readonly blueprint = (): HttpStaticCapabilities => {
-    return http({ path: this.path, controllers: [this.controller] }).blueprint();
-  };
-
-  readonly realize = async (
-    runtimeContext: ServiceResolver,
-  ): Promise<HttpMountableCapabilities> => {
+  readonly blueprint = (): HttpBlueprint => ({
+    path: this.path,
+    getControllers: () => [this.controller],
+    getChildren: () => [],
+    getMiddlewares: () => [],
+    getErrorHandlers: () => [],
+  });
+  readonly runtimeFeatures = () => [this];
+  readonly realize = async (runtimeContext: ServiceResolver): Promise<void> => {
     const generatedRuntime = await this.resolveGraphqlRuntime(runtimeContext);
     const resolverInstances = new Map<string, object>();
     for (const resolver of this.options.resolvers) {
@@ -145,8 +147,6 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
       { captureCallbackErrors: true },
     );
     executions.set(await runtimeContext.get(this.controller), execution);
-
-    return http({ path: this.path, controllers: [this.controller] }).realize(runtimeContext);
   };
 
   /** @throws {Error} */

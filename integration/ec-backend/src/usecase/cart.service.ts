@@ -1,7 +1,6 @@
-import { Injectable, inject } from '@zeltjs/core';
+import { HTTPException, Injectable, inject } from '@zeltjs/core';
 import type { KVStore } from '@zeltjs/kv';
 import { MemoryKVAdaptor } from '@zeltjs/kv';
-import { HTTPException } from 'hono/http-exception';
 
 import { ProductService } from './product.service';
 

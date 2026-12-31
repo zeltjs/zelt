@@ -5,9 +5,9 @@
 import { relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import type { MiddlewareInput } from '@zeltjs/core';
+import type { HttpBlueprint, HttpModuleRef, MiddlewareInput, ResolvedRoute } from '@zeltjs/core';
 import consola from 'consola';
-import { custom, parse } from 'valibot';
+import { custom, is, parse } from 'valibot';
 
 import type {
   ZeltAuthorized,
@@ -77,26 +77,23 @@ const MiddlewareInputSchema = custom<MiddlewareInput>(
   'the recorded middleware is neither a class nor a bound middleware',
 );
 
-type BlueprintLike = {
-  readonly getControllers?: () => readonly AnyClass[];
-  readonly getMetadata?: () => {
-    readonly controllers: readonly {
-      readonly name: string;
-      readonly routes: readonly {
-        readonly method: string;
-        readonly fullPath: string;
-        readonly methodName: string;
-      }[];
-    }[];
-  };
-};
-
 type FeatureLike = {
   readonly featureClasses: () => readonly AnyClass[];
-  readonly globalMiddlewares?: () => readonly MiddlewareInput[];
-  readonly blueprint?: () => BlueprintLike;
+  readonly blueprint?: () => unknown;
 };
-
+const httpBlueprint = custom<HttpBlueprint>((value) =>
+  hasFunctions(value, ['getChildren', 'getControllers', 'getMiddlewares', 'getErrorHandlers']),
+);
+const featureModule = custom<{ blueprint: () => unknown }>((value) =>
+  hasFunctions(value, ['blueprint']),
+);
+const httpModule = custom<HttpModuleRef>(
+  (value) => is(featureModule, value) && is(httpBlueprint, value.blueprint()),
+);
+const httpApi = custom<Pick<typeof import('@zeltjs/core'), 'resolveRoutes'>>(
+  (value) => hasFunctions(value, ['resolveRoutes']),
+  'The app requires a core version with resolveRoutes',
+);
 type AppLike = {
   readonly features: readonly FeatureLike[];
   readonly configs?: readonly AnyClass[];
@@ -173,8 +170,8 @@ const positionOf = (
 };
 
 /** middlewares の要素は class 本体、または `{ middleware, options }` のラップ */
-const asClass = (entry: MiddlewareInput): AnyClass[] =>
-  typeof entry === 'function' ? [entry] : [entry.middleware];
+const middlewareClass = (entry: MiddlewareInput): AnyClass =>
+  typeof entry === 'function' ? entry : entry.middleware;
 
 const middlewareEntriesOf = (props: object): readonly MiddlewareInput[] => {
   const record: { decorator?: unknown; middlewares?: unknown } = props;
@@ -206,8 +203,7 @@ const usesFromProps = async (
   const uses: ZeltMiddlewareUse[] = [];
   for (const prop of props) {
     for (const entry of middlewareEntriesOf(prop)) {
-      const middleware = asClass(entry)[0];
-      const located = middleware === undefined ? null : await locate(ctx, middleware);
+      const located = await locate(ctx, middlewareClass(entry));
       uses.push({
         target: located?.ref ?? null,
         on: target,
@@ -356,64 +352,51 @@ const collectClasses = async (
   return { classes, located };
 };
 
-type ControllerInfo = NonNullable<
-  ReturnType<NonNullable<BlueprintLike['getMetadata']>>
->['controllers'][number];
+const declaredClasses = (node: HttpBlueprint): AnyClass[] => [
+  ...node.getMiddlewares().map(middlewareClass),
+  ...node.getErrorHandlers(),
+  ...node.getChildren().flatMap((child) => declaredClasses(child.blueprint())),
+];
 
-const routesOfController = (ref: ZeltClassRef, info: ControllerInfo): ZeltRoute[] =>
-  info.routes.map((route) => ({
-    controller: ref,
-    methodName: route.methodName,
-    method: route.method,
-    fullPath: route.fullPath,
-  }));
-
-/** blueprint は controller の class と metadata を同じ順で作る。名前では結ばない(付録D) */
-const controllerRefOf = (
-  cls: AnyClass | undefined,
-  info: ControllerInfo,
-  located: ReadonlyMap<AnyClass, Located>,
-): ZeltClassRef | undefined => {
-  if (cls === undefined || cls.name !== info.name) return undefined;
-  return located.get(cls)?.ref;
-};
-
-/** http 以外の feature は controller を持たないので、どちらも空になる */
-const controllersOf = (
-  feature: FeatureLike,
-): {
-  readonly controllers: readonly AnyClass[];
-  readonly metadata: readonly ControllerInfo[];
-} => {
-  const blueprint = feature.blueprint?.();
-  if (blueprint === undefined) return { controllers: [], metadata: [] };
-  return {
-    controllers: blueprint.getControllers?.() ?? [],
-    metadata: blueprint.getMetadata?.().controllers ?? [],
-  };
-};
-
-const routesOfFeature = (
+const inspectRoute = (
   ctx: Context,
-  feature: FeatureLike,
+  route: ResolvedRoute,
   located: ReadonlyMap<AnyClass, Located>,
 ): ZeltRoute[] => {
-  const { controllers, metadata } = controllersOf(feature);
-  const routes: ZeltRoute[] = [];
-  for (const [index, info] of metadata.entries()) {
-    const ref = controllerRefOf(controllers[index], info, located);
-    if (ref === undefined) {
-      note(ctx, 'zelt-controller-unresolved', `${info.name} is not the controller at ${index}`);
-      continue;
-    }
-    routes.push(...routesOfController(ref, info));
+  const ref = located.get(route.controller)?.ref;
+  if (!ref || typeof route.methodName !== 'string') {
+    note(ctx, 'zelt-controller-unresolved', `${route.controller.name}.${String(route.methodName)}`);
+    return [];
   }
-  return routes;
+  const refs = (cls: AnyClass) => {
+    const found = located.get(cls)?.ref;
+    return found ? [found] : [];
+  };
+  const meta = ctx.inspect.getClassMetadata(route.controller);
+  if (!meta) return [];
+  const enabled = (props: readonly object[], inputs: readonly MiddlewareInput[]) =>
+    props.flatMap(middlewareEntriesOf).flatMap((input, i) => (inputs.includes(input) ? [i] : []));
+  return [
+    {
+      controller: ref,
+      methodName: route.methodName,
+      method: route.method,
+      fullPath: route.fullPath,
+      scopes: route.scopes.map((scope) => ({
+        path: scope.path,
+        middlewares: scope.middlewares.map(
+          (input) => located.get(middlewareClass(input))?.ref ?? null,
+        ),
+        errorHandlers: scope.errorHandlers.flatMap(refs),
+      })),
+      controllerUses: enabled(meta.props, route.controllerMiddlewares),
+      methodUses: enabled(
+        meta.methods.filter((m) => m.name === route.methodName).flatMap((m) => m.props),
+        route.methodMiddlewares,
+      ),
+    },
+  ];
 };
-
-const middlewareClassesOf = (feature: FeatureLike): AnyClass[] =>
-  (feature.globalMiddlewares?.() ?? []).flatMap(asClass);
-
 // ─── 入口 ───
 
 /** @throws {Error} from zelt-inspect-resolve.lib.ts:esmEntryUrlFrom */
@@ -463,14 +446,15 @@ const inspectApplication = async (request: ZeltInspectRequest): Promise<ZeltInsp
     diagnostics: [],
   };
   const featureClasses = app.features.flatMap((feature) => feature.featureClasses());
-  const appMiddlewares = app.features.flatMap(middlewareClassesOf);
-  const configs = app.configs ?? [];
-  // 全 route の前を通るのは app が feature に書いた middlewares だけ。
-  // core が router ごとに先に登録するものは app のコードに現れないので運ばない
-  const globalClasses = appMiddlewares;
-  const registeredClasses = [...featureClasses, ...appMiddlewares, ...configs];
-
-  const { classes, located } = await collectClasses(ctx, [...registeredClasses, ...globalClasses]);
+  const roots: HttpModuleRef[] = app.features.filter((feature) => is(httpModule, feature));
+  const { resolveRoutes } = parse(httpApi, await importFromApp(appFile, '@zeltjs/core', '.'));
+  const routes = roots.flatMap(resolveRoutes);
+  const registeredClasses = [
+    ...featureClasses,
+    ...roots.flatMap((root) => declaredClasses(root.blueprint())),
+    ...(app.configs ?? []),
+  ];
+  const { classes, located } = await collectClasses(ctx, registeredClasses);
   const refOfClass = (cls: AnyClass): ZeltClassRef[] => {
     const found = located.get(cls);
     return found === undefined ? [] : [found.ref];
@@ -479,9 +463,9 @@ const inspectApplication = async (request: ZeltInspectRequest): Promise<ZeltInsp
     applicationId: request.applicationId,
     app: request.app,
     registered: uniqueRefs(registeredClasses.flatMap(refOfClass)),
-    globalMiddlewares: uniqueRefs(globalClasses.flatMap(refOfClass)),
+
     classes,
-    routes: app.features.flatMap((feature) => routesOfFeature(ctx, feature, located)),
+    routes: routes.flatMap((route) => inspectRoute(ctx, route, located)),
     diagnostics: ctx.diagnostics,
   };
 };

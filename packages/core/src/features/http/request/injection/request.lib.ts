@@ -1,8 +1,9 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import { getCookie } from 'hono/cookie';
+import { parse } from 'hono/utils/cookie';
+import { getPathNoStrict, getQueryParam, getQueryParams } from 'hono/utils/url';
 import { captureContext } from '../../../../kernel';
-
 import type { ValidationIssue } from '../../error/error.types';
+
 import { UnsupportedMediaTypeException } from '../../http.exceptions';
 import {
   AsyncValidationUnsupportedException,
@@ -10,8 +11,8 @@ import {
 } from '../validated.exceptions';
 import type { ValidationIssueOf } from '../validation-issue.types';
 import { bodyRaw, getBody } from './body.lib';
-import { getHonoContext } from './hono-context.lib';
 import { pathParam } from './path-param.lib';
+import { getRequestContext } from './request-context-store.lib';
 import { resolveClientIp } from './resolve-client-ip.lib';
 
 declare const __zeltRequestBodyBrand: unique symbol;
@@ -138,7 +139,8 @@ export function request<Schema extends StandardSchemaV1>(
   schema?: Schema,
   opts?: RequestOptions,
 ): RequestAccessorBase<unknown> {
-  const ctx = getHonoContext();
+  const { request: raw } = getRequestContext();
+
   const captured = captureContext();
   const bodySchema = schema ?? anySchema;
   const target: ValidationTarget = opts?.target ?? 'json';
@@ -160,14 +162,23 @@ export function request<Schema extends StandardSchemaV1>(
       return await captured.run(bodyRaw);
     },
     pathParam: (name: string) => captured.run(() => pathParam(name)),
-    queryParam: (name: string) => ctx.req.query(name),
-    queryParams: (name: string) => ctx.req.queries(name) ?? [],
-    header: (name: string) => ctx.req.header(name),
-    cookie: (name: string) => getCookie(ctx, name),
-    ip: () => resolveClientIp(ctx),
-    url: () => ctx.req.url,
-    path: () => ctx.req.path,
-    method: () => ctx.req.method,
+    queryParam: (name: string) => {
+      const value = getQueryParam(raw.url, name);
+      return typeof value === 'string' ? value : undefined;
+    },
+    queryParams: (name: string) => {
+      const values = getQueryParams(raw.url, name);
+      return Array.isArray(values) ? values : [];
+    },
+    header: (name: string) => raw.headers.get(name) ?? undefined,
+    cookie: (name: string) => {
+      const cookie = raw.headers.get('Cookie');
+      return cookie ? parse(cookie, name)[name] : undefined;
+    },
+    ip: () => resolveClientIp(raw.headers),
+    url: () => raw.url,
+    path: () => getPathNoStrict(raw),
+    method: () => raw.method,
   };
   return accessor;
 }

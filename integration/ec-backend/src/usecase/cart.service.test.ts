@@ -1,8 +1,8 @@
+import { HTTPException } from '@zeltjs/core';
 import type { Defined, KVAdaptor, KVStore, SetOptions } from '@zeltjs/kv';
 import { MemoryKVAdaptor } from '@zeltjs/kv';
 import type { TestTargetResult } from '@zeltjs/testing';
 import { createTestTarget } from '@zeltjs/testing';
-import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Product } from '../infra/db/schema';

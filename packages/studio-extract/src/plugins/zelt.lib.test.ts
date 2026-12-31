@@ -34,16 +34,16 @@ export class CorsConfig {
   readonly origin: string[] = [];
 }
 export class CorsMiddleware {
-  async use(next: () => Promise<void>): Promise<void> {
-    await next();
+  async use(next: () => Promise<{response:Response}>) {
+    return next();
   }
 }
 export class RateLimitMiddleware {
   static with(options: unknown): unknown {
     return options;
   }
-  async use(next: () => Promise<void>): Promise<void> {
-    await next();
+  async use(next: () => Promise<{response:Response}>) {
+    return next();
   }
 }
 export const RateLimit = (options: unknown) => UseMiddleware(RateLimitMiddleware.with(options));
@@ -114,8 +114,8 @@ import { Middleware } from '@zeltjs/core';
 
 @Middleware
 export class AuditMiddleware {
-  async use(next: () => Promise<void>): Promise<void> {
-    await next();
+  async use(next: () => Promise<{response:Response}>) {
+    return next();
   }
 }
 `,
@@ -320,7 +320,7 @@ const inspection: ZeltInspection = {
   applicationId: 'test',
   app: { filePath: 'app/app.ts', exportName: 'app' },
   registered: [CONTROLLER, BUS, HANDLERS, AUDIT, EC_CONFIG],
-  globalMiddlewares: [AUDIT],
+
   classes: [
     {
       ref: CONTROLLER,
@@ -412,9 +412,33 @@ const inspection: ZeltInspection = {
     },
   ],
   routes: [
-    { controller: CONTROLLER, methodName: 'list', method: 'GET', fullPath: '/api/things' },
-    { controller: CONTROLLER, methodName: 'detail', method: 'GET', fullPath: '/api/things/:id' },
-    { controller: CONTROLLER, methodName: 'create', method: 'POST', fullPath: '/api/things' },
+    {
+      scopes: [{ path: '/', middlewares: [AUDIT], errorHandlers: [] }],
+      controllerUses: [0],
+      methodUses: [],
+      controller: CONTROLLER,
+      methodName: 'list',
+      method: 'GET',
+      fullPath: '/api/things',
+    },
+    {
+      scopes: [{ path: '/', middlewares: [AUDIT], errorHandlers: [] }],
+      controllerUses: [0],
+      methodUses: [],
+      controller: CONTROLLER,
+      methodName: 'detail',
+      method: 'GET',
+      fullPath: '/api/things/:id',
+    },
+    {
+      scopes: [{ path: '/', middlewares: [null, AUDIT], errorHandlers: [] }],
+      controllerUses: [0],
+      methodUses: [0],
+      controller: CONTROLLER,
+      methodName: 'create',
+      method: 'POST',
+      fullPath: '/api/things',
+    },
   ],
   diagnostics: [],
 };
@@ -480,8 +504,8 @@ describe('blueprintMaterials', () => {
     const orders = materials.flatMap((material) =>
       material.kind === 'relation' && material.relation === 'middleware' ? [material.order] : [],
     );
-    // list / detail は app(0) → class(1)、create はそのあとに method(2)
-    expect(orders).toEqual([0, 1, 0, 1, 0, 1, 2]);
+    // create の先頭は参照を解決できなくても実行順に含める。
+    expect(orders).toEqual([0, 1, 0, 1, 1, 2, 3]);
   });
 
   it('leaves the middleware core registers on its own out of the map', () => {

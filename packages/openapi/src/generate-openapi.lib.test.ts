@@ -1,10 +1,12 @@
-import { resolve } from 'node:path';
-
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { Controller, createApp, Get, http } from '@zeltjs/core';
 import type { MethodInfo, TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
 import type { ControllerRouteInfo, RouteInfo } from './generate-openapi.lib';
-import { buildResponseSchemaFromTypeInfo } from './generate-openapi.lib';
+import { buildResponseSchemaFromTypeInfo, generateOpenApi } from './generate-openapi.lib';
+import { ReplyController as AlternateReply } from './test/fixtures/alternate-reply.controller';
 import { ReplyController } from './test/fixtures/reply.controller';
 
 const controller: ControllerRouteInfo = { basePath: '/items', name: 'Items', routes: [] };
@@ -172,3 +174,64 @@ describe('OpenAPI response contracts', () => {
     });
   });
 });
+
+it('keeps distinct response schemas for same-named controllers at different mounts', async () => {
+  const root = resolve(__dirname, '../../../.tmp');
+  await mkdir(root, { recursive: true });
+  const distDir = await mkdtemp(join(root, 'openapi-'));
+  const app = createApp([
+    http({
+      path: '/api',
+      children: [
+        http({ path: '/new', controllers: [AlternateReply] }),
+        http({ path: '/existing', controllers: [ReplyController] }),
+      ],
+    }),
+  ]);
+  try {
+    await generateOpenApi(app.http, { distDir, tsconfig: resolve(__dirname, '../tsconfig.json') });
+    const doc: unknown = JSON.parse(await readFile(join(distDir, 'openapi.json'), 'utf8'));
+    expect(doc).toMatchObject({
+      paths: {
+        '/api/new/reply/{id}': { get: { responses: { 201: expect.anything() } } },
+        '/api/existing/reply/{id}': {
+          get: { responses: { 200: expect.anything(), 404: expect.anything() } },
+        },
+      },
+    });
+    const runtime = await app.createRuntime();
+    try {
+      const result = await runtime.http.request('/api/new/reply/42');
+      expect(result.status).toBe(201);
+      expect(await result.json()).toEqual({ created: true });
+    } finally {
+      await runtime.shutdown();
+    }
+  } finally {
+    await rm(distDir, { recursive: true, force: true });
+  }
+}, 30000);
+
+it('reports symbol routes instead of publishing incomplete OpenAPI paths', async () => {
+  const action = Symbol('action');
+  @Controller('/items')
+  class Items {
+    @Get('/current') [action]() {
+      return { id: 1 };
+    }
+  }
+  const root = resolve(__dirname, '../../../.tmp');
+  await mkdir(root, { recursive: true });
+  const distDir = await mkdtemp(join(root, 'openapi-'));
+  try {
+    const api = http({ path: '/api', controllers: [Items] });
+    await expect(
+      generateOpenApi(api, {
+        distDir,
+        tsconfig: resolve(__dirname, '../tsconfig.json'),
+      }),
+    ).rejects.toThrow(/GET \/api\/items\/current.*Items.*Symbol\(action\)/);
+  } finally {
+    await rm(distDir, { recursive: true, force: true });
+  }
+}, 30000);

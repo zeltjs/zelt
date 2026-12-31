@@ -3,8 +3,7 @@ import { Middleware } from '@zeltjs/core';
 
 @Middleware
 export class AuthMiddleware {
-  async use(next: Next): Promise<Response | undefined> {
-    await next();
-    return undefined;
+  async use(next: Next) {
+    return next();
   }
 }

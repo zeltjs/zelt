@@ -1,4 +1,3 @@
-export { HTTPException } from 'hono/http-exception';
 export type {
   App,
   App as FeatureApp,
@@ -9,6 +8,7 @@ export type {
   ReservedAppKey,
   ReservedAppProperties,
   RuntimeApp,
+  RuntimeFeature,
   RuntimeShutdownOptions,
   ValidFeatures,
 } from './app';
@@ -113,6 +113,7 @@ export type {
   VariadicDef,
 } from './features/command/input/command-schema.types';
 export { args } from './features/command/input/injection';
+
 export type {
   ErrorBody,
   InternalErrorBody,
@@ -120,16 +121,17 @@ export type {
   ValidationIssue,
 } from './features/http/error/error.types';
 export { ErrorHandler } from './features/http/error/error-handler.decorator';
-export type { HttpMetadata } from './features/http/http.service';
 export type {
   ControllerClass,
+  HttpBlueprint,
   HttpChildOptions,
   HttpModuleOptions,
+  HttpModuleRef,
   HttpMountableRouter,
   HttpOptions,
 } from './features/http/http.types';
 export type { MiddlewareOptionsClass, MiddlewareOptionsOf } from './features/http/middleware';
-export { fromHonoMiddleware, MiddlewareWithOptions } from './features/http/middleware';
+export { MiddlewareWithOptions } from './features/http/middleware';
 // HTTP primitives
 export type { AuthRoles, AuthUser } from './features/http/middleware/auth';
 export { currentRoles, currentUser, setUser } from './features/http/middleware/auth';
@@ -142,10 +144,12 @@ export type {
   BoundMiddleware,
   ErrorHandlerClass,
   ErrorHandlerInstance,
+  ErrorHandlerResult,
   MiddlewareClass,
   MiddlewareIdentifier,
   MiddlewareInput,
   MiddlewareInstance,
+  MiddlewareOutput,
   MiddlewareResult,
   Next,
   RequestContext,
@@ -175,19 +179,19 @@ export type {
 } from './features/http/request/validated.types';
 export type {
   CookieOptions,
+  HttpExecutionResult,
   HttpReply,
   HttpReplyFormat,
   HttpStatusCode,
   ResponseBuilder,
-  ResponseHeadersAccessor,
   TypedResponse,
   ZeltSSEMessage,
   ZeltSSEWriter,
   ZeltStreamWriter,
 } from './features/http/response';
-export { response, responseHeaders } from './features/http/response';
-export type { ControllerRouteInfo, HttpMethod, RouteInfo } from './features/http/routing';
-export { getControllerMetadata } from './features/http/routing';
+export { response, withResponseHeaders } from './features/http/response';
+export type { HttpMethod, ResolvedRoute, RouteScope } from './features/http/routing';
+export { collectControllers, getControllerMetadata, resolveRoutes } from './features/http/routing';
 export { Controller } from './features/http/routing/controller.decorator';
 export { Delete, Get, Patch, Post, Put } from './features/http/routing/http-method.decorator';
 export type { HttpServerCapabilities } from './features/http-server/http-server.feature';
@@ -211,6 +215,7 @@ export type { CoreErrorContextMap, HttpExceptionClass } from './kernel/errors';
 // Errors
 export {
   defineHttpException,
+  HTTPException,
   ZeltAppConfigurationError,
   ZeltCommandArgumentError,
   ZeltCommandExecutionError,

@@ -1,8 +1,8 @@
 import { JwtService } from '@zeltjs/auth-jwt';
+import { HTTPException } from '@zeltjs/core';
 import type { TestTargetResult } from '@zeltjs/testing';
 import { createTestTarget } from '@zeltjs/testing';
 import { eq } from 'drizzle-orm';
-import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { EcJwtConfig } from '../config/ec-jwt.config';

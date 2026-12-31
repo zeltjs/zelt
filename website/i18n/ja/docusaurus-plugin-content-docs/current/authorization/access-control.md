@@ -101,7 +101,7 @@ class ContentController {
 
 ```typescript
 import { Controller, Authorized, Get, currentRoles } from '@zeltjs/core';
-import { HTTPException } from 'hono/http-exception';
+import { HTTPException } from '@zeltjs/core';
 // ---cut---
 @Controller('/content')
 class ContentController {
@@ -179,44 +179,20 @@ class ApiController {
 
 ### エラーメッセージをカスタマイズする {#customizing-error-messages}
 
-エラーハンドラーでauthorizationのエラーを処理します。
+認可の拒否は 401 または 403 の応答です。メッセージを変えるには、対象のルートに次のミドルウェアを適用します。
 
 ```typescript
-import { createApp, Controller, Get, Authorized, HTTPException, type RequestContext, http } from '@zeltjs/core';
+import { Middleware, response, type Next } from '@zeltjs/core';
 
-@Controller('/dashboard')
-class DashboardController {
-  @Authorized() @Get('/')
-  index() { return { stats: [] }; }
+@Middleware
+class AuthorizationMessages {
+  async use(next: Next) {
+    const result = await next();
+    if (result.response.status === 401) return response().status(401).json({ error: 'Please log in' });
+    if (result.response.status === 403) return response().status(403).json({ error: 'Access denied' });
+    return result;
+  }
 }
-
-@Controller('/admin')
-class AdminController {
-  @Authorized(['admin']) @Get('/users')
-  listUsers() { return { users: [] }; }
-}
-// ---cut---
-const app = createApp([http({
-    controllers: [DashboardController, AdminController],
-    // @ts-expect-error shorthand error handler example
-    onError: (error: Error, c: RequestContext) => {
-      if (error instanceof HTTPException) {
-        if (error.status === 401) {
-          return c.json({
-            error: 'Please log in to continue',
-            loginUrl: '/auth/login',
-          }, 401);
-        }
-        if (error.status === 403) {
-          return c.json({
-            error: 'You do not have permission to access this resource',
-            requiredRoles: error.message,
-          }, 403);
-        }
-      }
-      throw error;
-    },
-  })]);
 ```
 
 ## よくあるパターン {#common-patterns}
@@ -263,7 +239,7 @@ class PostController {
 ```typescript
 import { Controller, Authorized, Put, Injectable, inject, currentUser, currentRoles } from '@zeltjs/core';
 import { request } from '@zeltjs/core';
-import { HTTPException } from 'hono/http-exception';
+import { HTTPException } from '@zeltjs/core';
 import * as v from 'valibot';
 
 const UpdateSchema = v.object({ title: v.string(), content: v.string() });
@@ -309,7 +285,7 @@ hierarchy内のいずれかのroleをチェックします。
 
 ```typescript
 import { Controller, Authorized, Put, currentRoles } from '@zeltjs/core';
-import { HTTPException } from 'hono/http-exception';
+import { HTTPException } from '@zeltjs/core';
 // ---cut---
 const isEditor = (roles: readonly string[]) =>
   roles.some(r => ['admin', 'editor'].includes(r));
@@ -333,7 +309,7 @@ class PostController {
 
 ```typescript
 import { Controller, Delete, Authorized, Injectable, inject, request, currentUser, currentRoles } from '@zeltjs/core';
-import { HTTPException } from 'hono/http-exception';
+import { HTTPException } from '@zeltjs/core';
 
 type Post = { isPublic: boolean; authorId: string };
 type User = { id: string };
@@ -425,12 +401,11 @@ import { createApp, Controller, Get, Authorized, Middleware, request, setUser, t
 
 @Middleware
 class MockAuthMiddleware {
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()) {
     if (req.header('X-Test-User')) {
       setUser({ id: '123', name: 'Test' }, ['user']);
     }
-    await next();
-    return undefined;
+    return next();
   }
 }
 
@@ -457,13 +432,12 @@ import { createApp, Controller, Get, Authorized, Middleware, request, setUser, t
 
 @Middleware
 class MockRoleMiddleware {
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()) {
     const role = req.header('X-Test-Role');
     if (role) {
       setUser({ id: '123', name: 'Test' }, [role]);
     }
-    await next();
-    return undefined;
+    return next();
   }
 }
 

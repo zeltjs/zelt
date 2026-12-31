@@ -22,10 +22,9 @@ describe('middlewareOptions', () => {
 
     @Middleware
     class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next) {
         seen.push(middlewareOptions(RateLimitMiddleware));
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -55,10 +54,9 @@ describe('middlewareOptions', () => {
 
     @Middleware
     class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next) {
         seen.push(middlewareOptions(RateLimitMiddleware));
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -112,11 +110,11 @@ describe('middlewareOptions', () => {
 
     @Middleware
     class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next) {
         seenBefore.push(middlewareOptions(RateLimitMiddleware));
-        await next();
+        const result = await next();
         seenAfter.push(middlewareOptions(RateLimitMiddleware));
-        return undefined;
+        return result;
       }
     }
 
@@ -160,9 +158,8 @@ describe('middlewareOptions', () => {
 
   it('throws a named error with a resolution hint when the class was never bound via .with()', () => {
     class UnboundMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response | undefined> {
-        await next();
-        return undefined;
+      async use(next: Next) {
+        return next();
       }
     }
 
@@ -177,9 +174,8 @@ describe('middlewareOptions', () => {
 
   it('throws ZeltContextNotAvailableError when called outside entry execution', () => {
     class SomeMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response | undefined> {
-        await next();
-        return undefined;
+      async use(next: Next) {
+        return next();
       }
     }
 
@@ -197,13 +193,9 @@ describe('middlewareOptions', () => {
       // in middleware-with-options.lib.ts) — requiring it here would make TS
       // resolve this very use() signature while checking that constraint,
       // which is circular.
-      async use(
-        next: Next,
-        opts = middlewareOptions(RateLimitMiddleware),
-      ): Promise<Response | undefined> {
+      async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)) {
         seen.push(opts);
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -230,9 +222,8 @@ describe('middlewareOptions', () => {
 
   it('infers the options type from the concrete subclass', () => {
     class _RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
-      async use(next: Next): Promise<Response | undefined> {
-        await next();
-        return undefined;
+      async use(next: Next) {
+        return next();
       }
     }
 

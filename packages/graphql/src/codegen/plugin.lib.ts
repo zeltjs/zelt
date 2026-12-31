@@ -3,7 +3,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { extname, relative, resolve, sep } from 'node:path';
 import type { PrebuiltContribution, ZeltPlugin } from '@zeltjs/cli';
 import { GENERATED_FILE_HEADER_MARKER } from '@zeltjs/cli';
-import type { ControllerClass, HttpStaticCapabilities } from '@zeltjs/core';
+import type { ControllerClass, HttpModuleRef } from '@zeltjs/core';
+import { collectControllers } from '@zeltjs/core';
 import { clearProgramCache } from '@zeltjs/decorator-metadata/inspect';
 import type { GqlSchemaRef } from '../authoring/graphql.decorator';
 import { GRAPHQL_FEATURE_KEY, getGraphqlControllerMetadata } from '../runtime/http/graphql.feature';
@@ -22,7 +23,7 @@ import {
 } from './schema-first/manifest/main';
 
 type HttpStaticApp = {
-  readonly http: Pick<HttpStaticCapabilities, 'getControllers'>;
+  readonly http: HttpModuleRef;
 };
 
 export type GraphqlPrebuiltContribution = PrebuiltContribution;
@@ -368,12 +369,12 @@ const generateResolverChecksForSchemaFirstEndpoints = async (
 
 /** @throws {Error | UnsupportedTypeScriptVersionError} */
 export const generateGraphqlSdl = async (
-  app: Pick<HttpStaticCapabilities, 'getControllers'>,
+  app: HttpModuleRef,
   options: GenerateGraphqlSdlOptions,
 ): Promise<GenerateGraphqlSdlResult> => {
   // A dev rebuild must inspect current types, even when resolver JavaScript is unchanged.
   clearProgramCache(resolve(options.tsconfig ?? 'tsconfig.json'));
-  const endpoints = collectGraphqlEndpoints(app.getControllers());
+  const endpoints = collectGraphqlEndpoints(collectControllers(app));
   assertUniqueGraphqlEndpointKeys(endpoints);
 
   const written = await writeGraphqlEndpointModules(endpoints, options);

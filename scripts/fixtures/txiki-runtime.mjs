@@ -26,7 +26,7 @@ const prepared = await prepareTxikiRequest(new Request('http://localhost/body', 
 const copy = prepared.clone();
 check(await copy.text() === 'independent' && await prepared.text() === 'independent', 'Request clones must be independently readable');
 
-const definition = createApp([http({ controllers: [Endpoint] }), http({ name: 'admin', controllers: [Endpoint] }), tinyjsBridge()]);
+const definition = createApp([http({ controllers: [Endpoint] }), http({ name: 'admin', controllers: [Endpoint] }), tinyjsBridge()], { contextMode: 'sync' });
 const desktop = await onTinyjs(definition);
 const nativeBridge = desktop.tinyjsBridge.create(new Map([['http', desktop.http], ['admin', desktop.admin]]));
 const overridden = await desktop.http.request(new Request('http://localhost/api/override'), {
@@ -69,6 +69,6 @@ nativeDone();
 await native.done;
 check(stopped, 'Native lifetime completed before runtime shutdown');
 
-const httpApp = await onTxiki(createApp([...definition.features, httpServer()]));
+const httpApp = await onTxiki(createApp([...definition.features, httpServer()], { contextMode: 'sync' }));
 const server = await httpApp.httpServer.listen(httpApp.http, { port: 0 });
 console.log(JSON.stringify({ event: 'ready', port: server.address.port, bridgeRequests: results.length }));

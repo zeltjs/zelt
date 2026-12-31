@@ -1,9 +1,8 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { JwtService } from '@zeltjs/auth-jwt';
-import { Injectable, inject } from '@zeltjs/core';
+import { HTTPException, Injectable, inject } from '@zeltjs/core';
 import { eq } from 'drizzle-orm';
-import { HTTPException } from 'hono/http-exception';
 import type { RegisterInput } from '../domain/auth.schema';
 import { DrizzleService } from '../infra/db/drizzle.service';
 import { users } from '../infra/db/schema';

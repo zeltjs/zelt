@@ -1,10 +1,8 @@
-import type { Context } from 'hono';
-
-export const resolveClientIp = (c: Context): string | undefined => {
+export const resolveClientIp = (headers: Headers): string | undefined => {
   return (
-    c.req.header('cf-connecting-ip') ??
-    c.req.header('x-real-ip') ??
-    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ??
+    headers.get('cf-connecting-ip') ??
+    headers.get('x-real-ip') ??
+    headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
     undefined
   );
 };

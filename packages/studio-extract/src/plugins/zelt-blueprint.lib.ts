@@ -16,6 +16,7 @@ import type {
   ZeltInspection,
   ZeltMiddlewareUse,
   ZeltPosition,
+  ZeltRoute,
 } from './zelt-inspect-protocol';
 
 /**
@@ -174,10 +175,21 @@ type RouteSite = {
  * controller の `@UseMiddleware` → method の `@UseMiddleware` → `@Authorized` の順に
  * 登録される(http.service.ts と routing/route-builder.lib.ts)。
  */
-const chainOf = (input: BlueprintInput, site: RouteSite, appId: string): readonly ChainEntry[] => [
-  ...input.inspection.globalMiddlewares.map((ref) => globalEntry(input, ref, appId)),
-  ...usesOn(site.cls, null).map((use) => useEntry(input, site.controller.id, use)),
-  ...usesOn(site.cls, site.methodName).map((use) => useEntry(input, site.method.id, use)),
+const chainOf = (
+  input: BlueprintInput,
+  site: RouteSite,
+  appId: string,
+  route: ZeltRoute,
+): readonly ChainEntry[] => [
+  ...route.scopes
+    .flatMap((scope) => scope.middlewares)
+    .map((ref) => (ref === null ? { to: null, site: null } : globalEntry(input, ref, appId))),
+  ...usesOn(site.cls, null)
+    .filter((_, i) => route.controllerUses.includes(i))
+    .map((use) => useEntry(input, site.controller.id, use)),
+  ...usesOn(site.cls, site.methodName)
+    .filter((_, i) => route.methodUses.includes(i))
+    .map((use) => useEntry(input, site.method.id, use)),
   ...site.cls.authorized
     .filter((authorized) => authorized.methodName === site.methodName)
     .map(
@@ -244,7 +256,7 @@ const routeMaterials = (
         path: route.fullPath,
         evidence: evidenceOf(method),
       },
-      ...chainMaterials(input, method.id, chainOf(input, site, appId)),
+      ...chainMaterials(input, method.id, chainOf(input, site, appId, route)),
     );
   }
   return materials;

@@ -1,8 +1,10 @@
-import { Injectable } from '@zeltjs/core';
+import type { HttpModuleRef } from '@zeltjs/core';
+import { Injectable, ZeltPluginConfigurationError } from '@zeltjs/core';
 import { describeControllerSourceError, resolveControllerSources } from './controller-sources.lib';
 import { emitAppType } from './emit.lib';
 import { ZeltHonoClientGenerationError } from './generator.errors';
-import type { GenerateOptions, HttpAppLike } from './generator.types';
+import type { GenerateOptions, HttpAppLike, HttpMetadata } from './generator.types';
+import { selectModuleControllers } from './module-selection.lib';
 import type { PortableEmitError } from './portable-app-type-emitter.service';
 import { PortableAppTypeEmitterService } from './portable-app-type-emitter.service';
 
@@ -10,10 +12,28 @@ import { PortableAppTypeEmitterService } from './portable-app-type-emitter.servi
 export class GeneratorService {
   private readonly portableEmitter = new PortableAppTypeEmitterService();
 
+  /** @throws {ZeltPluginConfigurationError | ZeltRouteConfigurationError | ZeltDecoratorUsageError | ZeltHonoClientGenerationError} */
+  async generateFromApp(
+    app: HttpAppLike,
+    options: GenerateOptions,
+    module?: HttpModuleRef,
+  ): Promise<string> {
+    const result = selectModuleControllers(app, module);
+    if (!result.ok)
+      throw new ZeltPluginConfigurationError({
+        pluginName: 'hono-client',
+        reason: 'invalid_app',
+        details:
+          result.error.kind === 'symbol_method'
+            ? result.error.details
+            : 'module has no controllers mounted in app.http',
+      });
+    return this.generateFromMetadata(result.value, options);
+  }
   /** @throws {ZeltHonoClientGenerationError} */
-  async generateFromApp(app: HttpAppLike, options: GenerateOptions): Promise<string> {
+  async generateFromMetadata(metadata: HttpMetadata, options: GenerateOptions): Promise<string> {
     const base = {
-      metadata: app.getMetadata(),
+      metadata,
       distDir: options.distDir,
       ...(options.loadModule ? { loadModule: options.loadModule } : {}),
     };

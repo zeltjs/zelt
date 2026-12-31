@@ -1,13 +1,12 @@
 export { joinPath } from './path-utils.lib';
-export { buildRoutes, collectRoutes } from './route-builder.lib';
+export type { ResolvedRoute, RouteScope } from './resolve-routes.lib';
+export { collectControllers, requireController, resolveRoutes } from './resolve-routes.lib';
+export { buildRoutes } from './route-builder.lib';
 export type {
   ControllerClass,
-  ControllerRouteInfo,
   HttpMethod,
-  RouteInfo,
 } from './routing-metadata.lib';
 export {
-  collectControllerRouteInfo,
   getAuthorizedMetadata,
   getControllerMetadata,
   getControllerMiddlewareMetadata,

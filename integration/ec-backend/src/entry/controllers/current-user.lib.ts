@@ -1,5 +1,4 @@
-import { currentUser } from '@zeltjs/core';
-import { HTTPException } from 'hono/http-exception';
+import { currentUser, HTTPException } from '@zeltjs/core';
 
 import type { EcUser } from '../../domain/user.types';
 

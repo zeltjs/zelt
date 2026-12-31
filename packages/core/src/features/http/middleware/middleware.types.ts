@@ -1,7 +1,4 @@
-import type { Context, Env, Input, MiddlewareHandler } from 'hono';
-import type { AnyHttpReply } from '../response/http-reply.types';
-
-export type HonoMiddleware = MiddlewareHandler<Env, string, Input>;
+import type { AnyHttpReply, HttpExecutionResult } from '../response/http-reply.types';
 
 // The zero-arg branch must match `void` EXACTLY, not anything assignable to it:
 // `[T] extends [void]` alone also captures T = undefined (undefined is
@@ -13,13 +10,15 @@ export type HonoMiddleware = MiddlewareHandler<Env, string, Input>;
 // biome-ignore lint/suspicious/noConfusingVoidType: void vs undefined is the point of this check; biome's unsafe fix to `undefined` breaks Next resolution
 export type Next<T = void> = [T] extends [void]
   ? [void] extends [T]
-    ? () => Promise<void>
-    : (value: T) => Promise<void>
-  : (value: T) => Promise<void>;
+    ? () => Promise<HttpExecutionResult>
+    : (value: T) => Promise<HttpExecutionResult>
+  : (value: T) => Promise<HttpExecutionResult>;
 
 type MaybePromise<T> = T | Promise<T>;
 
-export type MiddlewareResult = MaybePromise<Response | AnyHttpReply | undefined>;
+export type MiddlewareOutput = Response | AnyHttpReply | HttpExecutionResult;
+export type MiddlewareResult = MaybePromise<MiddlewareOutput>;
+export type ErrorHandlerResult = MaybePromise<Response | AnyHttpReply | undefined>;
 
 // Middleware that needs options extends MiddlewareWithOptions<TOptions> and
 // reads them via middlewareOptions() inside use().
@@ -27,15 +26,9 @@ export type MiddlewareInstance = {
   use(next: Next): MiddlewareResult;
 };
 
-export type NativeMiddlewareInstance = {
-  use(next: Next): MaybePromise<Response | undefined>;
-};
-
-export type NativeMiddlewareClass = new (...args: never[]) => NativeMiddlewareInstance;
-
 export type MiddlewareClass = new (...args: never[]) => MiddlewareInstance;
 
-export type RequestContext = Context<Env, string, Input>;
+export type RequestContext = { readonly request: Request };
 
 // Structural stand-in for MiddlewareWithOptions<TOptions>'s instance shape,
 // spelled out instead of importing the class so this file stays import-cycle
@@ -103,5 +96,5 @@ export type MiddlewareIdentifier = MiddlewareClass | BoundMiddleware;
 export type ErrorHandlerClass = new (...args: never[]) => ErrorHandlerInstance;
 
 export type ErrorHandlerInstance = {
-  onError(error: Error, c: RequestContext): MiddlewareResult;
+  onError(error: Error, c: RequestContext): ErrorHandlerResult;
 };

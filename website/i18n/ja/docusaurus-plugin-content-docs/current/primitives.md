@@ -393,17 +393,18 @@ class FileController {
 
 ## ミドルウェアでのヘッダー変更
 
-リクエスト単位のヘッダー変更には `responseHeaders()` を使います。不変builderの `response()` と異なり、このアクセサーは実行中のHTTP応答を変更します。
+既存の応答のステータスと未読の本文を保ってヘッダーを変更するには、`withResponseHeaders()` の戻り値を返します。本文を新しくする場合は `response()` で組み立てます。
 
 ```typescript
-import { Middleware, responseHeaders } from '@zeltjs/core';
+import { Middleware, withResponseHeaders } from '@zeltjs/core';
 import type { Next } from '@zeltjs/core';
 
 @Middleware
 class HeaderMiddleware {
-  async use(next: Next, headers = responseHeaders()) {
-    headers.set('X-Example', 'yes');
-    await next();
+  async use(next: Next) {
+    return withResponseHeaders(await next(), (headers) => {
+      headers.set('X-Example', 'yes');
+    });
   }
 }
 ```

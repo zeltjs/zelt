@@ -14,12 +14,12 @@ import { Middleware, request, type Next } from '@zeltjs/core';
 
 @Middleware
 export class LoggingMiddleware {
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()) {
     const start = Date.now();
-    await next();
+    const result = await next();
     const duration = Date.now() - start;
     console.log(`[${req.method()}] ${req.path()} ${duration}ms`);
-    return undefined;
+    return result;
   }
 }
 ```
@@ -38,7 +38,9 @@ To require authentication for unmatched GET paths too, put `@Get('/*')` on a han
 
 If a public sibling shares the same path prefix, mount it before the protected module. For example, register the sibling serving `GET /mypage/profile` before the module containing `/mypage/*`. Otherwise, the wildcard can match first and require authentication for the public page.
 
-For custom HTTP child modules, the methods and paths on the completed router must match the controller declarations in the blueprint. A missing or extra route fails runtime creation. Declare catch-all routes explicitly, including the method.
+Child modules expose local declarations through `blueprint()`. The runtime calls `realize(resolver)` once per distinct object returned by `runtimeFeatures()`, even across multiple mounts. Use `resolveRoutes(app.http)` to inspect all mounted routes before startup.
+
+The parent’s `getChildren()` returns the registered child references. Read each declaration with `child.blueprint()`. When a child delegates its declaration to another module, pass the registered child to Hono Client’s `module` option.
 
 ```typescript
 import { createApp, Controller, Get, Middleware, request, type Next, http } from '@zeltjs/core';
@@ -47,9 +49,9 @@ import { createApp, Controller, Get, Middleware, request, type Next, http } from
 class LoggingMiddleware {
   async use(next: Next, req = request()) {
     const start = Date.now();
-    await next();
+    const result = await next();
     console.log(`[${req.method()}] ${req.path()} ${Date.now() - start}ms`);
-    return undefined;
+    return result;
   }
 }
 @Controller('/users') class UserController { @Get('/') findAll() { return []; } }
@@ -68,7 +70,7 @@ Apply to all methods in a controller with `@UseMiddleware`:
 import { Controller, Get, Middleware, UseMiddleware, type Next } from '@zeltjs/core';
 
 @Middleware
-class AuthMiddleware { async use(next: Next) { await next(); return undefined; } }
+class AuthMiddleware { async use(next: Next) { return next(); } }
 // ---cut---
 @UseMiddleware(AuthMiddleware)
 @Controller('/admin')
@@ -88,7 +90,7 @@ Apply to specific methods:
 import { Controller, Delete, Get, Middleware, UseMiddleware, request, type Next } from '@zeltjs/core';
 
 @Middleware
-class AdminOnlyMiddleware { async use(next: Next) { await next(); return undefined; } }
+class AdminOnlyMiddleware { async use(next: Next) { return next(); } }
 // ---cut---
 @Controller('/posts')
 export class PostController {
@@ -114,7 +116,7 @@ Use `@SkipMiddleware` to exclude specific middleware from a method:
 import { Controller, Get, Middleware, SkipMiddleware, type Next } from '@zeltjs/core';
 
 @Middleware
-class AuthMiddleware { async use(next: Next) { await next(); return undefined; } }
+class AuthMiddleware { async use(next: Next) { return next(); } }
 // ---cut---
 @Controller('/api')
 export class ApiController {
@@ -137,7 +139,7 @@ Apply `@SkipMiddleware` to a controller class to exclude middleware from every r
 import { Controller, Get, Middleware, SkipMiddleware, type Next } from '@zeltjs/core';
 
 @Middleware
-class AuthMiddleware { async use(next: Next) { await next(); return undefined; } }
+class AuthMiddleware { async use(next: Next) { return next(); } }
 // ---cut---
 @SkipMiddleware(AuthMiddleware)
 @Controller('/public')
@@ -175,12 +177,11 @@ declare function verifyToken(token: string): Promise<{ id: number; name: string 
 // ---cut---
 @Middleware
 export class AuthMiddleware {
-  async use(next: Next<{ id: number; name: string }>, req = request()): Promise<Response | undefined> {
+  async use(next: Next<{ id: number; name: string }>, req = request()) {
     const token = req.header('Authorization');
     const user = token ? await verifyToken(token) : null;
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
-    await next(user);
-    return undefined;
+    return next(user);
   }
 }
 ```
@@ -196,9 +197,8 @@ import { Controller, Get, Middleware, UseMiddleware, request, middlewareValue, t
 
 @Middleware
 class AuthMiddleware {
-  async use(next: Next<{ id: number; name: string }>, req = request()): Promise<Response | undefined> {
-    await next({ id: 1, name: 'placeholder' });
-    return undefined;
+  async use(next: Next<{ id: number; name: string }>, req = request()) {
+    return next({ id: 1, name: 'placeholder' });
   }
 }
 // ---cut---
@@ -239,11 +239,10 @@ class AuthConfig {
 export class AuthMiddleware {
   constructor(private config = inject(AuthConfig)) {}
 
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()) {
     const secret = this.config.secret;
     // ... authentication logic
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -253,7 +252,7 @@ Use class middleware the same way as function middleware:
 ```typescript
 import { Controller, UseMiddleware, Middleware, Get, type Next } from '@zeltjs/core';
 
-@Middleware class AuthMiddleware { async use(next: Next) { await next(); return undefined; } }
+@Middleware class AuthMiddleware { async use(next: Next) { return next(); } }
 // ---cut---
 @UseMiddleware(AuthMiddleware)
 @Controller('/admin')
@@ -279,8 +278,7 @@ export class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions>
   async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)) {
     const { limit, windowSec } = opts;
     // ... rate limiting logic
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -298,8 +296,7 @@ interface RateLimitOptions {
 @Middleware
 class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions> {
   async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)) {
-    await next();
-    return undefined;
+    return next();
   }
 }
 // ---cut---
@@ -331,8 +328,7 @@ interface AuthOptions {
 @Middleware
 class UserAuthMiddleware extends MiddlewareWithOptions<AuthOptions> {
   async use(next: Next<{ id: number; role: string }>, opts = middlewareOptions(UserAuthMiddleware)) {
-    await next({ id: 1, role: opts.role });
-    return undefined;
+    return next({ id: 1, role: opts.role });
   }
 }
 // ---cut---
@@ -388,8 +384,9 @@ import { Middleware, type Next } from '@zeltjs/core';
 class GlobalMiddleware {
   async use(next: Next) {
     console.log('1. global before');
-    await next();
+    const result = await next();
     console.log('6. global after');
+    return result;
   }
 }
 
@@ -397,8 +394,9 @@ class GlobalMiddleware {
 class ControllerMiddleware {
   async use(next: Next) {
     console.log('2. controller before');
-    await next();
+    const result = await next();
     console.log('5. controller after');
+    return result;
   }
 }
 
@@ -406,15 +404,16 @@ class ControllerMiddleware {
 class MethodMiddleware {
   async use(next: Next) {
     console.log('3. method before');
-    await next();
+    const result = await next();
     console.log('4. method after');
+    return result;
   }
 }
 ```
 
 ## Common Patterns
 
-Middleware is written as classes. Use `request()`, `responseHeaders()`, and `middlewareValue()` for framework primitives.
+Middleware is written as classes. Use `request()`, `withResponseHeaders()`, and `middlewareValue()` for framework primitives.
 
 ### Restrict Access
 
@@ -429,44 +428,45 @@ import { Middleware, Injectable, inject, currentUser, type Next } from '@zeltjs/
 export class RequireAdmin {
   constructor(private authService = inject(AuthService)) {}
 
-  async use(next: Next): Promise<Response | undefined> {
+  async use(next: Next) {
     const user = currentUser();
     if (!this.authService.isAdmin(user)) {
       return Response.json({ error: 'Forbidden' }, { status: 403 });
     }
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
 
 ### Add Response Headers
 
-Use `responseHeaders()` for response headers:
+Use `withResponseHeaders()` for response headers:
 
 ```typescript
-import { Middleware, responseHeaders, type Next } from '@zeltjs/core';
+import { Middleware, withResponseHeaders, type Next } from '@zeltjs/core';
 // ---cut---
 @Middleware
 class PoweredByMiddleware {
-  async use(next: Next, headers = responseHeaders()) {
-    headers.set('X-Powered-By', 'zelt');
-    await next();
+  async use(next: Next) {
+    return withResponseHeaders(await next(), (headers) => {
+      headers.set('X-Powered-By', 'zelt');
+    });
   }
 }
 ```
 
-Use `{ type: 'append' }` when multiple values for the same header should be preserved:
+Use `headers.append()` when multiple values for the same header should be preserved:
 
 ```typescript
-import { Middleware, responseHeaders, type Next } from '@zeltjs/core';
+import { Middleware, withResponseHeaders, type Next } from '@zeltjs/core';
 // ---cut---
 @Middleware
 class CacheTagMiddleware {
-  async use(next: Next, headers = responseHeaders()) {
-    headers.set('Cache-Tag', 'api');
-    headers.set('Cache-Tag', 'users', { type: 'append' });
-    await next();
+  async use(next: Next) {
+    return withResponseHeaders(await next(), (headers) => {
+      headers.set('Cache-Tag', 'api');
+      headers.append('Cache-Tag', 'users');
+    });
   }
 }
 ```
@@ -474,14 +474,51 @@ class CacheTagMiddleware {
 ### Measure Response Time
 
 ```typescript
-import { Middleware, responseHeaders, type Next } from '@zeltjs/core';
+import { Middleware, withResponseHeaders, type Next } from '@zeltjs/core';
 // ---cut---
 @Middleware
 class TimingMiddleware {
-  async use(next: Next, headers = responseHeaders()) {
+  async use(next: Next) {
     const start = Date.now();
-    await next();
-    headers.set('X-Response-Time', `${Date.now() - start}ms`);
+    return withResponseHeaders(await next(), (headers) => {
+      headers.set('X-Response-Time', `${Date.now() - start}ms`);
+    });
+  }
+}
+```
+
+## Replacing responses and setting headers {#response-and-hono}
+
+`await next()` returns an `HttpExecutionResult`. Only its Web `response` goes to the client. Each controller and middleware has an error boundary that converts exceptions to responses before control returns to the preceding middleware. A normal return has `kind: 'returned'`. An exception produces `kind: 'thrown'` and exposes the original exception as `result.error`.
+
+`return result` and `withResponseHeaders(result, ...)` preserve the kind and cause. A replacement response drops the previous headers and cause. Use `.cause(result)` to retain the previous result explicitly. Its original body may be discarded when replaced.
+
+```typescript
+import { Middleware, response, type Next } from '@zeltjs/core';
+
+@Middleware
+class Recover {
+  async use(next: Next) {
+    const result = await next();
+    if (result.kind === 'thrown' && result.response.status === 503) {
+      return response().cause(result).json({ available: false });
+    }
+    return result;
+  }
+}
+```
+
+Only the built-in CORS and SecureHeaders middleware use Hono middleware. The `fromHonoMiddleware()` adapter and `@zeltjs/core/hono` entry have been removed. Use Zelt middleware for application logic. To keep a header across response replacements, add it to the final response in an outer middleware.
+
+```typescript
+import { Middleware, type Next, withResponseHeaders } from '@zeltjs/core';
+
+@Middleware
+class Trace {
+  async use(next: Next) {
+    return withResponseHeaders(await next(), headers => {
+      headers.set('X-Trace', 'complete');
+    });
   }
 }
 ```

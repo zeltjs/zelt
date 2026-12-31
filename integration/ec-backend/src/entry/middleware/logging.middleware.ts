@@ -1,23 +1,22 @@
 import type { Next } from '@zeltjs/core';
-import { inject, LoggerService, Middleware, request, requestContext } from '@zeltjs/core';
+import { inject, LoggerService, Middleware, request } from '@zeltjs/core';
 
 @Middleware
 export class LoggingMiddleware {
   constructor(private readonly logger = inject(LoggerService)) {}
 
-  async use(next: Next, req = request()): Promise<Response | undefined> {
+  async use(next: Next, req = request()) {
     const start = performance.now();
-    await next();
+    const res = await next();
     const duration = Math.round(performance.now() - start);
-    const c = requestContext();
 
     this.logger.info('request', {
       method: req.method(),
       path: req.path(),
-      status: c.res.status,
+      status: res.response.status,
       duration,
     });
 
-    return undefined;
+    return res;
   }
 }

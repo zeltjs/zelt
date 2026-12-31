@@ -64,6 +64,15 @@ describe('zelt inspector (integration)', () => {
           methodName: 'greet',
           method: 'GET',
           fullPath: '/greeting',
+          scopes: [
+            {
+              path: '/',
+              middlewares: [null, expect.objectContaining({ exportName: 'AuditMiddleware' })],
+              errorHandlers: [],
+            },
+          ],
+          controllerUses: [0],
+          methodUses: [0],
         },
       ]);
       expect(inspection.registered.map((ref) => ref.exportName).sort()).toEqual([
@@ -81,11 +90,6 @@ describe('zelt inspector (integration)', () => {
             ),
         ),
       ).toBe(true);
-      // 全 route の前を通るのは app が feature に書いた middlewares だけ
-      expect(inspection.globalMiddlewares.map((ref) => ref.exportName)).toEqual([
-        'AuditMiddleware',
-      ]);
-
       const controller = inspection.classes.find(
         (cls) => cls.ref.exportName === 'GreetingController',
       );

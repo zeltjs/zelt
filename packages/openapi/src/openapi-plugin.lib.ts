@@ -1,5 +1,5 @@
 import type { ZeltPlugin } from '@zeltjs/cli';
-import type { HttpStaticCapabilities } from '@zeltjs/core';
+import type { HttpModuleRef } from '@zeltjs/core';
 
 import type { GenerateOpenApiOptions } from './generate-openapi.lib';
 import { generateOpenApi } from './generate-openapi.lib';
@@ -7,7 +7,7 @@ import type { SchemaResolver } from './resolve-schema.lib';
 import type { SchemaAdapter } from './schema.types';
 
 type HttpStaticApp = {
-  readonly http: HttpStaticCapabilities;
+  readonly http: HttpModuleRef;
 };
 
 export type OpenApiPluginOptions = {

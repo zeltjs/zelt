@@ -1,13 +1,13 @@
 import type { RequestContext } from '../middleware/middleware.types';
-import { preserveResponseIsolation } from '../response/response-ownership.feature';
-import { getHonoContext, prepareBodySourceForRawAccess } from './injection';
 
-export { getHonoContext, setHonoContext } from './injection';
+import { getRequestContext, prepareBodySourceForRawAccess } from './injection';
+
+export { getRequestContext, setRequestContext } from './injection';
 
 /** @throws {ZeltContextNotAvailableError | TypeError} */
 export const requestContext = (): RequestContext => {
-  const ctx = getHonoContext();
+  const ctx = getRequestContext();
   prepareBodySourceForRawAccess();
-  preserveResponseIsolation(ctx);
+
   return ctx;
 };

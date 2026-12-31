@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { BuildContext } from '@zeltjs/cli';
+import { http } from '@zeltjs/core';
 import { graphql, Resolver } from '@zeltjs/graphql';
 import { afterEach, describe, expect, it } from 'vitest';
 import { drizzleGraphqlPlugin } from './codegen';
@@ -28,9 +29,7 @@ const plugin = (out = './generated.ts') =>
     out,
   });
 
-const context = (
-  cwd: string,
-): BuildContext<{ http: { getControllers: () => readonly never[] } }> => ({
+const context = (cwd: string): BuildContext<{ http: import('@zeltjs/core').HttpModuleRef }> => ({
   cwd,
   build: {},
   loadModule: async () => schema,
@@ -134,7 +133,7 @@ describe('drizzleGraphqlPlugin lifecycle', () => {
     const ctx = {
       ...context(own.cwd),
       loadStaticApp: async () => ({
-        http: { getControllers: () => child.blueprint().getControllers() },
+        http: child,
       }),
     };
     const result = own.instance.postBuild?.(ctx, { success: true });
@@ -158,7 +157,7 @@ describe('drizzleGraphqlPlugin lifecycle', () => {
     const instance = plugin();
     const ctx = {
       ...context(cwd),
-      loadStaticApp: async () => ({ http: { getControllers: () => [] } }),
+      loadStaticApp: async () => ({ http: http({}) }),
     };
     await instance.preBuild?.(ctx);
     await expect(instance.postBuild?.(ctx, { success: true })).rejects.toThrow(
@@ -213,9 +212,7 @@ describe('drizzleGraphqlPlugin lifecycle', () => {
       const ctx = {
         ...context(cwd),
         loadStaticApp: async () => ({
-          http: {
-            getControllers: () => children.flatMap((child) => child.blueprint().getControllers()),
-          },
+          http: http({ children }),
         }),
       };
       const instance = plugin();

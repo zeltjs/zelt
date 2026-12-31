@@ -34,8 +34,7 @@
     "lint": "node --max-old-space-size=3072 ../../node_modules/eslint/bin/eslint.js . && oxlint ."
   },
   "peerDependencies": {
-    "@zeltjs/core": "workspace:*",
-    "hono": "catalog:peer"
+    "@zeltjs/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

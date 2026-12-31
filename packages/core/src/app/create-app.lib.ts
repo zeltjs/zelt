@@ -164,6 +164,9 @@ const initializeRuntimeFeatures = async <const F extends readonly ConfiguredFeat
   try {
     await runtime.prepareConfigs();
     const caps = await realizeNamespacedCapabilities(resolver, features);
+    // Mounts may share an execution across different top-level features.
+    const dependencies = new Set(features.flatMap((feature) => feature.runtimeFeatures?.() ?? []));
+    for (const dependency of dependencies) await dependency.realize(resolver);
     publishFeatureCapabilities(features, caps, featureRegistry);
     if (warmup) await warmupFeatureClasses(resolver, features);
     featureRegistry.activate();

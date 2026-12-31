@@ -4,7 +4,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { BuildContext, ZeltPlugin } from '@zeltjs/cli';
 import { GENERATED_FILE_HEADER_MARKER } from '@zeltjs/cli';
-import type { HttpStaticCapabilities } from '@zeltjs/core';
+import type { HttpModuleRef } from '@zeltjs/core';
 import { registrationError } from './registration.lib';
 import { renderModels } from './render.lib';
 import type { Model } from './schema.types';
@@ -20,7 +20,7 @@ export type DrizzleGraphqlPluginOptions = {
 };
 
 type HttpStaticApp = {
-  readonly http: Pick<HttpStaticCapabilities, 'getControllers'>;
+  readonly http: HttpModuleRef;
 };
 
 const importSpecifier = (out: string, module: string): string => {

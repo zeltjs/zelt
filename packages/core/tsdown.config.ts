@@ -19,6 +19,7 @@ export default defineConfig({
   },
   format: ['esm', 'cjs'],
   dts: true,
+  treeshake: { moduleSideEffects: (id) => (id === 'hono' ? false : null) },
   outputOptions: {
     // Hono's route helpers and router must share their module instance and
     // private symbols; the CJS build must not dynamically load its ESM router.
@@ -26,7 +27,11 @@ export default defineConfig({
     // Keep the scheduler's library removable as a module; its internal assignments
     // otherwise survive in the shared DI/HTTP chunk even when Scheduler is unused.
     codeSplitting: {
-      groups: [{ name: 'scheduler-runtime', test: /[/\\]node_modules[/\\]croner[/\\]/ }],
+      groups: [
+        // Keep the router's module initialization out of DI-only bundles.
+        { name: 'http-transport', test: /hono-transport\.feature\.ts$/ },
+        { name: 'scheduler-runtime', test: /[/\\]node_modules[/\\]croner[/\\]/ },
+      ],
     },
   },
   clean: true,

@@ -1,5 +1,4 @@
-import { runInContext, setUser, ZeltContextNotAvailableError } from '@zeltjs/core';
-import { HTTPException } from 'hono/http-exception';
+import { HTTPException, runInContext, setUser, ZeltContextNotAvailableError } from '@zeltjs/core';
 import { describe, expect, it } from 'vitest';
 
 import { requireUser } from './current-user.lib';

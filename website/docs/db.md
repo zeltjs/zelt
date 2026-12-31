@@ -245,6 +245,8 @@ All repository calls within `placeOrder` automatically use the same transaction.
 
 ### Transaction Middleware
 
+The transaction rolls back on a `thrown` result and commits on a `returned` result. Returning a 400 directly or replacing an error with a new response using `.cause(result)` both count as normal returns. Place the transaction inside recovery middleware to roll back before recovery.
+
 For request-scoped transactions, use middleware:
 
 ```typescript

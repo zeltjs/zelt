@@ -218,22 +218,28 @@ describe('prebuilt HTTP endpoints', () => {
       },
     };
 
+    const endpoint = graphql({ path: '/graphql', resolvers: [UserResolver] });
     const app = createApp([
-      http({
-        controllers: [],
-        children: [graphql({ path: '/graphql', resolvers: [UserResolver] })],
-      }),
+      http({ children: [endpoint, http({ path: '/v2', children: [endpoint] })] }),
+      http({ name: 'other', children: [endpoint] }),
     ]);
     const running = await app.createRuntime({ prebuilt });
-    const response = await running.http.request('/graphql', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ query: '{ user { id name } }' }),
-    });
-
-    await expect(response.json()).resolves.toEqual({
-      data: { user: { id: '1', name: 'Ada' } },
-    });
+    try {
+      const init = {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: '{ user { id name } }' }),
+      };
+      const results = await Promise.all([
+        running.http.request('/graphql', init),
+        running.http.request('/v2/graphql', init),
+        running.other.request('/graphql', init),
+      ]);
+      for (const result of results)
+        await expect(result.json()).resolves.toEqual({ data: { user: { id: '1', name: 'Ada' } } });
+    } finally {
+      await running.shutdown();
+    }
   });
 
   it('looks up the prebuilt entry under the explicit `name` when one is given', async () => {
@@ -274,10 +280,9 @@ describe.each(['sync', 'async'] as const)('GraphQL HTTP context mode: %s', (cont
   it('preserves HTTP middleware values and resolver args across asynchronous execution', async () => {
     @Middleware
     class Identity {
-      async use(next: Next<string>, req = request()): Promise<undefined> {
+      async use(next: Next<string>, req = request()) {
         await Promise.resolve();
-        await next(req.header('X-Request-Id') ?? '');
-        return undefined;
+        return next(req.header('X-Request-Id') ?? '');
       }
     }
     @Resolver()

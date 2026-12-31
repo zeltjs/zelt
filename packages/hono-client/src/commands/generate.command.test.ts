@@ -86,10 +86,7 @@ describe('GenerateCommand', () => {
       ],
     };
 
-    const output = await service.generateFromApp(
-      { getMetadata: () => metadata },
-      { distDir: '/dist' },
-    );
+    const output = await service.generateFromMetadata(metadata, { distDir: '/dist' });
 
     expect(output).toContain('TestController');
     expect(output).toContain('/test');

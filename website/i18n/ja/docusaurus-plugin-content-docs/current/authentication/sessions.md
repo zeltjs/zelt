@@ -43,7 +43,7 @@ class MySessionConfig extends SessionConfig {
 import { createApp, Config, Controller, Post, Get, inject, http } from '@zeltjs/core';
 import { MemoryKVService } from '@zeltjs/kv';
 import { SessionMiddleware, SessionConfig, getSession, setSession, destroySession } from '@zeltjs/auth-session';
-import { HTTPException } from 'hono/http-exception';
+import { HTTPException } from '@zeltjs/core';
 
 @Config
 class MySessionConfig extends SessionConfig {
@@ -83,7 +83,7 @@ const app = createApp([http({
 import { Controller, Post, Get } from '@zeltjs/core';
 import { request } from '@zeltjs/core';
 import { getSession, setSession, destroySession } from '@zeltjs/auth-session';
-import { HTTPException } from 'hono/http-exception';
+import { HTTPException } from '@zeltjs/core';
 import * as v from 'valibot';
 const LoginSchema = v.object({ email: v.string(), password: v.string() });
 declare function validateCredentials(email: string, password: string): Promise<{ id: string; name: string } | null>;
@@ -318,7 +318,7 @@ class UserRepository {
 export class SessionAuthMiddleware {
   constructor(private userRepo = inject(UserRepository)) {}
 
-  async use(next: Next): Promise<Response | undefined> {
+  async use(next: Next) {
     const session = getSession() as { userId?: string } | undefined;
 
     if (session?.userId) {
@@ -329,8 +329,7 @@ export class SessionAuthMiddleware {
       );
     }
 
-    await next();
-    return undefined;
+    return next();
   }
 }
 ```
@@ -365,8 +364,7 @@ class SessionAuthMiddleware {
       const user = await this.userRepo.findById(session.userId);
       setUser({ id: user.id, name: user.name, email: user.email }, user.roles);
     }
-    await next();
-    return undefined;
+    return next();
   }
 }
 

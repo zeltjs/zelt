@@ -1,7 +1,5 @@
-import { HTTPException } from 'hono/http-exception';
 import { describe, expect, it } from 'vitest';
-
-import { defineHttpException } from './define-http-exception.lib';
+import { defineHttpException, HTTPException } from './define-http-exception.lib';
 
 describe('defineHttpException', () => {
   it('creates HTTPException subclass with correct name', () => {

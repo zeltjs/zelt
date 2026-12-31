@@ -64,11 +64,6 @@ export const prepareBodySourceForRawAccess = (): void => {
   state.sourceIsolated = true;
 };
 
-// Lets injection middlewares at different router levels avoid replacing the
-// body source. The request stream is still read lazily by request().body()/bodyRaw().
-/** @throws {ZeltContextNotAvailableError} */
-export const hasBodySource = (): boolean => getInternal(BODY_CONTEXT) !== undefined;
-
 /** @throws {BadRequestException} */
 const readBodyText = async (
   source: BodySource,

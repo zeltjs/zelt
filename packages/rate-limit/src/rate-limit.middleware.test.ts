@@ -3,7 +3,7 @@ import { onTest } from '@zeltjs/testing';
 import { describe, expect, it } from 'vitest';
 
 import { RateLimitConfig } from './rate-limit.config';
-import { RateLimit } from './rate-limit.middleware';
+import { RateLimit, RateLimitMiddleware } from './rate-limit.middleware';
 
 describe('@RateLimit decorator', () => {
   it('allows requests within limit, blocks after', async () => {
@@ -111,5 +111,30 @@ describe('@RateLimit decorator', () => {
     expect(r1.status).toBe(200);
     const r2 = await readyApp.http.request('/stack');
     expect(r2.status).toBe(429);
+  });
+
+  it('reports the exhausted route quota when the module quota still allows requests', async () => {
+    @Controller('/')
+    class Endpoint {
+      @Get('/quota')
+      @RateLimit({ limit: 1, windowSec: 30, key: 'quota:inner' })
+      get() {
+        return { ok: true };
+      }
+    }
+    const outer = RateLimitMiddleware.with({ limit: 10, windowSec: 60, key: 'quota:outer' });
+    const runtime = await createApp([
+      http({ controllers: [Endpoint], middlewares: [outer] }),
+    ]).createRuntime();
+    try {
+      expect((await runtime.http.request('/quota')).status).toBe(200);
+      const res = await runtime.http.request('/quota');
+      expect(res.status).toBe(429);
+      expect(res.headers.get('X-RateLimit-Limit')).toBe('1');
+      expect(res.headers.get('X-RateLimit-Remaining')).toBe('0');
+      expect(res.headers.get('Retry-After')).toBe('30');
+    } finally {
+      await runtime.shutdown();
+    }
   });
 });

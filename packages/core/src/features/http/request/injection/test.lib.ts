@@ -1,23 +1,16 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import type { Context, Env, Input } from 'hono';
-
 import { runInContext } from '../../../../kernel';
-import { setHonoContext } from '../index';
-import { setPathParams } from './path-param.lib';
-
-type TestEntryContext = {
-  honoContext: Context<Env, string, Input>;
-  pathParams?: Readonly<Record<string, string>>;
-};
+import { injectRequest } from '../../http-execution.feature';
 
 /** @throws {ZeltContextNotAvailableError | TypeError} */
-export const runInEntryContext = <T>(ctx: TestEntryContext, fn: () => T): T => {
-  return runInContext(() => {
-    setHonoContext(ctx.honoContext);
-    setPathParams(ctx.pathParams ?? {});
+export const runInEntryContext = <T>(
+  ctx: { request: Request; pathParams?: Record<string, string> },
+  fn: () => T,
+): T =>
+  runInContext(() => {
+    injectRequest({ request: ctx.request }, ctx.pathParams ?? {});
     return fn();
   });
-};
 
 type SchemaConfig<Output> = {
   readonly validate: (

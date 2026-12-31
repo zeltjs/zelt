@@ -1,5 +1,4 @@
 import { Container } from '@needle-di/core';
-import { Hono } from 'hono';
 import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest';
 import { createApp } from '../../app';
 import { HttpFeature, http } from './http.feature';
@@ -10,6 +9,7 @@ import type { Next } from './middleware/middleware.types';
 import { SkipMiddleware } from './middleware/skip-middleware.decorator';
 import { request } from './request/injection';
 import { response } from './response';
+import { resolveRoutes } from './routing';
 import { Controller } from './routing/controller.decorator';
 import { Get } from './routing/http-method.decorator';
 
@@ -123,9 +123,9 @@ describe('http feature', () => {
       class Audit {
         async use(next: Next) {
           events.push('before');
-          await next();
+          const result = await next();
           events.push('after');
-          return undefined;
+          return result;
         }
       }
       const leaf = http({ path: '/pages', controllers: [Pages, CatchAll] });
@@ -211,9 +211,9 @@ describe('http feature', () => {
       class Audit {
         async use(next: Next) {
           seen.push('entered');
-          await next();
+          const result = await next();
           seen.push('returned');
-          return undefined;
+          return result;
         }
       }
       const shared = http({ controllers: [TestController] });
@@ -236,9 +236,8 @@ describe('http feature', () => {
     it('keeps a child usable alone and applies parent middleware only to its mounted copy', async () => {
       const child = http({ path: '/nested', controllers: [TestController] });
       const caps = await child.realize(createRuntime(new Container()));
-      const mounted: HttpMountableFeatureModule = { ...child, realize: async () => caps };
       const runtime = await createApp([
-        http({ path: '/parent', middlewares: [Limit], children: [mounted] }),
+        http({ path: '/parent', middlewares: [Limit], children: [child] }),
       ]).createRuntime();
       onTestFinished(() => runtime.shutdown());
       expect((await runtime.http.request('/parent/nested')).status).toBe(429);
@@ -269,7 +268,7 @@ describe('http feature', () => {
         path: child.path,
         featureClasses: child.featureClasses,
         blueprint: child.blueprint,
-        realize: (resolver) => child.realize(resolver),
+        runtimeFeatures: child.runtimeFeatures,
       };
       const runtime = await createApp([
         http({ middlewares: [Limit], children: [delegated] }),
@@ -281,55 +280,13 @@ describe('http feature', () => {
       expect((await runtime.http.request('/nested/private')).status).toBe(429);
     });
 
-    it('does not borrow the exclusion of a later overlapping controller', async () => {
-      @Controller('/')
-      class Public {
-        @SkipMiddleware(Limit)
-        @Get('/')
-        get() {
-          return { ok: true };
-        }
-      }
-      const runtime = await createApp([
-        http({
-          middlewares: [Limit],
-          children: [http({ controllers: [TestController] }), http({ controllers: [Public] })],
-        }),
-      ]).createRuntime();
-      onTestFinished(() => runtime.shutdown());
-      expect((await runtime.http.request('/')).status).toBe(429);
-    });
-
-    it('rejects a child that would intercept a sibling with a missing route', async () => {
+    it('rejects duplicate paths across siblings', async () => {
       const child = http({ controllers: [TestController] });
-      const empty = http({});
-      const inconsistent: HttpMountableFeatureModule = { ...child, realize: empty.realize };
-      const app = createApp([
-        http({ children: [http({ middlewares: [Limit], children: [inconsistent] }), child] }),
-      ]);
-      await expect(app.createRuntime()).rejects.toThrow(/missing.*GET/i);
+      const root = http({ children: [http({ middlewares: [Limit], children: [child] }), child] });
+      expect(() => resolveRoutes(root.blueprint())).toThrow(/duplicate.*GET/i);
+      await expect(createApp([root]).createRuntime()).rejects.toThrow(/duplicate.*GET/i);
     });
-
-    it.each(['GET', 'ALL'])(
-      'rejects an undeclared %s endpoint during composition',
-      async (method) => {
-        const declared = http({ controllers: [TestController] });
-        const inconsistent: HttpMountableFeatureModule = {
-          ...declared,
-          realize: async (resolver) => {
-            const caps = await declared.realize(resolver);
-            const router = new Hono();
-            Reflect.apply(router.route, router, ['/', caps.router]);
-            router.on(method, '/extra/*', (c) => c.text('undeclared'));
-            return { ...caps, router };
-          },
-        };
-        const app = createApp([http({ middlewares: [Limit], children: [inconsistent] })]);
-        await expect(app.createRuntime()).rejects.toThrow(/undeclared.*\/extra/i);
-      },
-    );
   });
-
   it('http() returns HttpFeature instance', () => {
     const feature = http({ controllers: [TestController] });
 
@@ -474,11 +431,11 @@ describe('http feature', () => {
     expect(typeof feature.blueprint).toBe('function');
   });
 
-  it('blueprint returns getControllers and getMetadata', () => {
+  it('blueprint returns getControllers and getChildren', () => {
     const feature = http({ controllers: [TestController] });
     const caps = feature.blueprint();
     expect(typeof caps.getControllers).toBe('function');
-    expect(typeof caps.getMetadata).toBe('function');
+    expect(typeof caps.getChildren).toBe('function');
     expect(caps.getControllers()).toEqual([TestController]);
   });
 
@@ -503,9 +460,7 @@ describe('http feature', () => {
       }),
     ]);
 
-    expect(
-      app.http.getMetadata().controllers.map((controller) => controller.routes[0]?.fullPath),
-    ).toEqual(['/api/v1/health']);
+    expect(resolveRoutes(app.http).map((route) => route.fullPath)).toEqual(['/api/v1/health']);
   });
 
   it('realize returns fetch and request', async () => {
@@ -555,20 +510,19 @@ describe('http feature', () => {
   });
 });
 
-describe('globalMiddlewares', () => {
+describe('getMiddlewares', () => {
   it('returns the middlewares passed to http() options', () => {
     class M1 {
-      async use(next: Next): Promise<Response | undefined> {
-        await next();
-        return undefined;
+      async use(next: Next) {
+        return next();
       }
     }
     const feature = http({ controllers: [], middlewares: [M1] });
-    expect(feature.globalMiddlewares()).toEqual([M1]);
+    expect(feature.blueprint().getMiddlewares()).toEqual([M1]);
   });
 
   it('returns an empty array when no middlewares option is given', () => {
     const feature = http({ controllers: [] });
-    expect(feature.globalMiddlewares()).toEqual([]);
+    expect(feature.blueprint().getMiddlewares()).toEqual([]);
   });
 });

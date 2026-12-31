@@ -19,9 +19,8 @@ describe('middlewareValue', () => {
   it('reads the value a middleware passed to next() from the handler', async () => {
     @Middleware
     class GreetingMiddleware {
-      async use(next: Next<string>): Promise<Response | undefined> {
-        await next('hello');
-        return undefined;
+      async use(next: Next<string>) {
+        return next('hello');
       }
     }
 
@@ -47,18 +46,16 @@ describe('middlewareValue', () => {
 
     @Middleware
     class UpstreamMiddleware {
-      async use(next: Next<number>): Promise<Response | undefined> {
-        await next(42);
-        return undefined;
+      async use(next: Next<number>) {
+        return next(42);
       }
     }
 
     @Middleware
     class DownstreamMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
+      async use(next: Next) {
         seenByDownstream.push(middlewareValue(UpstreamMiddleware));
-        await next();
-        return undefined;
+        return next();
       }
     }
 
@@ -86,9 +83,8 @@ describe('middlewareValue', () => {
   it('does not record a value when next() is called with no arguments', async () => {
     @Middleware
     class VoidMiddleware {
-      async use(next: Next): Promise<Response | undefined> {
-        await next();
-        return undefined;
+      async use(next: Next) {
+        return next();
       }
     }
 
@@ -114,9 +110,8 @@ describe('middlewareValue', () => {
 
     @Middleware
     class UserAuthMiddleware extends MiddlewareWithOptions<AuthOptions> {
-      async use(next: Next<{ id: number; role: string }>): Promise<Response | undefined> {
-        await next({ id: 1, role: 'admin' });
-        return undefined;
+      async use(next: Next<{ id: number; role: string }>) {
+        return next({ id: 1, role: 'admin' });
       }
     }
 
@@ -144,9 +139,8 @@ describe('middlewareValue', () => {
 
     @Middleware
     class UserAuthMiddleware extends MiddlewareWithOptions<AuthOptions> {
-      async use(next: Next<{ id: number; role: string }>): Promise<Response | undefined> {
-        await next({ id: 1, role: 'admin' });
-        return undefined;
+      async use(next: Next<{ id: number; role: string }>) {
+        return next({ id: 1, role: 'admin' });
       }
     }
 
@@ -172,9 +166,8 @@ describe('middlewareValue', () => {
   it('throws a named error with a resolution hint when the middleware has not run for this route', () => {
     @Middleware
     class UnappliedMiddleware {
-      async use(next: Next<string>): Promise<Response | undefined> {
-        await next('x');
-        return undefined;
+      async use(next: Next<string>) {
+        return next('x');
       }
     }
 
@@ -190,9 +183,8 @@ describe('middlewareValue', () => {
   it('throws ZeltContextNotAvailableError when called outside entry execution', () => {
     @Middleware
     class SomeMiddleware {
-      async use(next: Next<string>): Promise<Response | undefined> {
-        await next('x');
-        return undefined;
+      async use(next: Next<string>) {
+        return next('x');
       }
     }
 
@@ -201,8 +193,8 @@ describe('middlewareValue', () => {
 
   it('infers the value type from a middleware exposing Next<T>', () => {
     class _TypedMiddleware {
-      async use(next: Next<{ id: number }>): Promise<void> {
-        await next({ id: 1 });
+      async use(next: Next<{ id: number }>) {
+        return next({ id: 1 });
       }
     }
 
@@ -213,8 +205,8 @@ describe('middlewareValue', () => {
 
   it('resolves to never for a middleware using the value-less Next', () => {
     class _VoidMiddleware {
-      async use(next: Next): Promise<void> {
-        await next();
+      async use(next: Next) {
+        return next();
       }
     }
 
@@ -223,8 +215,8 @@ describe('middlewareValue', () => {
 
   it('treats Next<undefined> as a value contract, not as the value-less Next', () => {
     class _ExplicitUndefinedMiddleware {
-      async use(next: Next<undefined>): Promise<void> {
-        await next(undefined);
+      async use(next: Next<undefined>) {
+        return next(undefined);
       }
     }
 
@@ -238,9 +230,8 @@ describe('middlewareValue', () => {
 
     @Middleware
     class ExplicitUndefinedMiddleware {
-      async use(next: Next<undefined>): Promise<Response | undefined> {
-        await next(undefined);
-        return undefined;
+      async use(next: Next<undefined>) {
+        return next(undefined);
       }
     }
 

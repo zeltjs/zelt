@@ -2,11 +2,10 @@ import { getClassMetadata } from '@zeltjs/decorator-metadata';
 import { match, P } from 'ts-pattern';
 
 import type { MiddlewareIdentifier, MiddlewareInput } from '../middleware/middleware.types';
-import { joinPath } from './path-utils.lib';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-export type ControllerClass = new (...args: never[]) => object;
+export type { ControllerClass } from '../http.types';
 
 type ControllerMetadata = {
   readonly basePath: string;
@@ -38,19 +37,6 @@ type SkipMiddlewareMetadata = {
 type AuthorizedMetadata = {
   readonly methodName: string | symbol;
   readonly roles: readonly string[];
-};
-
-export type RouteInfo = {
-  readonly method: HttpMethod;
-  readonly path: string;
-  readonly fullPath: string;
-  readonly methodName: string;
-};
-
-export type ControllerRouteInfo = {
-  readonly basePath: string;
-  readonly name: string;
-  readonly routes: readonly RouteInfo[];
 };
 
 const controllerPattern = {
@@ -101,7 +87,7 @@ export const getRouteMetadata = (cls: object): readonly RouteMetadata[] => {
   const meta = getClassMetadata(cls);
   if (!meta) return [];
   const routes: RouteMetadata[] = [];
-  const seen = new Set<string>();
+
   for (const m of meta.methods) {
     for (const p of m.props) {
       const entry = match(p)
@@ -110,11 +96,7 @@ export const getRouteMetadata = (cls: object): readonly RouteMetadata[] => {
           (r): RouteMetadata => ({ method: r.method, path: r.path, methodName: m.name }),
         )
         .otherwise(() => undefined);
-      if (!entry) continue;
-      const key = `${entry.method}\0${entry.path}\0${String(entry.methodName)}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      routes.push(entry);
+      if (entry) routes.push(entry);
     }
   }
   return routes;
@@ -219,29 +201,4 @@ export const getAuthorizedMetadata = (
     }
   }
   return undefined;
-};
-
-export const collectControllerRouteInfo = (cls: ControllerClass): ControllerRouteInfo => {
-  const controllerMeta = getControllerMetadata(cls);
-  const basePath = controllerMeta?.basePath ?? '/';
-  const routeMeta = getRouteMetadata(cls);
-
-  const routes = routeMeta.flatMap((r) =>
-    typeof r.methodName === 'string'
-      ? [
-          {
-            method: r.method,
-            path: r.path,
-            fullPath: joinPath(basePath, r.path),
-            methodName: r.methodName,
-          },
-        ]
-      : [],
-  );
-
-  return {
-    basePath,
-    name: cls.name,
-    routes,
-  };
 };

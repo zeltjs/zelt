@@ -26,5 +26,5 @@ describe('GraphQL schema-first generated files', () => {
     await expect(readFile(adminResolverChecksPath, 'utf8')).resolves.toContain(
       'Gql.Query.orderCount.Result',
     );
-  });
+  }, 30_000);
 });

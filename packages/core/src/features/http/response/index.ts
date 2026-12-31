@@ -1,3 +1,4 @@
+export type { HttpExecutionResult } from './http-reply.types';
 export type {
   CookieOptions,
   HttpReply,
@@ -10,5 +11,4 @@ export type {
   ZeltStreamWriter,
 } from './response.lib';
 export { response } from './response.lib';
-export type { ResponseHeadersAccessor } from './response-headers-accessor.lib';
-export { responseHeaders } from './response-headers-accessor.lib';
+export { withResponseHeaders } from './response-headers.lib';

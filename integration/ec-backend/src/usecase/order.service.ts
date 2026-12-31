@@ -1,7 +1,6 @@
-import { Injectable, inject } from '@zeltjs/core';
+import { HTTPException, Injectable, inject } from '@zeltjs/core';
 import { MemoryEventBusAdaptor } from '@zeltjs/eventbus';
 import { desc, eq, sql } from 'drizzle-orm';
-import { HTTPException } from 'hono/http-exception';
 import { DrizzleService } from '../infra/db/drizzle.service';
 import type { Order } from '../infra/db/schema';
 import { orderItems, orders, products } from '../infra/db/schema';

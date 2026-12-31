@@ -3,9 +3,11 @@ import type {
   ContentfulStatusCode,
   CookieOptions,
   HeaderOptions,
+  HttpExecutionResult,
   HttpReply,
   HttpStatusCode,
   RedirectStatusCode,
+  ReplyOptions,
   ResponseHeaderOperation,
   StreamBody,
   ZeltSSEWriter,
@@ -33,11 +35,7 @@ export type {
   ZeltStreamWriter,
 } from './http-reply.types';
 
-type BuilderState<S extends HttpStatusCode> = {
-  readonly status: S;
-  readonly headerOperations: readonly ResponseHeaderOperation[];
-};
-
+type BuilderState<S extends HttpStatusCode> = ReplyOptions & { readonly status: S };
 type DefaultRedirectStatus<S extends HttpStatusCode> = S extends RedirectStatusCode ? S : 302;
 
 /** @throws {TypeError} */
@@ -53,7 +51,11 @@ export class ResponseBuilder<S extends HttpStatusCode = 200> {
   /** @throws {TypeError} */
   status<N extends HttpStatusCode>(status: N): ResponseBuilder<N> {
     assertStatus(status);
-    return new ResponseBuilder({ status, headerOperations: this.state.headerOperations });
+    return new ResponseBuilder({ ...this.state, status });
+  }
+
+  cause(cause: HttpExecutionResult): ResponseBuilder<S> {
+    return new ResponseBuilder({ ...this.state, cause });
   }
 
   header(name: string, value: string, options?: HeaderOptions): ResponseBuilder<S> {
@@ -89,12 +91,7 @@ export class ResponseBuilder<S extends HttpStatusCode = 200> {
     status?: ContentfulStatusCode,
     headers?: Record<string, string>,
   ): HttpReply<T, ContentfulStatusCode, 'json'> {
-    return new JsonReply(
-      contentfulStatus(status ?? this.state.status),
-      data,
-      this.state.headerOperations,
-      headers,
-    );
+    return new JsonReply(contentfulStatus(status ?? this.state.status), data, this.state, headers);
   }
 
   text<T extends string>(
@@ -111,11 +108,7 @@ export class ResponseBuilder<S extends HttpStatusCode = 200> {
     data: T,
     status?: ContentfulStatusCode,
   ): HttpReply<T, ContentfulStatusCode, 'text'> {
-    return new TextReply(
-      contentfulStatus(status ?? this.state.status),
-      data,
-      this.state.headerOperations,
-    );
+    return new TextReply(contentfulStatus(status ?? this.state.status), data, this.state);
   }
 
   body<T extends BodyInit>(
@@ -132,11 +125,7 @@ export class ResponseBuilder<S extends HttpStatusCode = 200> {
     data: T,
     status?: ContentfulStatusCode,
   ): HttpReply<T, ContentfulStatusCode, 'body'> {
-    return new BodyReply(
-      contentfulStatus(status ?? this.state.status),
-      data,
-      this.state.headerOperations,
-    );
+    return new BodyReply(contentfulStatus(status ?? this.state.status), data, this.state);
   }
 
   redirect(
@@ -152,7 +141,7 @@ export class ResponseBuilder<S extends HttpStatusCode = 200> {
   ): HttpReply<string, RedirectStatusCode, 'redirect'> {
     const selected =
       status ?? (this.state.status === 200 ? 302 : redirectStatus(this.state.status));
-    return new RedirectReply(redirectStatus(selected), url, this.state.headerOperations);
+    return new RedirectReply(redirectStatus(selected), url, this.state);
   }
 
   empty(): HttpReply<undefined, S, 'empty'>;
@@ -160,7 +149,7 @@ export class ResponseBuilder<S extends HttpStatusCode = 200> {
   /** @throws {TypeError} */
   empty(status: HttpStatusCode = this.state.status): HttpReply<undefined, HttpStatusCode, 'empty'> {
     assertStatus(status);
-    return new EmptyReply(status, this.state.headerOperations);
+    return new EmptyReply(status, this.state);
   }
 
   stream(
@@ -177,7 +166,7 @@ export class ResponseBuilder<S extends HttpStatusCode = 200> {
       contentfulStatus(this.state.status),
       'stream',
       { run, onError },
-      this.state.headerOperations,
+      this.state,
     );
   }
 
@@ -195,7 +184,7 @@ export class ResponseBuilder<S extends HttpStatusCode = 200> {
       contentfulStatus(this.state.status),
       'streamText',
       { run, onError },
-      this.state.headerOperations,
+      this.state,
     );
   }
 
@@ -209,16 +198,12 @@ export class ResponseBuilder<S extends HttpStatusCode = 200> {
     run: (writer: ZeltSSEWriter) => Promise<void>,
     onError?: (error: Error, writer: ZeltSSEWriter) => Promise<void>,
   ): HttpReply<StreamBody<ZeltSSEWriter>, ContentfulStatusCode, 'sse'> {
-    return new SSEReply(
-      contentfulStatus(this.state.status),
-      { run, onError },
-      this.state.headerOperations,
-    );
+    return new SSEReply(contentfulStatus(this.state.status), { run, onError }, this.state);
   }
 
   private withHeader(operation: ResponseHeaderOperation): ResponseBuilder<S> {
     return new ResponseBuilder({
-      status: this.state.status,
+      ...this.state,
       headerOperations: [...this.state.headerOperations, operation],
     });
   }

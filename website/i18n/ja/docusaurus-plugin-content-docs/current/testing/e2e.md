@@ -3,7 +3,7 @@
 
 # E2E Testing
 
-Honoの組み込みrequest helperまたは型安全なclientを使って、アプリケーションのHTTPエンドポイントをend-to-endでテストします。
+Zeltの `runtime.http.request()`または型安全なclientを使って、アプリケーションのHTTPエンドポイントをend-to-endでテストします。
 
 ## HTTP Testing {#http-testing}
 

@@ -1,5 +1,4 @@
 import { DEFERRED_VALUE_TYPE, unsafeResolveDeferredValue } from '@zeltjs/unsafe-type-lib';
-
 import {
   createContextKey,
   getInternal,
@@ -15,7 +14,7 @@ import type {
 // Matching against `Next<infer T>` directly cannot recover T: Next<void> has no
 // parameter for T to occur in, so TS cannot infer through it. Matching the
 // parameter shape works for value-providing middleware, but a value-less
-// `next: () => Promise<void>` still matches with no inference site, leaving T
+// `next: Next` still matches with no inference site, leaving T
 // as void — so exactly-void (and unknown, its no-signal sibling) must collapse
 // to never: middleware that provides nothing has no readable value. The check
 // must be EXACT (double conditional): plain `[T] extends [void]` also captures
@@ -47,7 +46,7 @@ class ValueTypeHandle<T> {
   declare [DEFERRED_VALUE_TYPE]: T;
 }
 
-// Written only by middleware-guard.lib.ts: it wraps the next() passed into
+// Written only by middleware-execution.lib.ts: it wraps the next() passed into
 // instance.use() and calls this when next() is invoked with a value.
 /** @throws {ZeltContextNotAvailableError} */
 export const recordMiddlewareValue = (identifier: MiddlewareIdentifier, value: unknown): void => {

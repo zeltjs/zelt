@@ -58,12 +58,20 @@ export const ZeltClassSchema = object({
   authorized: array(ZeltAuthorizedSchema),
 });
 
-/** blueprint の getMetadata() が持つ route */
 export const ZeltRouteSchema = object({
   controller: ZeltClassRefSchema,
   methodName: string(),
   method: string(),
   fullPath: string(),
+  scopes: array(
+    object({
+      path: string(),
+      middlewares: array(nullable(ZeltClassRefSchema)),
+      errorHandlers: array(ZeltClassRefSchema),
+    }),
+  ),
+  controllerUses: array(number()),
+  methodUses: array(number()),
 });
 
 export const ZeltInspectDiagnosticSchema = object({ code: string(), message: string() });
@@ -76,8 +84,6 @@ export const ZeltInspectionSchema = object({
   app: ZeltExportRefSchema,
   /** feature が登録した class と app の configs */
   registered: array(ZeltClassRefSchema),
-  /** 全 route の前を通る、app が feature に書いた middleware。登録順 */
-  globalMiddlewares: array(ZeltClassRefSchema),
   classes: array(ZeltClassSchema),
   routes: array(ZeltRouteSchema),
   diagnostics: array(ZeltInspectDiagnosticSchema),

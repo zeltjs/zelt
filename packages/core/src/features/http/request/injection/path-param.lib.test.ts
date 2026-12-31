@@ -1,4 +1,3 @@
-import type { Context } from 'hono';
 import { describe, expect, it } from 'vitest';
 
 import { pathParam } from './path-param.lib';
@@ -9,7 +8,7 @@ describe('pathParam()', () => {
     const result = runInEntryContext(
       {
         pathParams: { id: '42' },
-        honoContext: {} as unknown as Context,
+        request: new Request('http://localhost/'),
       },
       () => pathParam('id'),
     );
@@ -21,7 +20,7 @@ describe('pathParam()', () => {
       runInEntryContext(
         {
           pathParams: {},
-          honoContext: {} as unknown as Context,
+          request: new Request('http://localhost/'),
         },
         () => pathParam('id'),
       ),

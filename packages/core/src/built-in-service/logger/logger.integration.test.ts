@@ -77,9 +77,9 @@ describe('Logger integration', () => {
 
         @Middleware
         class Logging {
-          async use(next: Next, req = request()): Promise<undefined> {
+          async use(next: Next, req = request()) {
             const entry = captureContext();
-            await withLogContext({ requestId: req.queryParam('requestId') }, next);
+            const result = await withLogContext({ requestId: req.queryParam('requestId') }, next);
             if (contextMode === 'async') {
               expect(currentUser()).toEqual({ id: req.queryParam('requestId') });
             }
@@ -90,16 +90,15 @@ describe('Logger integration', () => {
                 log: getLogContext(),
               })),
             );
-            return undefined;
+            return result;
           }
         }
 
         @Middleware
         class Authenticate {
-          async use(next: Next, req = request()): Promise<undefined> {
+          async use(next: Next, req = request()) {
             setUser({ id: req.queryParam('requestId') });
-            await next();
-            return undefined;
+            return next();
           }
         }
 
@@ -148,10 +147,10 @@ describe('Logger integration', () => {
     it('propagates request context to all logs', async () => {
       @Middleware
       class RequestContextMiddleware {
-        async use(next: Next): Promise<Response | undefined> {
+        async use(next: Next) {
           const requestId = `req-${Math.random().toString(36).slice(2)}`;
-          await withLogContext({ requestId }, () => next());
-          return undefined;
+          const result = await withLogContext({ requestId }, () => next());
+          return result;
         }
       }
 
