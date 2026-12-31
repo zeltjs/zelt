@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "snapshotId": "af817582d5dc318fb6f5dae9c5266ef4f90c21d00870e3f9fb815ee89475206a",
+  "snapshotId": "c0bfe241636796090560b8b639e43fae5f61832199152c69e90fc2daed2f95a8",
   "project": {
     "id": "ec-backend",
     "name": "ec-backend"
@@ -25253,12 +25253,12 @@
               "location": {
                 "filePath": "packages/rate-limit/src/rate-limit.middleware.ts",
                 "startLine": 32,
-                "endLine": 60
+                "endLine": 63
               },
               "signature": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware))",
               "excerpt": {
                 "kind": "code",
-                "text": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)) {\n    if (!this.config.enabled) {\n      return next();\n    }\n\n    const key = typeof opts.key === 'string' ? opts.key : await opts.key();\n    const r = await this.limiter.hit(key, {\n      limit: opts.limit,\n      windowSec: opts.windowSec,\n    });\n\n    if (!r.ok) {\n      throw new RateLimitUnavailableException({});\n    }\n\n    const result = r.value;\n    if (!result.allowed) {\n      throw new RateLimitExceededException({\n        limit: result.limit,\n        remaining: result.remaining,\n        retryAfterSec: result.retryAfterSec,\n      });\n    }\n\n    return withResponseHeaders(await next(), (headers) => {\n      headers.set('X-RateLimit-Limit', String(result.limit));\n      headers.set('X-RateLimit-Remaining', String(result.remaining));\n    });\n  }"
+                "text": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)) {\n    if (!this.config.enabled) {\n      return next();\n    }\n\n    const key = typeof opts.key === 'string' ? opts.key : await opts.key();\n    const r = await this.limiter.hit(key, {\n      limit: opts.limit,\n      windowSec: opts.windowSec,\n    });\n\n    if (!r.ok) {\n      throw new RateLimitUnavailableException({});\n    }\n\n    const result = r.value;\n    if (!result.allowed) {\n      throw new RateLimitExceededException({\n        limit: result.limit,\n        remaining: result.remaining,\n        retryAfterSec: result.retryAfterSec,\n      });\n    }\n\n    const downstream = await next();\n    // Retry-After and the quota must describe the same rejecting limiter.\n    if (downstream.response.status === 429) return downstream;\n    return withResponseHeaders(downstream, (headers) => {\n      headers.set('X-RateLimit-Limit', String(result.limit));\n      headers.set('X-RateLimit-Remaining', String(result.remaining));\n    });\n  }"
               }
             },
             "unitTests": {
@@ -25281,7 +25281,7 @@
           "location": {
             "filePath": "packages/rate-limit/src/rate-limit.middleware.ts",
             "startLine": 16,
-            "endLine": 61
+            "endLine": 64
           },
           "signature": "@Middleware\nexport class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions>",
           "excerpt": {

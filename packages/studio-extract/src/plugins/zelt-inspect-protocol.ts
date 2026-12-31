@@ -66,7 +66,7 @@ export const ZeltRouteSchema = object({
   scopes: array(
     object({
       path: string(),
-      middlewares: array(ZeltClassRefSchema),
+      middlewares: array(nullable(ZeltClassRefSchema)),
       errorHandlers: array(ZeltClassRefSchema),
     }),
   ),

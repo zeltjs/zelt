@@ -53,7 +53,10 @@ export class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions>
       });
     }
 
-    return withResponseHeaders(await next(), (headers) => {
+    const downstream = await next();
+    // Retry-After and the quota must describe the same rejecting limiter.
+    if (downstream.response.status === 429) return downstream;
+    return withResponseHeaders(downstream, (headers) => {
       headers.set('X-RateLimit-Limit', String(result.limit));
       headers.set('X-RateLimit-Remaining', String(result.remaining));
     });

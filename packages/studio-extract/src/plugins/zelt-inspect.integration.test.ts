@@ -67,7 +67,7 @@ describe('zelt inspector (integration)', () => {
           scopes: [
             {
               path: '/',
-              middlewares: [expect.objectContaining({ exportName: 'AuditMiddleware' })],
+              middlewares: [null, expect.objectContaining({ exportName: 'AuditMiddleware' })],
               errorHandlers: [],
             },
           ],

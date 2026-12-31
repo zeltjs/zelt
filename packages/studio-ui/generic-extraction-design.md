@@ -820,7 +820,7 @@ interface ZeltClass {
 }
 interface ZeltRoute {
   controller: ZeltClassRef; methodName: string; method: string; fullPath: string;
-  scopes: { path: string; middlewares: ZeltClassRef[]; errorHandlers: ZeltClassRef[] }[];
+  scopes: { path: string; middlewares: (ZeltClassRef | null)[]; errorHandlers: ZeltClassRef[] }[];
   controllerUses: number[];
   methodUses: number[];
 }

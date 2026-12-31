@@ -183,7 +183,7 @@ const chainOf = (
 ): readonly ChainEntry[] => [
   ...route.scopes
     .flatMap((scope) => scope.middlewares)
-    .map((ref) => globalEntry(input, ref, appId)),
+    .map((ref) => (ref === null ? { to: null, site: null } : globalEntry(input, ref, appId))),
   ...usesOn(site.cls, null)
     .filter((_, i) => route.controllerUses.includes(i))
     .map((use) => useEntry(input, site.controller.id, use)),

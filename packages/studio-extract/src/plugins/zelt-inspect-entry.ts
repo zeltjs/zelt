@@ -164,8 +164,8 @@ const positionOf = (
 };
 
 /** middlewares の要素は class 本体、または `{ middleware, options }` のラップ */
-const asClass = (entry: MiddlewareInput): AnyClass[] =>
-  typeof entry === 'function' ? [entry] : [entry.middleware];
+const middlewareClass = (entry: MiddlewareInput): AnyClass =>
+  typeof entry === 'function' ? entry : entry.middleware;
 
 const middlewareEntriesOf = (props: object): readonly MiddlewareInput[] => {
   const record: { decorator?: unknown; middlewares?: unknown } = props;
@@ -197,8 +197,7 @@ const usesFromProps = async (
   const uses: ZeltMiddlewareUse[] = [];
   for (const prop of props) {
     for (const entry of middlewareEntriesOf(prop)) {
-      const middleware = asClass(entry)[0];
-      const located = middleware === undefined ? null : await locate(ctx, middleware);
+      const located = await locate(ctx, middlewareClass(entry));
       uses.push({
         target: located?.ref ?? null,
         on: target,
@@ -348,7 +347,7 @@ const collectClasses = async (
 };
 
 const declaredClasses = (node: HttpStaticCapabilities): AnyClass[] => [
-  ...node.getMiddlewares().flatMap(asClass),
+  ...node.getMiddlewares().map(middlewareClass),
   ...node.getErrorHandlers(),
   ...node.getChildren().flatMap(declaredClasses),
 ];
@@ -379,7 +378,9 @@ const inspectRoute = (
       fullPath: route.fullPath,
       scopes: route.scopes.map((scope) => ({
         path: scope.path,
-        middlewares: scope.middlewares.flatMap(asClass).flatMap(refs),
+        middlewares: scope.middlewares.map(
+          (input) => located.get(middlewareClass(input))?.ref ?? null,
+        ),
         errorHandlers: scope.errorHandlers.flatMap(refs),
       })),
       controllerUses: enabled(meta.props, route.controllerMiddlewares),

@@ -431,7 +431,7 @@ const inspection: ZeltInspection = {
       fullPath: '/api/things/:id',
     },
     {
-      scopes: [{ path: '/', middlewares: [AUDIT], errorHandlers: [] }],
+      scopes: [{ path: '/', middlewares: [null, AUDIT], errorHandlers: [] }],
       controllerUses: [0],
       methodUses: [0],
       controller: CONTROLLER,
@@ -504,8 +504,8 @@ describe('blueprintMaterials', () => {
     const orders = materials.flatMap((material) =>
       material.kind === 'relation' && material.relation === 'middleware' ? [material.order] : [],
     );
-    // list / detail は app(0) → class(1)、create はそのあとに method(2)
-    expect(orders).toEqual([0, 1, 0, 1, 0, 1, 2]);
+    // create の先頭は参照を解決できなくても実行順に含める。
+    expect(orders).toEqual([0, 1, 0, 1, 1, 2, 3]);
   });
 
   it('leaves the middleware core registers on its own out of the map', () => {
