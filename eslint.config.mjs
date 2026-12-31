@@ -274,13 +274,18 @@ export default tseslint.config(
   },
   {
     name: 'boundary/inspect-is-build-time',
-    // core is runtime code — inspect module is for build-time tools only
+    // Only the separate build-time entry may load the TypeScript inspector.
     files: ['packages/core/**/*.{ts,tsx}'],
+    ignores: ['packages/core/src/inspect/**'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           paths: [
+            {
+              name: '@zeltjs/core/inspect',
+              message: 'Keep the build-time inspector out of the runtime entry.',
+            },
             {
               name: '@zeltjs/decorator-metadata/inspect',
               message:

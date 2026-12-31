@@ -1,5 +1,5 @@
 import type { ControllerClass, HttpModuleRef } from '@zeltjs/core';
-import { resolveRoutes } from '@zeltjs/core';
+import { resolveRoutes, routeResponseSources } from '@zeltjs/core';
 import type { HttpMetadata, RouteInfo } from './generator.types';
 
 type ModuleSelectionResult =
@@ -32,7 +32,8 @@ export const selectModuleControllers = (
     ControllerClass,
     { controller: ControllerClass; name: string; basePath: string; routes: RouteInfo[] }
   >();
-  for (const { controller, basePath, method, path, fullPath, methodName } of routes) {
+  for (const route of routes) {
+    const { controller, basePath, method, path, fullPath, methodName } = route;
     if (typeof methodName !== 'string')
       return {
         ok: false,
@@ -47,7 +48,7 @@ export const selectModuleControllers = (
       basePath,
       routes: [],
     };
-    info.routes.push({ method, path, fullPath, methodName });
+    info.routes.push({ method, path, fullPath, methodName, sources: routeResponseSources(route) });
     controllers.set(controller, info);
   }
   assignBindingNames(controllers.values());

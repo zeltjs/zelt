@@ -1,10 +1,9 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { SchemaResolver } from '@zeltjs/openapi';
 import { generateOpenApi } from '@zeltjs/openapi';
 import { valibotAdapter } from '@zeltjs/validator-valibot/openapi';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { app } from '../src/app';
 
@@ -17,7 +16,10 @@ const schemaResolver: SchemaResolver = async (modulePath) =>
   (await import(modulePath)) as Record<string, unknown>;
 
 const generateDoc = async (): Promise<unknown> => {
-  const dist = await mkdtemp(join(tmpdir(), 'zelt-openapi-'));
+  const root = resolve(__dirname, '../.tmp');
+  await mkdir(root, { recursive: true });
+  const dist = await mkdtemp(join(root, 'openapi-'));
+  onTestFinished(() => rm(dist, { recursive: true, force: true }));
   await generateOpenApi(app.http, {
     distDir: dist,
     tsconfig,
@@ -39,5 +41,5 @@ describe('OpenAPI generation (hello-world)', () => {
 
     const expected = JSON.parse(await readFile(fixturePath, 'utf8')) as unknown;
     expect(actual).toEqual(expected);
-  });
+  }, 30000);
 });

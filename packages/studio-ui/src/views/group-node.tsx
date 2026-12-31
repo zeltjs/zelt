@@ -34,7 +34,12 @@ export function DeclarationNode({
         <strong>{model.label}</strong>
       </span>
       {model.hints.map((hint) => (
-        <span key={hint.key} className="member-hint">
+        <span
+          key={hint.key}
+          className="member-hint"
+          title={hint.detail}
+          aria-description={hint.detail}
+        >
           {hint.label}
         </span>
       ))}

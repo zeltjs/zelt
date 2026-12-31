@@ -229,6 +229,31 @@ function findUser(found: boolean, res = response()) {
 }
 ```
 
-生成したクライアントではstatusが `200 | 404` となり、`res.json()` の型を対応する本文へ絞れます。Dateが文字列になることなど、JSONのシリアライズもクライアントの型へ反映します。リダイレクトと空応答はJSON本文を宣言しません。
+既定のハンドラーを使う場合、生成したクライアントではstatusが `200 | 404 | 500` となり、`res.json()` の型を対応する本文へ絞れます。Dateが文字列になることなど、JSONのシリアライズもクライアントの型へ反映します。リダイレクトと空応答はJSON本文を宣言しません。
 
-予期しない例外やグローバルなミドルウェア・エラーハンドラーの応答は別の契約であり、ハンドラーの戻り値からは推論されません。
+通常版と portable 版の両方で、実際に適用される Middleware の `use()` と ErrorHandler の `onError()` も応答型に含まれます。生成時に参照するクラスは export してください。`next()` の結果は下流の応答をそのまま表します。任意の本文変換は推論できません。
+
+`UnknownResponses<AppType>` から型不明の応答の `method`、`path`、`source` を取得できます。`ErrorResponses<AppType>` は型が確定した 4xx・5xx の `status`、`format`、`body` をルートごとに返します。例えば、業務 API だけを `module` に指定して生成し、次の型を CI で検査できます。
+
+```ts
+// @filename: generated/app-type.ts
+import type { BuildAppType, Route } from '@zeltjs/hono-client';
+import type { HttpReply } from '@zeltjs/core';
+type Failure = () => HttpReply<{ code: 'FAILED' }, 500>;
+export type AppType = BuildAppType<[
+  Route<'GET', '/orders', () => { id: string }[], [], [['AppErrors', Failure]]>
+]>;
+
+// @filename: contract-check.ts
+// ---cut---
+import type { ErrorResponses, UnknownResponses } from '@zeltjs/hono-client';
+import type { AppType } from './generated/app-type';
+
+type AssertNever<T extends never> = T;
+export type NoOpaqueReplies = AssertNever<UnknownResponses<AppType>>;
+export type OnlyCodedErrors = AssertNever<
+  Exclude<ErrorResponses<AppType>, { format: 'json'; body: { code: string } }>
+>;
+```
+
+既定のハンドラーは `HTTPException` の応答をそのまま返すため、最初の検査に失敗します。厳格に扱うモジュールには、すべての例外に型付きの応答を返す [ErrorHandler](./error-handling.md) を登録します。

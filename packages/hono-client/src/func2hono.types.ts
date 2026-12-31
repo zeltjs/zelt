@@ -2,10 +2,12 @@ import type {
   ExtractRequestBodyInput,
   ExtractRequestBodyIssue,
   HasRequestBody,
+  HttpExecutionResult,
   HttpReply,
   HttpReplyFormat,
   HttpStatusCode,
-  ValidationErrorBody,
+  RequestErrorReply,
+  routeResponseSources,
 } from '@zeltjs/core';
 import type { Hono } from 'hono';
 import type { BlankEnv, Schema, TypedResponse } from 'hono/types';
@@ -23,22 +25,9 @@ export type ExtractPathParams<P extends string> = string extends P
       : Record<string, never>;
 
 // The parameter that requests a validated body; never when the handler reads no body.
-type BodyParam<H extends (...args: never[]) => unknown> = H extends (
-  a0: infer A0,
-  ...r0: infer _R0
-) => unknown
-  ? HasRequestBody<A0> extends true
-    ? A0
-    : H extends (b0: infer _B0, a1: infer A1, ...r1: infer _R1) => unknown
-      ? HasRequestBody<A1> extends true
-        ? A1
-        : H extends (c0: infer _C0, c1: infer _C1, a2: infer A2, ...r2: infer _R2) => unknown
-          ? HasRequestBody<A2> extends true
-            ? A2
-            : never
-          : never
-      : never
-  : never;
+type ValidatedParam<T> =
+  T extends NonNullable<unknown> ? (HasRequestBody<T> extends true ? T : never) : never;
+type BodyParam<H extends Callable> = ValidatedParam<Parameters<H>[number]>;
 
 export type ExtractHandlerBody<H extends (...args: never[]) => unknown> = [BodyParam<H>] extends [
   never,
@@ -63,30 +52,70 @@ type ConvertReply<T> =
 
 type WrapJson<T> = [T] extends [never] ? never : TypedResponse<JSONParsed<T>, 200, 'json'>;
 
-type WrapRaw<T> = ConvertReply<Extract<T, ReplyData>> | WrapJson<Exclude<T, ReplyData | Response>>;
+type Callable = (...args: never[]) => unknown;
+type Source = readonly [name: string, method: Callable];
+type Opaque<Origin extends string> = { readonly unknownSource: Origin };
+type Reply<T, Origin extends string> = T extends ReplyData
+  ? unknown extends T['body']
+    ? Opaque<Origin>
+    : HttpStatusCode extends T['status']
+      ? Opaque<Origin>
+      : ConvertReply<T>
+  : T extends Response
+    ? Opaque<Origin>
+    : never;
 
-export type ExtractResponse<H extends (...args: never[]) => unknown> = WrapRaw<
-  Awaited<ReturnType<H>>
->;
+type ControllerResponse<T> = unknown extends T
+  ? Opaque<'controller'>
+  : Reply<T, 'controller'> | WrapJson<Exclude<T, ReplyData | Response>>;
 
-export type ExtractValidationErrors<H extends (...args: never[]) => unknown> = [
-  BodyParam<H>,
-] extends [never]
+export type ExtractResponse<H extends Callable> = ControllerResponse<Awaited<ReturnType<H>>>;
+
+export type ExtractValidationErrors<H extends Callable> = [BodyParam<H>] extends [never]
   ? never
-  : TypedResponse<
-      JSONParsed<ValidationErrorBody<ExtractRequestBodyIssue<BodyParam<H>>>>,
-      400,
-      'json'
-    >;
+  : ConvertReply<RequestErrorReply<ExtractRequestBodyIssue<BodyParam<H>>>>;
 
-// === Route type ===
+type FromSource<T, Origin extends string> = unknown extends T
+  ? Opaque<Origin>
+  : T extends HttpExecutionResult | undefined
+    ? never
+    : T extends ReplyData | Response
+      ? Reply<T, Origin>
+      : Opaque<Origin>;
 
-export type Route<M extends string, P extends string, H extends (...args: never[]) => unknown> = {
+type MiddlewareResponses<S> = S extends Source
+  ? FromSource<Awaited<ReturnType<S[1]>>, `middleware:${S[0]}`>
+  : never;
+
+type HandlerResponses<
+  Handlers extends readonly Source[],
+  H extends Callable,
+> = Handlers extends readonly [infer First extends Source, ...infer Rest extends Source[]]
+  ?
+      | FromSource<Awaited<ReturnType<First[1]>>, `errorHandler:${First[0]}`>
+      | (undefined extends Awaited<ReturnType<First[1]>> ? HandlerResponses<Rest, H> : never)
+  :
+      | FromSource<
+          ReturnType<InstanceType<ReturnType<typeof routeResponseSources>['fallback']>['onError']>,
+          'errorHandler:DefaultErrorHandler'
+        >
+      | ExtractValidationErrors<H>;
+
+export type Route<
+  M extends string,
+  P extends string,
+  H extends Callable,
+  Middlewares extends readonly Source[] = [],
+  Handlers extends readonly Source[] = [],
+> = {
   readonly method: M;
   readonly path: P;
   readonly params: ExtractPathParams<P>;
   readonly body: ExtractHandlerBody<H>;
-  readonly response: ExtractResponse<H> | ExtractValidationErrors<H>;
+  readonly response:
+    | ExtractResponse<H>
+    | MiddlewareResponses<Middlewares[number]>
+    | HandlerResponses<Handlers, H>;
 };
 
 // === BuildAppType ===
@@ -108,7 +137,57 @@ type ResponseToEndpointOutput<R> =
     ? { output: T; outputFormat: F; status: S }
     : { output: R; outputFormat: 'json'; status: 200 };
 
-type RouteResponseEndpoints<R> = R extends unknown ? ResponseToEndpointOutput<R> : never;
+// Keep opaque branches beside the endpoints so a fallback cannot erase status narrowing in hc.
+type OpaqueEndpoint = { output: unknown; outputFormat: 'body'; status: StatusCode; opaque: true };
+type RouteResponseEndpoints<R, Known = Exclude<R, Opaque<string>>> = (
+  | ResponseToEndpointOutput<Known>
+  | ([Known] extends [never]
+      ? OpaqueEndpoint
+      : Extract<R, Opaque<'controller'>> extends never
+        ? never
+        : OpaqueEndpoint)
+) &
+  ([Extract<R, Opaque<string>>] extends [never]
+    ? unknown
+    : { unknownSource: Extract<R, Opaque<string>>['unknownSource'] });
+
+type Describe<E, P, M> = E extends { opaque: true; unknownSource: infer Origin }
+  ? { path: P; method: M; unknownSource: Origin }
+  : E extends { status: infer S; output: infer Body; outputFormat: infer F }
+    ? { path: P; method: M; status: S; body: Body; format: F } & Pick<
+        E,
+        Extract<keyof E, 'unknownSource'>
+      >
+    : never;
+
+type Responses<App> =
+  App extends Hono<infer _Env, infer S, infer _Base>
+    ? {
+        [P in keyof S]: {
+          [M in keyof S[P]]: Describe<
+            S[P][M],
+            P,
+            M extends `$${infer Verb}` ? Uppercase<Verb> : never
+          >;
+        }[keyof S[P]];
+      }[keyof S]
+    : never;
+
+type UnknownOf<R> = R extends { path: infer P; method: infer M; unknownSource: infer Origin }
+  ? Origin extends string
+    ? { path: P; method: M; source: Origin }
+    : never
+  : never;
+export type UnknownResponses<App> = UnknownOf<Responses<App>>;
+
+type ErrorOf<R> = R extends { status: infer S extends number }
+  ? S extends number
+    ? `${S}` extends `${4 | 5}${string}`
+      ? Omit<R, 'status' | 'unknownSource'> & { status: S }
+      : never
+    : never
+  : never;
+export type ErrorResponses<App> = ErrorOf<Responses<App>>;
 
 type IsEmptyRecord<P> = P extends Record<string, never> ? true : false;
 type ParamInput<P> = IsEmptyRecord<P> extends true ? Record<never, never> : { param: P };

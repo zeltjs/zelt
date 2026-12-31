@@ -1,4 +1,5 @@
 import { dirname, resolve } from 'node:path';
+import { requestBrand } from '@zeltjs/core/inspect';
 
 import type { Position } from '@zeltjs/decorator-metadata/inspect';
 
@@ -152,19 +153,6 @@ const unwrap = (
   }
   return expr;
 };
-
-const requestBrand = (type: import('typescript').Type, ts: TypeScriptModule) =>
-  type
-    .getProperties()
-    .find((property) =>
-      property.declarations?.some(
-        (decl) =>
-          ts.isPropertySignature(decl) &&
-          ts.isComputedPropertyName(decl.name) &&
-          ts.isIdentifier(decl.name.expression) &&
-          decl.name.expression.text === '__zeltRequestBodyBrand',
-      ),
-    );
 
 // A wrapper can return a branded accessor while taking unrelated arguments.
 const directRequestCall = (

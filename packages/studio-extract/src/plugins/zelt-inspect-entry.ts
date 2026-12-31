@@ -1,6 +1,6 @@
 // Zelt の app を読み込む子プロセス。tsx で実行され、createApp() までを評価して
 // runtime の記録(blueprint と decorator metadata)を JSON で親へ渡す。
-// createRuntime / realize は呼ばない。ここも親も TypeScript の AST は触らない。
+// Response types come from the build-time inspector without starting the application.
 
 import { relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -34,6 +34,7 @@ type SourceLike = { readonly filePath: string; readonly exportName: string };
  */
 type InspectApi = Pick<
   typeof import('@zeltjs/decorator-metadata/inspect'),
+  | 'getOrCreateProgram'
   | 'getClassMetadata'
   | 'getClassSource'
   | 'getDecoratorApplicationPosition'
@@ -46,6 +47,7 @@ type InspectApi = Pick<
 type ClassMeta = NonNullable<ReturnType<InspectApi['getClassMetadata']>>;
 
 const INSPECT_MEMBERS: readonly string[] = [
+  'getOrCreateProgram',
   'getClassMetadata',
   'getClassSource',
   'getDecoratorApplicationPosition',
@@ -114,7 +116,12 @@ const ModuleSchema = custom<AppModule>(
 
 // ─── 収集 ───
 
+type HttpInspector = Pick<typeof import('@zeltjs/core/inspect'), 'createResponseInspector'>;
+const HttpInspectorSchema = custom<HttpInspector>((value) =>
+  hasFunctions(value, ['createResponseInspector']),
+);
 type Context = {
+  readonly inspectResponses: ReturnType<HttpInspector['createResponseInspector']>;
   readonly inspect: InspectApi;
   readonly root: string;
   readonly applicationRoot: string;
@@ -389,6 +396,12 @@ const inspectRoute = (
         ),
         errorHandlers: scope.errorHandlers.flatMap(refs),
       })),
+      responseSources: ctx.inspectResponses(route).map(({ source, responses }) => ({
+        source,
+        responses: responses.map(
+          (reply) => reply && { status: reply.status, format: reply.format },
+        ),
+      })),
       controllerUses: enabled(meta.props, route.controllerMiddlewares),
       methodUses: enabled(
         meta.methods.filter((m) => m.name === route.methodName).flatMap((m) => m.props),
@@ -436,7 +449,14 @@ const inspectApplication = async (request: ZeltInspectRequest): Promise<ZeltInsp
   );
   const app = await loadApp(appFile, request.app.exportName);
 
+  const httpInspector = parse(
+    HttpInspectorSchema,
+    await importFromApp(appFile, '@zeltjs/core', './inspect'),
+  );
+  const program = await inspect.getOrCreateProgram(request.tsconfig);
+  if (program.isErr()) throw new Error(program.error.message);
   const ctx: Context = {
+    inspectResponses: httpInspector.createResponseInspector(program.value),
     inspect,
     root: request.root,
     // The analysis root can contain multiple packages; the app entry identifies its own package.

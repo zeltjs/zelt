@@ -229,6 +229,31 @@ function findUser(found: boolean, res = response()) {
 }
 ```
 
-A generated client sees status `200 | 404` and narrows `res.json()` to the matching body. JSON serialization is reflected in the client type, including `Date` values becoming strings. Redirects and empty replies do not declare a JSON body.
+With the default handler, the generated client sees status `200 | 404 | 500` and narrows `res.json()` to the matching body. JSON serialization is reflected in the client type, including `Date` values becoming strings. Redirects and empty replies do not declare a JSON body.
 
-Unexpected exceptions and responses introduced by global middleware/error handlers are separate contracts; they are not inferred from the handler's return type.
+Both standard and portable clients include replies from the effective middleware and error handlers. Export the classes referenced by the generator. Returning `next()` passes through the downstream result. Arbitrary body transformations cannot be inferred.
+
+`UnknownResponses<AppType>` identifies opaque branches by `method`, `path` and `source`. `ErrorResponses<AppType>` lists the known 4xx and 5xx responses with their status, format and body per route. To check a business API in CI, generate the client with its `module` and include these checks in your TypeScript project.
+
+```ts
+// @filename: generated/app-type.ts
+import type { BuildAppType, Route } from '@zeltjs/hono-client';
+import type { HttpReply } from '@zeltjs/core';
+type Failure = () => HttpReply<{ code: 'FAILED' }, 500>;
+export type AppType = BuildAppType<[
+  Route<'GET', '/orders', () => { id: string }[], [], [['AppErrors', Failure]]>
+]>;
+
+// @filename: contract-check.ts
+// ---cut---
+import type { ErrorResponses, UnknownResponses } from '@zeltjs/hono-client';
+import type { AppType } from './generated/app-type';
+
+type AssertNever<T extends never> = T;
+export type NoOpaqueReplies = AssertNever<UnknownResponses<AppType>>;
+export type OnlyCodedErrors = AssertNever<
+  Exclude<ErrorResponses<AppType>, { format: 'json'; body: { code: string } }>
+>;
+```
+
+The default handler passes through `HTTPException` responses, so it fails the first check. Register an [error handler](./error-handling.md) that returns a typed reply for every exception in a strict module.

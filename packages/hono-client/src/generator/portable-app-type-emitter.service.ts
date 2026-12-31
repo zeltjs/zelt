@@ -72,7 +72,7 @@ export class PortableAppTypeEmitterService {
       return {
         ok: true,
         value: emitAppType({
-          controllers: sources.value,
+          ...sources.value,
           distDir: ctx.distDir,
         }),
       };

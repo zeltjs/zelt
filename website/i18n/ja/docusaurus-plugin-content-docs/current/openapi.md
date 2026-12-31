@@ -3,7 +3,7 @@
 
 # OpenAPI
 
-生成するパスは `resolveRoutes(app.http)`、応答型はコントローラーの戻り値から取得します。ミドルウェアによる任意の本文やステータスの変換は推論できません。公開契約に含める変換はコントローラーで `response().status(400).json(...)` のように返してください。
+`resolveRoutes(app.http)` からルート、適用される Middleware、ErrorHandler を読み取ります。同じステータスとメディアタイプの異なる応答は `oneOf` にまとめます。生の `Response` や `unknown` は発生元付きの `default` 応答になります。
 
 OpenAPI と Hono Client は、生成対象に symbol メソッドがあると、HTTP メソッド、パス、対象メソッド名を表示して生成を中止します。生成するルートには文字列のメソッド名を使ってください。Hono Client でモジュールを指定した場合、対象外のルートは検査しません。
 
@@ -66,61 +66,29 @@ Valibotからschemaを生成する場合は、`@zeltjs/validator-valibot/openapi
 
 プロジェクトルートに `zelt.config.ts` ファイルを作成します:
 
-```typescript
-type OpenApiConfig = {
-  controllers: string[];
-  dist: string;
-  tsconfig: string;
-};
-declare function defineConfig(config: OpenApiConfig): OpenApiConfig;
+```ts
+// @filename: src/app.ts
+import { createApp, http } from '@zeltjs/core';
+export const app = createApp([http({ controllers: [] })]);
+
+// @filename: zelt.config.ts
 // ---cut---
+import { defineConfig } from '@zeltjs/cli';
+import { openapiPlugin } from '@zeltjs/openapi';
+import { valibotAdapter } from '@zeltjs/validator-valibot/openapi';
+
 export default defineConfig({
-  controllers: ['./src/**/*.controller.ts'],
-  dist: './generated',
-  tsconfig: './tsconfig.json',
+  app: () => import('./src/app').then(m => m.app),
+  plugins: [openapiPlugin({
+    outDir: './generated',
+    tsconfig: './tsconfig.json',
+    schemaAdapter: valibotAdapter,
+  })],
+  build: { entry: './src/node.ts', outDir: './dist' },
 });
 ```
 
-### 設定オプション {#configuration-options}
-
-| オプション | 型 | 説明 |
-|--------|------|-------------|
-| `controllers` | `string[]` | controllerファイルを見つけるためのglobパターン |
-| `dist` | `string` | 生成されたファイルの出力ディレクトリ |
-| `tsconfig` | `string` | tsconfig.jsonへのパス(OpenAPI生成に必須) |
-
-Controllerは、globパターンに一致するファイルをスキャンし、`@Controller` デコレータを持つクラスを検出することで自動的に発見されます。
-
-## OpenAPI仕様の生成 {#generating-openapi-spec}
-
-### 単発ビルド {#one-time-build}
-
-```bash
-pnpm zelt-openapi build
-```
-
-これにより `<dist>/openapi.json` が生成されます。
-
-### Watchモード {#watch-mode}
-
-```bash
-pnpm zelt-openapi watch
-```
-
-controllerが変更されるたびに継続的に再生成します。
-
-### npmスクリプト {#npm-scripts}
-
-`package.json` に追加します:
-
-```json
-{
-  "scripts": {
-    "generate": "zelt-openapi build",
-    "generate:watch": "zelt-openapi watch"
-  }
-}
-```
+`pnpm zelt build` で `generated/openapi.json` を生成します。`strict: true` では型不明の応答があるとルートと発生元を示してビルドを停止します。`module: api` を指定すると、アプリに登録した `api` とその子だけが対象です。既定のハンドラーには `HTTPException` の素通しがあるため、厳格なモジュールには[終端の ErrorHandler](./error-handling.md#response-contracts) が必要です。
 
 ## 生成されるopenapi.json {#generated-openapijson}
 

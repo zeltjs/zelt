@@ -12,6 +12,7 @@ import {
   Middleware,
   MiddlewareWithOptions,
   middlewareOptions,
+  RoleMiddleware,
   request,
   resolveRoutes,
   response,
@@ -130,7 +131,13 @@ it('uses the same scopes, binding skips and authorization for each mount at insp
   expect(route?.scopes.map((s) => s.middlewares)).toEqual([[], [second], [Login]]);
   expect(route?.scopes[2]?.errorHandlers).toEqual([Missing]);
   expect(route?.controllerMiddlewares).toEqual([]);
-  expect(route?.methodMiddlewares).toEqual([first]);
+  expect(route?.methodMiddlewares).toEqual([
+    first,
+    expect.objectContaining({
+      middleware: RoleMiddleware,
+      options: ['admin'],
+    }),
+  ]);
   const runtime = await app.createRuntime();
   onTestFinished(() => runtime.shutdown());
   const get = (prefix: string, role?: string) =>

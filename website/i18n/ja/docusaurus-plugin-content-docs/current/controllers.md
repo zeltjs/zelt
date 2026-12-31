@@ -240,7 +240,7 @@ class UserController {
 }
 ```
 
-`response()` はContextに依存しない不変builderです。`header()`、`status()`、Cookie操作は新しいbuilderを返します。`json()` などの終端メソッドは型付きのHTTP応答データを返し、ZeltがHTTP実行時にWeb標準のResponseへ変換します。コントローラーから生のResponseや未完成のbuilderを返すことはできません。
+`response()` はContextに依存しない不変builderです。`header()`、`status()`、Cookie操作は新しいbuilderを返します。`json()` などの終端メソッドは型付きのHTTP応答データを返し、ZeltがHTTP実行時にWeb標準のResponseへ変換します。プロキシなどでは、Web 標準の `Response` もそのまま返せます。`Response` や `unknown` は生成時に型不明の応答として記録されます。未完成の builder は返せません。
 
 ```typescript
 import { response } from '@zeltjs/core';

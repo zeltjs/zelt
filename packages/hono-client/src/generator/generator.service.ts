@@ -45,7 +45,7 @@ export class GeneratorService {
           reason: 'source_emit_failed',
           details: describeControllerSourceError(sources.error),
         });
-      return emitAppType({ distDir: options.distDir, controllers: sources.value });
+      return emitAppType({ distDir: options.distDir, ...sources.value });
     }
 
     const result = await this.portableEmitter.emit({

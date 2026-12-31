@@ -113,14 +113,23 @@ export type {
   VariadicDef,
 } from './features/command/input/command-schema.types';
 export { args } from './features/command/input/injection';
-
+export { DefaultErrorHandler } from './features/http/error/default.error-handler';
 export type {
+  BadRequestErrorBody,
   ErrorBody,
+  ForbiddenErrorBody,
   InternalErrorBody,
+  RequestErrorReply,
+  UnauthorizedErrorBody,
+  UnsupportedMediaTypeErrorBody,
   ValidationErrorBody,
   ValidationIssue,
 } from './features/http/error/error.types';
 export { ErrorHandler } from './features/http/error/error-handler.decorator';
+export {
+  BadRequestException,
+  UnsupportedMediaTypeException,
+} from './features/http/http.exceptions';
 export type {
   ControllerClass,
   HttpBlueprint,
@@ -135,8 +144,10 @@ export { MiddlewareWithOptions } from './features/http/middleware';
 // HTTP primitives
 export type { AuthRoles, AuthUser } from './features/http/middleware/auth';
 export { currentRoles, currentUser, setUser } from './features/http/middleware/auth';
+export { AuthenticationMiddleware } from './features/http/middleware/auth/authentication.middleware';
 // HTTP decorators
 export { Authorized } from './features/http/middleware/auth/authorized.decorator';
+export { RoleMiddleware } from './features/http/middleware/auth/role.middleware';
 export { CorsConfig } from './features/http/middleware/cors/cors.config';
 export { CorsMiddleware } from './features/http/middleware/cors/cors.middleware';
 export { Middleware } from './features/http/middleware/middleware.decorator';
@@ -190,6 +201,7 @@ export type {
   ZeltStreamWriter,
 } from './features/http/response';
 export { response, withResponseHeaders } from './features/http/response';
+export { routeResponseSources } from './features/http/route-responses.feature';
 export type { HttpMethod, ResolvedRoute, RouteScope } from './features/http/routing';
 export { collectControllers, getControllerMetadata, resolveRoutes } from './features/http/routing';
 export { Controller } from './features/http/routing/controller.decorator';

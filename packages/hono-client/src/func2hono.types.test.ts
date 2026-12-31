@@ -5,9 +5,11 @@ import type { TypedResponse } from 'hono/types';
 import { describe, expectTypeOf, it } from 'vitest';
 import type {
   BuildAppType,
+  ErrorResponses,
   ExtractHandlerBody,
   ExtractResponse,
   Route,
+  UnknownResponses,
 } from './func2hono.types.js';
 
 type DummyHandler = () => Promise<{ id: string }>;
@@ -109,7 +111,7 @@ describe('validated route response status', () => {
   it('includes validation error status in typed client response', () => {
     type Response = Awaited<ReturnType<ValidatedClient['validated']['$post']>>;
 
-    expectTypeOf<Response['status']>().toEqualTypeOf<201 | 400>();
+    expectTypeOf<Response['status']>().toEqualTypeOf<201 | 400 | 415 | 500>();
   });
 });
 
@@ -145,7 +147,10 @@ describe('validated route error body', () => {
   it('types the validation issues by the schema behind the request body', () => {
     type Response = Awaited<ReturnType<IssueClient['issues']['$post']>>;
     type ErrorResponse = Extract<Response, { status: 400 }>;
-    type Issue = Awaited<ReturnType<ErrorResponse['json']>>['issues'][number];
+    type Issue = Extract<
+      Awaited<ReturnType<ErrorResponse['json']>>,
+      { code: 'VALIDATION_FAILED' }
+    >['issues'][number];
 
     expectTypeOf<Issue['type']>().toEqualTypeOf<'email' | 'min_length'>();
     expectTypeOf<Extract<Issue, { type: 'min_length' }>['requirement']>().toEqualTypeOf<3>();
@@ -164,7 +169,7 @@ describe('reply data conversion', () => {
 
   it('keeps implicit JSON 200 separate from an explicit error reply', () => {
     type Result = Awaited<ReturnType<MixedClient['user']['$get']>>;
-    expectTypeOf<Result['status']>().toEqualTypeOf<200 | 404>();
+    expectTypeOf<Result['status']>().toEqualTypeOf<200 | 404 | 500>();
     expectTypeOf<ExtractResponse<typeof _mixedHandler>>().toEqualTypeOf<
       TypedResponse<{ id: string }, 200, 'json'> | TypedResponse<{ code: string }, 404, 'json'>
     >();
@@ -175,7 +180,8 @@ describe('reply data conversion', () => {
       const client = hc<MixedApp>('http://localhost');
       const result = await client.user.$get();
       if (result.status === 200) expectTypeOf(await result.json()).toEqualTypeOf<{ id: string }>();
-      else expectTypeOf(await result.json()).toEqualTypeOf<{ code: string }>();
+      else if (result.status === 404)
+        expectTypeOf(await result.json()).toEqualTypeOf<{ code: string }>();
     };
     expectTypeOf(checkNarrowing).toBeFunction();
   });
@@ -206,5 +212,38 @@ describe('reply data conversion', () => {
     expectTypeOf<ExtractResponse<EmptyHandler>>().toEqualTypeOf<
       TypedResponse<undefined, 204, 'body'>
     >();
+  });
+});
+
+describe('route response inspection', () => {
+  it('keeps opaque sources separate from typed errors, including mixed returns', () => {
+    type App = BuildAppType<
+      [
+        Route<
+          'GET',
+          '/proxy',
+          () => Response | { ok: true },
+          [['Check', () => unknown]],
+          [['Local', () => Response | undefined]]
+        >,
+        Route<
+          'POST',
+          '/orders',
+          ValidatedHandler,
+          [],
+          [['AppErrors', () => ReplyData<{ message: string }, 422>]]
+        >,
+      ]
+    >;
+    type Unknown = UnknownResponses<App>;
+    expectTypeOf<Unknown['path']>().toEqualTypeOf<'/proxy'>();
+    expectTypeOf<Unknown['source']>().toEqualTypeOf<
+      'controller' | 'middleware:Check' | 'errorHandler:Local' | 'errorHandler:DefaultErrorHandler'
+    >();
+    type Errors = ErrorResponses<App>;
+    expectTypeOf<Errors['status']>().toEqualTypeOf<422 | 500>();
+    type Violations = Exclude<Errors, { body: { code: string } }>;
+    expectTypeOf<Violations['path']>().toEqualTypeOf<'/orders'>();
+    expectTypeOf<Violations['method']>().toEqualTypeOf<'POST'>();
   });
 });

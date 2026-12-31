@@ -28,9 +28,11 @@ export type {
   TypedPropertyInfo,
   TypeInfo,
 } from './inspect.types';
+export { getClassInstanceType, getExportedType } from './instance-type.lib';
 export type { Position, ResolvePositionOptions } from './position.lib';
 export { resolveDefinitionPosition, resolvePosition } from './position.lib';
-export type { ProgramCacheError } from './program-cache.lib';
+export type { CachedProgram, ProgramCacheError } from './program-cache.lib';
 export { clearProgramCache, getOrCreateProgram } from './program-cache.lib';
 export type { GetSourcePositionOptions } from './source-position.lib';
 export { getSourcePosition } from './source-position.lib';
+export { createTypeExtractor } from './type-extractor.lib';

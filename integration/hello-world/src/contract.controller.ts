@@ -1,0 +1,105 @@
+import { JwtMiddleware } from '@zeltjs/auth-jwt';
+import type { Next } from '@zeltjs/core';
+import {
+  Authorized,
+  BadRequestException,
+  Controller,
+  ErrorHandler,
+  Get,
+  HTTPException,
+  http,
+  Middleware,
+  Post,
+  request,
+  response,
+  UnsupportedMediaTypeException,
+  ValidationFailedException,
+} from '@zeltjs/core';
+import { RateLimitMiddleware } from '@zeltjs/rate-limit';
+import * as v from 'valibot';
+
+export const Order = v.object({ id: v.string() });
+
+@ErrorHandler
+export class AppErrors {
+  onError(error: Error) {
+    if (error instanceof ValidationFailedException)
+      return response()
+        .status(400)
+        .json({ code: 'INVALID_INPUT' as const });
+    if (error instanceof BadRequestException)
+      return response()
+        .status(400)
+        .json({ code: 'BAD_BODY' as const });
+    if (error instanceof UnsupportedMediaTypeException)
+      return response()
+        .status(415)
+        .json({ code: 'BAD_MEDIA' as const });
+    return response()
+      .status(500)
+      .json({ code: 'FAILURE' as const });
+  }
+}
+
+@ErrorHandler
+export class Conflict {
+  onError(error: Error) {
+    if (error.message === 'conflict')
+      return response()
+        .status(409)
+        .json({ code: 'CONFLICT' as const });
+    return undefined;
+  }
+}
+
+@Middleware
+export class Maintenance {
+  use(next: Next) {
+    if (request().header('maintenance'))
+      return response()
+        .status(503)
+        .json({ code: 'OFFLINE' as const });
+    return next();
+  }
+}
+
+@Controller('/orders')
+export class Orders {
+  @Post('/')
+  @Authorized(['member'])
+  async create(req = request(Order)) {
+    return response()
+      .status(201)
+      .json(await req.body());
+  }
+}
+
+@Controller('/external')
+export class External {
+  @Get('/raw') raw() {
+    return new Response('from proxy', { status: 202 });
+  }
+  @Get('/dynamic') dynamic(): unknown {
+    return new Response('dynamic', { status: 203 });
+  }
+  @Get('/throw') fail(): never {
+    throw new HTTPException(410, { message: 'gone' });
+  }
+}
+
+export const api = http({
+  path: '/api',
+  middlewares: [Maintenance],
+  errorHandlers: [AppErrors],
+  children: [
+    http({
+      controllers: [Orders],
+      middlewares: [
+        JwtMiddleware,
+        RateLimitMiddleware.with({ limit: 60, windowSec: 60, key: 'ip' }),
+      ],
+      errorHandlers: [Conflict],
+    }),
+  ],
+});
+export const root = http({ children: [api, http({ controllers: [External] })] });

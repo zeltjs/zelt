@@ -5,6 +5,7 @@ export type RouteInfo = {
   readonly path: string;
   readonly fullPath: string;
   readonly methodName: string;
+  readonly sources?: ReturnType<typeof import('@zeltjs/core').routeResponseSources>;
 };
 
 export type ControllerClass = new (...args: never[]) => object;

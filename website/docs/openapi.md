@@ -3,7 +3,7 @@
 
 # OpenAPI
 
-Generated paths come from `resolveRoutes(app.http)`. Response types come from controller return types. Arbitrary middleware changes to status or body cannot be inferred. Express public response changes in the controller, for example with `response().status(400).json(...)`.
+Zelt reads each route, its middleware and its error handlers from `resolveRoutes(app.http)`. Different schemas for the same status and media type appear under `oneOf`. Native `Response` and `unknown` produce a `default` response identifying their sources.
 
 If a selected route uses a symbol as its method name, OpenAPI and Hono Client generation stops with an error identifying the HTTP method, path and controller method. Use a string method name for generated routes. Hono Client checks only the selected module and its descendants when you specify a module.
 
@@ -66,61 +66,29 @@ If you're generating schemas from Valibot, use `@zeltjs/validator-valibot/openap
 
 Create a `zelt.config.ts` file in your project root:
 
-```typescript
-type OpenApiConfig = {
-  controllers: string[];
-  dist: string;
-  tsconfig: string;
-};
-declare function defineConfig(config: OpenApiConfig): OpenApiConfig;
+```ts
+// @filename: src/app.ts
+import { createApp, http } from '@zeltjs/core';
+export const app = createApp([http({ controllers: [] })]);
+
+// @filename: zelt.config.ts
 // ---cut---
+import { defineConfig } from '@zeltjs/cli';
+import { openapiPlugin } from '@zeltjs/openapi';
+import { valibotAdapter } from '@zeltjs/validator-valibot/openapi';
+
 export default defineConfig({
-  controllers: ['./src/**/*.controller.ts'],
-  dist: './generated',
-  tsconfig: './tsconfig.json',
+  app: () => import('./src/app').then(m => m.app),
+  plugins: [openapiPlugin({
+    outDir: './generated',
+    tsconfig: './tsconfig.json',
+    schemaAdapter: valibotAdapter,
+  })],
+  build: { entry: './src/node.ts', outDir: './dist' },
 });
 ```
 
-### Configuration Options
-
-| Option | Type | Description |
-|--------|------|-------------|
-| `controllers` | `string[]` | Glob patterns to find controller files |
-| `dist` | `string` | Output directory for generated files |
-| `tsconfig` | `string` | Path to tsconfig.json (required for OpenAPI generation) |
-
-Controllers are automatically discovered by scanning files matching the glob patterns and detecting classes with `@Controller` decorator.
-
-## Generating OpenAPI Spec
-
-### One-time Build
-
-```bash
-pnpm zelt-openapi build
-```
-
-This generates `<dist>/openapi.json`.
-
-### Watch Mode
-
-```bash
-pnpm zelt-openapi watch
-```
-
-Continuously regenerates when controllers change.
-
-### npm Scripts
-
-Add to your `package.json`:
-
-```json
-{
-  "scripts": {
-    "generate": "zelt-openapi build",
-    "generate:watch": "zelt-openapi watch"
-  }
-}
-```
+Run `pnpm zelt build` to write `generated/openapi.json`. Set `strict: true` to fail the build on an opaque response with its route and source. Pass `module: api` to select the mounted `api` module and its descendants. The default handler passes through `HTTPException`, so strict modules need a [terminal error handler](./error-handling.md#response-contracts).
 
 ## Generated openapi.json
 

@@ -1,17 +1,17 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { HttpModuleRef } from '@zeltjs/core';
+import type { HttpModuleRef, ResolvedRoute } from '@zeltjs/core';
 import { resolveRoutes, ZeltDecoratorUsageError, ZeltPluginConfigurationError } from '@zeltjs/core';
+import type { ResponseSource, TypedResponseInfo } from '@zeltjs/core/inspect';
+import { createResponseInspector, responseContracts } from '@zeltjs/core/inspect';
 import type {
   ClassMetadata,
   InspectOptions,
   MethodInfo,
   ParamInfo,
-  TypeInfo,
 } from '@zeltjs/decorator-metadata/inspect';
 import { getOrCreateProgram, getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
-
 import type { RequestSchemaRef, ValidationTarget } from './analyze-handler.lib';
 import { analyzeParamFromPosition } from './analyze-handler.lib';
 import type { SchemaResolver } from './resolve-schema.lib';
@@ -27,16 +27,10 @@ export type RouteInfo = {
   readonly path: string;
   readonly fullPath: string;
   readonly methodName: string;
+  readonly resolved?: ResolvedRoute;
 };
 
 export type ControllerClass = new (...args: never[]) => object;
-
-type InspectableClass = new (...args: unknown[]) => object;
-
-function toInspectableClass(cls: ControllerClass): InspectableClass;
-function toInspectableClass(cls: ControllerClass): unknown {
-  return cls;
-}
 
 export type ControllerRouteInfo = {
   readonly basePath: string;
@@ -48,6 +42,8 @@ type ControllerRouteInfoWithSource = ControllerRouteInfo & { readonly sourceFile
 
 export type GenerateOpenApiOptions = {
   readonly distDir: string;
+  readonly strict?: boolean;
+  readonly module?: HttpModuleRef;
   readonly tsconfig?: string;
   readonly title?: string;
   readonly version?: string;
@@ -87,28 +83,6 @@ const buildPathParams = (
     required: true,
     schema: { type: 'string' },
   }));
-};
-
-const isVoidType = (type: TypeInfo): boolean =>
-  type.kind === 'primitive' && type.type === 'undefined';
-
-const VALIDATION_ERROR_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    code: { const: 'VALIDATION_FAILED' },
-    issues: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          message: { type: 'string' },
-          path: { type: 'array', items: { type: ['string', 'number'] } },
-        },
-        required: ['message', 'path'],
-      },
-    },
-  },
-  required: ['code', 'issues'],
 };
 
 const findMethodInfo = (metadata: ClassMetadata, methodName: string): MethodInfo | undefined =>
@@ -184,47 +158,6 @@ const buildRequestBody = async (
   };
 };
 
-type TypedResponseInfo = {
-  readonly body: TypeInfo;
-  readonly status: number;
-  readonly format: string;
-};
-
-const literalProperty = (type: TypeInfo, name: string): string | number | boolean | undefined => {
-  if (type.kind !== 'object') return undefined;
-  const property = type.properties.find((candidate) => candidate.name === name);
-  return property?.type.kind === 'literal' ? property.type.value : undefined;
-};
-
-const responseProperties = (
-  type: Extract<TypeInfo, { kind: 'object' }>,
-  bodyKey: string,
-  statusKey: string,
-  formatKey: string,
-): TypedResponseInfo | undefined => {
-  const body = type.properties.find((property) => property.name === bodyKey)?.type;
-  const status = literalProperty(type, statusKey);
-  const format = literalProperty(type, formatKey);
-  if (!body || typeof status !== 'number' || typeof format !== 'string') return undefined;
-  return { body, status, format };
-};
-
-const typedResponseInfo = (type: TypeInfo): TypedResponseInfo | undefined => {
-  if (type.kind !== 'object') return undefined;
-  const branded = type.properties.some((property) =>
-    property.name.startsWith('__@HTTP_REPLY_BRAND@'),
-  );
-  return branded
-    ? responseProperties(type, 'body', 'status', 'format')
-    : responseProperties(type, '_data', '_status', '_format');
-};
-
-const flattenResponseTypes = (type: TypeInfo): readonly TypeInfo[] => {
-  if (type.kind === 'promise') return flattenResponseTypes(type.inner);
-  if (type.kind === 'union') return type.types.flatMap(flattenResponseTypes);
-  return [type];
-};
-
 const responseContentType = (format: string): string | undefined => {
   if (format === 'json') return 'application/json';
   if (format === 'text' || format === 'streamText') return 'text/plain';
@@ -232,66 +165,109 @@ const responseContentType = (format: string): string | undefined => {
   return format === 'body' || format === 'stream' ? 'application/octet-stream' : undefined;
 };
 
-const normalizeResponseType = (type: TypeInfo): TypedResponseInfo => {
-  const typed = typedResponseInfo(type);
-  if (typed) return typed;
-  return { body: type, status: 200, format: 'json' };
+type MediaSchema = {
+  schema: { $ref: string; oneOf?: never } | { oneOf: readonly { $ref: string }[]; $ref?: never };
+};
+type ResponseEntry = { description: string; content?: Record<string, MediaSchema> };
+
+const addSchema = (entry: ResponseEntry, media: string, key: string) => {
+  entry.content ??= {};
+  const existing = entry.content[media]?.schema;
+  const ref = { $ref: `#/components/schemas/${key}` };
+  if (!existing) {
+    entry.content[media] = { schema: ref };
+    return;
+  }
+  const alternatives = existing.oneOf ?? [existing];
+  if (!alternatives.some((item) => item.$ref === ref.$ref))
+    entry.content[media] = { schema: { oneOf: [...alternatives, ref] } };
 };
 
-const buildResponseEntry = (
+const registerSchema = (schemas: SchemaMap, base: string, schema: JsonSchema) => {
+  let key = base;
+  for (let i = 2; schemas[key] && JSON.stringify(schemas[key]) !== JSON.stringify(schema); i++)
+    key = `${base}_${i}`;
+  schemas[key] = schema;
+  return key;
+};
+
+/** @throws {Error} */
+const responseSchemas = (
   controller: ControllerRouteInfo,
   route: RouteInfo,
-  responseType: TypeInfo,
-  suffix: string,
+  sources: readonly ResponseSource[],
   schemas: SchemaMap,
-): readonly [string, unknown] => {
-  const normalized = normalizeResponseType(responseType);
-  const status = String(normalized.status);
-  const { schema } = typeInfoToJsonSchema(normalized.body);
-  const contentType = responseContentType(normalized.format);
-  if (Object.keys(schema).length === 0 || !contentType) {
-    return [status, { description: 'OK' }];
+  strict: boolean,
+) => {
+  const responses: Record<string, ResponseEntry> = {};
+  const opaque = new Set<string>();
+  const add = (reply: TypedResponseInfo, base: string) => {
+    const status = String(reply.status);
+    responses[status] ??= { description: reply.status >= 400 ? 'Error' : 'OK' };
+    const media = responseContentType(reply.format);
+    if (!media) return;
+    const { schema } = typeInfoToJsonSchema(reply.body);
+    if (Object.keys(schema).length)
+      addSchema(responses[status], media, registerSchema(schemas, base, schema));
+  };
+  for (const { source, responses: types } of sources) {
+    for (const [index, reply] of types.entries()) {
+      if (!reply) {
+        opaque.add(source);
+        continue;
+      }
+      const suffix = types.length > 1 ? `_${reply.status}_${index}` : '';
+      add(
+        reply,
+        source === 'controller'
+          ? `${controller.name}_${route.methodName}_Response${suffix}`
+          : `${source.replace(':', '_')}_${reply.status}`,
+      );
+    }
   }
-  const refName = `${controller.name}_${route.methodName}_Response${suffix}`;
-  schemas[refName] = schema;
-  return [
-    status,
-    {
-      description: 'OK',
-      content: { [contentType]: { schema: { $ref: `#/components/schemas/${refName}` } } },
-    },
-  ];
+  if (!opaque.size) return responses;
+  return withUnknownResponses(responses, opaque, controller, route, strict);
+};
+/** @throws {Error} */
+const withUnknownResponses = (
+  responses: Record<string, ResponseEntry>,
+  opaque: Set<string>,
+  controller: ControllerRouteInfo,
+  route: RouteInfo,
+  strict: boolean,
+) => {
+  const description = `Unknown response from ${[...opaque].join(', ')}`;
+  if (strict)
+    throw new Error(
+      `${route.method} ${route.fullPath} (${controller.name}.${route.methodName}): ${description}`,
+    );
+  responses['default'] = { description };
+  return responses;
 };
 
+/** @throws {Error} */
 export const buildResponseSchemaFromTypeInfo = (
   controller: ControllerRouteInfo,
   route: RouteInfo,
   methodInfo: MethodInfo | undefined,
   schemas: SchemaMap,
-): Record<string, unknown> => {
-  if (!methodInfo || isVoidType(methodInfo.returnType)) {
-    return { '200': { description: 'OK' } };
-  }
-
-  const responseTypes = flattenResponseTypes(methodInfo.returnType);
-  const responses: Record<string, unknown> = {};
-  for (const [index, responseType] of responseTypes.entries()) {
-    const typed = typedResponseInfo(responseType);
-    const status = String(typed?.status ?? 200);
-    const suffix = responseTypes.length > 1 ? `_${status}_${index}` : '';
-    const [responseStatus, response] = buildResponseEntry(
-      controller,
-      route,
-      responseType,
-      suffix,
-      schemas,
-    );
-    responses[responseStatus] = response;
-  }
-  return responses;
-};
+): Record<string, unknown> =>
+  responseSchemas(
+    controller,
+    route,
+    [
+      {
+        source: 'controller',
+        responses: responseContracts(methodInfo?.returnType ?? { kind: 'unknown' }, 'controller'),
+      },
+    ],
+    schemas,
+    false,
+  );
 
 type SchemaContext = {
+  readonly inspect: ReturnType<typeof createResponseInspector>;
+  readonly strict: boolean;
   readonly program: TSProgram;
   readonly ts: TypeScriptModule;
   readonly schemaAdapter: SchemaAdapter | undefined;
@@ -323,17 +299,9 @@ const buildOperation = async (
   );
   if (reqBody) op['requestBody'] = reqBody;
 
-  const responses = buildResponseSchemaFromTypeInfo(controller, route, methodInfo, schemas);
-  if (ref.kind !== 'none') {
-    schemas['ValidationErrorBody'] = VALIDATION_ERROR_SCHEMA;
-    responses['400'] ??= {
-      description: 'Validation failed',
-      content: {
-        'application/json': { schema: { $ref: '#/components/schemas/ValidationErrorBody' } },
-      },
-    };
-  }
-  op['responses'] = responses;
+  op['responses'] = route.resolved
+    ? responseSchemas(controller, route, ctx.inspect(route.resolved), schemas, ctx.strict)
+    : buildResponseSchemaFromTypeInfo(controller, route, methodInfo, schemas);
 
   return op;
 };
@@ -363,9 +331,11 @@ type ControllerWithMeta = {
 };
 
 /** @throws {ZeltPluginConfigurationError | ZeltRouteConfigurationError | ZeltDecoratorUsageError} */
-const groupRoutes = (app: HttpModuleRef) => {
+const groupRoutes = (app: HttpModuleRef, module?: HttpModuleRef) => {
   const byClass = new Map<ControllerClass, { basePath: string; routes: RouteInfo[] }>();
-  for (const { controller, basePath, method, path, fullPath, methodName } of resolveRoutes(app)) {
+  for (const resolved of resolveRoutes(app)) {
+    if (module && !resolved.scopes.some((scope) => scope.module === module)) continue;
+    const { controller, basePath, method, path, fullPath, methodName } = resolved;
     if (typeof methodName !== 'string')
       throw new ZeltPluginConfigurationError({
         pluginName: 'openapi',
@@ -373,15 +343,26 @@ const groupRoutes = (app: HttpModuleRef) => {
         details: `${method} ${fullPath} uses ${controller.name}[${String(methodName)}]. Use a string method name for OpenAPI generation.`,
       });
     const routes = byClass.get(controller)?.routes ?? [];
-    routes.push({ method, path, fullPath, methodName });
+    routes.push({ method, path, fullPath, methodName, resolved });
     byClass.set(controller, { basePath, routes });
   }
   return byClass;
 };
+/** @throws {ZeltPluginConfigurationError | ZeltRouteConfigurationError | ZeltDecoratorUsageError} */
+const selectedRoutes = (app: HttpModuleRef, options: GenerateOpenApiOptions) => {
+  const byClass = groupRoutes(app, options.module);
+  if (options.module && !byClass.size)
+    throw new ZeltPluginConfigurationError({
+      pluginName: 'openapi',
+      reason: 'invalid_app',
+      details: 'module has no routes mounted in app.http',
+    });
+  return byClass;
+};
 const buildInspectOptions = (options: GenerateOpenApiOptions): InspectOptions =>
   options.tsconfig
-    ? { tsconfig: options.tsconfig, expandStrategy: 'always' }
-    : { expandStrategy: 'always' };
+    ? { tsconfig: options.tsconfig, expandStrategy: 'all-named' }
+    : { expandStrategy: 'all-named' };
 
 /** @throws {ZeltPluginConfigurationError | ZeltRouteConfigurationError | ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError} */
 const resolveControllersWithMetadata = async (
@@ -391,14 +372,14 @@ const resolveControllersWithMetadata = async (
   const results: ControllerWithMeta[] = [];
   const inspectOptions = buildInspectOptions(options);
 
-  const byClass = groupRoutes(app);
+  const byClass = selectedRoutes(app, options);
   const schemaNames = new Set<string>();
   for (const [cls, { basePath, routes }] of byClass) {
     let name = cls.name;
     for (let suffix = 2; schemaNames.has(name); suffix++) name = `${cls.name}_${suffix}`;
     schemaNames.add(name);
     const info = { name, routes, basePath };
-    const typeMetadataResult = await getTypeMetadata(toInspectableClass(cls), inspectOptions);
+    const typeMetadataResult = await getTypeMetadata(cls, inspectOptions);
     if (typeMetadataResult.isErr()) {
       const err = typeMetadataResult.error;
       throw new ZeltDecoratorUsageError({
@@ -440,6 +421,8 @@ const buildOpenApiDoc = async (
   }
   const { program, ts } = programResult.value;
   const ctx: SchemaContext = {
+    inspect: createResponseInspector(programResult.value),
+    strict: options.strict ?? false,
     program,
     ts,
     schemaAdapter: options.schemaAdapter,

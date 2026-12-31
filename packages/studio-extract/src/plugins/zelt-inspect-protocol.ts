@@ -1,5 +1,5 @@
 import type { InferOutput } from 'valibot';
-import { array, literal, nullable, number, object, string, variant } from 'valibot';
+import { array, literal, nullable, number, object, optional, string, variant } from 'valibot';
 
 /**
  * 子プロセス(Zelt の app を読み込む)と親プロセス(plugin)の間で渡す形。
@@ -34,7 +34,6 @@ export const ZeltMiddlewareUseSchema = object({
   position: nullable(ZeltPositionSchema),
 });
 
-/** `@Authorized` は middleware chain に入るが middleware class を持たない */
 export const ZeltAuthorizedSchema = object({
   methodName: string(),
   position: nullable(ZeltPositionSchema),
@@ -69,6 +68,14 @@ export const ZeltRouteSchema = object({
       middlewares: array(nullable(ZeltClassRefSchema)),
       errorHandlers: array(ZeltClassRefSchema),
     }),
+  ),
+  responseSources: optional(
+    array(
+      object({
+        source: string(),
+        responses: array(nullable(object({ status: number(), format: string() }))),
+      }),
+    ),
   ),
   controllerUses: array(number()),
   methodUses: array(number()),

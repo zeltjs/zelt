@@ -2,7 +2,7 @@
 
 export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
     "/api/status": {
-        $get: {
+        $get: ({
             input: Record<never, never>;
         } & {
             output: {
@@ -13,11 +13,35 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
             };
             outputFormat: "json";
             status: 200;
-        };
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
+            input: Record<never, never>;
+        } & {
+            output: {
+                code: "INTERNAL_ERROR";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 500;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        });
     };
 } & {
     "/api/tasks": {
-        $get: {
+        $get: ({
+            input: Record<never, never>;
+        } & {
+            output: {
+                code: "INTERNAL_ERROR";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 500;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
             input: Record<never, never>;
         } & {
             output: {
@@ -29,11 +53,28 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
             };
             outputFormat: "json";
             status: 200;
-        };
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        });
     };
 } & {
     "/api/tasks": {
         $post: ({
+            input: Record<never, never> & {
+                json: {
+                    title: string;
+                };
+            };
+        } & {
+            output: {
+                code: "INTERNAL_ERROR";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 500;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
             input: Record<never, never> & {
                 json: {
                     title: string;
@@ -47,6 +88,38 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
             };
             outputFormat: "json";
             status: 201;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
+            input: Record<never, never> & {
+                json: {
+                    title: string;
+                };
+            };
+        } & {
+            output: {
+                code: "BAD_REQUEST";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 400;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
+            input: Record<never, never> & {
+                json: {
+                    title: string;
+                };
+            };
+        } & {
+            output: {
+                code: "UNSUPPORTED_MEDIA_TYPE";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 415;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
         }) | ({
             input: Record<never, never> & {
                 json: {
@@ -86,11 +159,70 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
             };
             outputFormat: "json";
             status: 400;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
         });
     };
 } & {
     "/api/tasks/:id": {
         $patch: ({
+            input: {
+                param: {
+                    id: string;
+                };
+            } & {
+                json: {
+                    done: boolean;
+                };
+            };
+        } & {
+            output: {
+                code: "INTERNAL_ERROR";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 500;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
+            input: {
+                param: {
+                    id: string;
+                };
+            } & {
+                json: {
+                    done: boolean;
+                };
+            };
+        } & {
+            output: {
+                code: "BAD_REQUEST";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 400;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
+            input: {
+                param: {
+                    id: string;
+                };
+            } & {
+                json: {
+                    done: boolean;
+                };
+            };
+        } & {
+            output: {
+                code: "UNSUPPORTED_MEDIA_TYPE";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 415;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
             input: {
                 param: {
                     id: string;
@@ -108,6 +240,8 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
             };
             outputFormat: "json";
             status: 200;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
         }) | ({
             input: {
                 param: {
@@ -124,6 +258,8 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
             };
             outputFormat: "json";
             status: 404;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
         }) | ({
             input: {
                 param: {
@@ -153,6 +289,8 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
             };
             outputFormat: "json";
             status: 400;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
         });
     };
 } & {
@@ -164,9 +302,26 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
                 };
             } & Record<never, never>;
         } & {
+            output: {
+                code: "INTERNAL_ERROR";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 500;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
+            input: {
+                param: {
+                    id: string;
+                };
+            } & Record<never, never>;
+        } & {
             output: undefined;
             outputFormat: "body";
             status: 204;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
         }) | ({
             input: {
                 param: {
@@ -179,11 +334,58 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
             };
             outputFormat: "json";
             status: 404;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
         });
     };
 } & {
     "/api/window/title": {
         $post: ({
+            input: Record<never, never> & {
+                json: {
+                    title: string;
+                };
+            };
+        } & {
+            output: {
+                code: "INTERNAL_ERROR";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 500;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
+            input: Record<never, never> & {
+                json: {
+                    title: string;
+                };
+            };
+        } & {
+            output: {
+                code: "BAD_REQUEST";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 400;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
+            input: Record<never, never> & {
+                json: {
+                    title: string;
+                };
+            };
+        } & {
+            output: {
+                code: "UNSUPPORTED_MEDIA_TYPE";
+                readonly message: string;
+            };
+            outputFormat: "json";
+            status: 415;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
+        }) | ({
             input: Record<never, never> & {
                 json: {
                     title: string;
@@ -222,6 +424,8 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
             };
             outputFormat: "json";
             status: 400;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
         }) | ({
             input: Record<never, never> & {
                 json: {
@@ -234,6 +438,8 @@ export type AppType = import('hono').Hono<import('hono/types').BlankEnv, {
             };
             outputFormat: "json";
             status: 200;
+        } & {
+            unknownSource: "errorHandler:DefaultErrorHandler";
         });
     };
 }, "/">;
