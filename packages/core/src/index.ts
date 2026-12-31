@@ -123,6 +123,7 @@ export type {
 export { ErrorHandler } from './features/http/error/error-handler.decorator';
 export type {
   ControllerClass,
+  HttpBlueprint,
   HttpChildOptions,
   HttpModuleOptions,
   HttpModuleRef,

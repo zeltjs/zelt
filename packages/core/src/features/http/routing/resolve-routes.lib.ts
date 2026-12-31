@@ -1,5 +1,5 @@
 import { ZeltDecoratorUsageError, ZeltRouteConfigurationError } from '../../../kernel';
-import type { HttpModuleRef, HttpStaticCapabilities } from '../http.types';
+import type { HttpBlueprint, HttpModuleRef } from '../http.types';
 import type {
   ErrorHandlerClass,
   MiddlewareIdentifier,
@@ -51,25 +51,35 @@ export const requireController = (controller: ControllerClass) => {
   return meta;
 };
 
+type Mount = { readonly module: HttpModuleRef; readonly declaration: HttpBlueprint };
+
 /** @throws {ZeltRouteConfigurationError} */
 const walk = (
-  root: HttpStaticCapabilities,
-  visit: (node: HttpStaticCapabilities, parents: readonly HttpStaticCapabilities[]) => void,
+  root: HttpModuleRef,
+  visit: (node: HttpBlueprint, mounts: readonly [Mount, ...Mount[]]) => void,
 ) => {
   /** @throws {ZeltRouteConfigurationError} */
-  const traverse = (node: HttpStaticCapabilities, parents: readonly HttpStaticCapabilities[]) => {
-    if (parents.some((p) => p.module === node.module))
-      throw new ZeltRouteConfigurationError({ reason: 'module_cycle', route: node.path });
-    visit(node, parents);
-    for (const child of node.getChildren()) traverse(child, [...parents, node]);
+  const traverse = (node: HttpBlueprint, mounts: readonly [Mount, ...Mount[]]) => {
+    visit(node, mounts);
+    for (const child of node.getChildren()) {
+      const ancestor = mounts.find((parent) => parent.module === child);
+      if (ancestor)
+        throw new ZeltRouteConfigurationError({
+          reason: 'module_cycle',
+          route: ancestor.declaration.path,
+        });
+      const declaration = child.blueprint();
+      traverse(declaration, [...mounts, { module: child, declaration }]);
+    }
   };
-  traverse(root, []);
+  const declaration = root.blueprint();
+  traverse(declaration, [{ module: root, declaration }]);
 };
 
 /** @throws {ZeltRouteConfigurationError} */
-export const collectControllers = (root: HttpStaticCapabilities): readonly ControllerClass[] => {
+export const collectControllers = (root: HttpModuleRef): readonly ControllerClass[] => {
   const controllers: ControllerClass[] = [];
-  walk(root, (node) => controllers.push(...node.getControllers()));
+  walk(root, (declaration) => controllers.push(...declaration.getControllers()));
   return controllers;
 };
 
@@ -77,12 +87,11 @@ const excluding = (skip: readonly MiddlewareIdentifier[]) => (input: MiddlewareI
   !skip.includes(input) && (typeof input === 'function' || !skip.includes(input.middleware));
 
 /** @throws {ZeltRouteConfigurationError | ZeltDecoratorUsageError} */
-export const resolveRoutes = (root: HttpStaticCapabilities): readonly ResolvedRoute[] => {
+export const resolveRoutes = (root: HttpModuleRef): readonly ResolvedRoute[] => {
   const routes: ResolvedRoute[] = [];
   const registered = new Set<string>();
-  walk(root, (node, parents) => {
-    const modules = [...parents, node];
-    const prefix = modules.reduce((path, m) => joinPath(path, m.path), '/');
+  walk(root, (node, modules) => {
+    const prefix = modules.reduce((path, m) => joinPath(path, m.declaration.path), '/');
     for (const controller of node.getControllers()) {
       const { basePath } = requireController(controller);
       const classSkip = getControllerSkipMiddlewareMetadata(controller);
@@ -100,8 +109,8 @@ export const resolveRoutes = (root: HttpStaticCapabilities): readonly ResolvedRo
           .flatMap((s) => s.skipped);
         const skippedDefaults = [...classSkip, ...methodSkip];
         const keep = excluding(skippedDefaults);
-        const scope = (m: HttpStaticCapabilities): RouteScope => ({
-          module: m.module,
+        const scope = ({ module, declaration: m }: Mount): RouteScope => ({
+          module,
           path: m.path,
           middlewares: m.getMiddlewares().filter(keep),
           errorHandlers: m.getErrorHandlers(),
@@ -112,7 +121,7 @@ export const resolveRoutes = (root: HttpStaticCapabilities): readonly ResolvedRo
           controller,
           basePath,
           fullPath,
-          scopes: [scope(root), ...modules.slice(1).map(scope)],
+          scopes: [scope(modules[0]), ...modules.slice(1).map(scope)],
           skippedDefaults,
           controllerMiddlewares: classInputs.filter(keep),
           methodMiddlewares: inputs

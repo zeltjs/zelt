@@ -40,6 +40,8 @@ If a public sibling shares the same path prefix, mount it before the protected m
 
 Child modules expose local declarations through `blueprint()`. The runtime calls `realize(resolver)` once per distinct object returned by `runtimeFeatures()`, even across multiple mounts. Use `resolveRoutes(app.http)` to inspect all mounted routes before startup.
 
+The parent’s `getChildren()` returns the registered child references. Read each declaration with `child.blueprint()`. When a child delegates its declaration to another module, pass the registered child to Hono Client’s `module` option.
+
 ```typescript
 import { createApp, Controller, Get, Middleware, request, type Next, http } from '@zeltjs/core';
 

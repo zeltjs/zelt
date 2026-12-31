@@ -8,25 +8,12 @@ import type {
   HttpCapabilities,
   HttpFeatureCapabilities,
   HttpModuleOptions,
+  HttpModuleRef,
   HttpMountableCapabilities,
   HttpMountableFeatureModule,
   HttpStaticCapabilities,
 } from './http.types';
 import { requireController, resolveRoutes } from './routing';
-
-// Delegating declarations must not transfer ownership of the mount to their provider.
-const mountedBlueprint = (child: HttpMountableFeatureModule): HttpStaticCapabilities => {
-  const node = child.blueprint();
-  if (node.module === child) return node;
-  return {
-    module: child,
-    path: node.path,
-    getControllers: () => node.getControllers(),
-    getMiddlewares: () => node.getMiddlewares(),
-    getErrorHandlers: () => node.getErrorHandlers(),
-    getChildren: () => node.getChildren(),
-  };
-};
 
 export const HTTP_FEATURE_KEY = 'http' as const;
 
@@ -59,14 +46,13 @@ export class HttpFeature<TName extends string = string>
     return [...this.controllers, ...this.children.flatMap((child) => child.featureClasses())];
   };
 
-  readonly blueprint = (): HttpStaticCapabilities => ({
-    module: this,
-    path: this.path,
-    getControllers: () => this.controllers,
-    getMiddlewares: () => this.opts.middlewares ?? [],
-    getErrorHandlers: () => this.opts.errorHandlers ?? [],
-    getChildren: () => this.children.map(mountedBlueprint),
-  });
+  readonly getControllers = () => this.controllers;
+  readonly getMiddlewares = () => this.opts.middlewares ?? [];
+  readonly getErrorHandlers = () => this.opts.errorHandlers ?? [];
+  readonly getChildren = (): readonly HttpModuleRef[] => this.children;
+
+  // The static namespace must retain the exact root reference passed to createApp.
+  readonly blueprint = (): HttpStaticCapabilities => this;
 
   override readonly runtimeFeatures = () =>
     this.children.flatMap((child) => child.runtimeFeatures?.() ?? []);
@@ -75,7 +61,7 @@ export class HttpFeature<TName extends string = string>
     const service = await resolver.get(HttpService);
     const requests = await resolver.get(HttpRequestConfig);
     const context = await resolver.get(ContextRuntimeService);
-    const routes = resolveRoutes(this.blueprint());
+    const routes = resolveRoutes(this);
 
     return this.toCapabilities(await service.createRouter(routes), requests, context);
   };

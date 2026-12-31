@@ -1,11 +1,11 @@
-import type { HttpStaticCapabilities } from '@zeltjs/core';
+import type { HttpModuleRef } from '@zeltjs/core';
 import { collectControllers } from '@zeltjs/core';
 import { getGraphqlControllerMetadata } from '@zeltjs/graphql/codegen';
 import { generatedModelKey, modelIdentity, resolverClassName } from './generated-module.lib';
 import type { Model } from './schema.types';
 
 /** @throws {ZeltRouteConfigurationError} */
-const collectRegistrations = (http: HttpStaticCapabilities): ReadonlyMap<string, number> => {
+const collectRegistrations = (http: HttpModuleRef): ReadonlyMap<string, number> => {
   // One resolver class may serve several endpoints; it still extends the model only once.
   const resolvers = new Set(
     collectControllers(http).flatMap(
@@ -23,7 +23,7 @@ const collectRegistrations = (http: HttpStaticCapabilities): ReadonlyMap<string,
 
 /** @throws {ZeltRouteConfigurationError} */
 export const registrationError = (
-  http: HttpStaticCapabilities,
+  http: HttpModuleRef,
   models: readonly Model[],
   source: string,
 ): string | undefined => {

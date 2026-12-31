@@ -226,7 +226,7 @@ it('reports symbol routes instead of publishing incomplete OpenAPI paths', async
   try {
     const api = http({ path: '/api', controllers: [Items] });
     await expect(
-      generateOpenApi(api.blueprint(), {
+      generateOpenApi(api, {
         distDir,
         tsconfig: resolve(__dirname, '../tsconfig.json'),
       }),

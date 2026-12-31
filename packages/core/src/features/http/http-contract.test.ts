@@ -1,5 +1,5 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
-import type { HttpExecutionResult, HttpStaticCapabilities, Next } from '../../index';
+import type { HttpExecutionResult, HttpModuleRef, Next } from '../../index';
 import {
   Authorized,
   Controller,
@@ -27,16 +27,51 @@ it('reads only the requested part of the module tree and rejects cycles on trave
   const read = vi.spyOn(leaf, 'blueprint');
   const root = http({ children: [leaf] }).blueprint();
   expect(root.getControllers()).toEqual([]);
+  expect(root.getChildren()[0]).toBe(leaf);
   expect(read).not.toHaveBeenCalled();
   const unused = () => {
     throw new Error('not needed');
   };
-  expect(collectControllers({ ...root, getMiddlewares: unused, getErrorHandlers: unused })).toEqual(
-    [],
-  );
-  const cycle: HttpStaticCapabilities = { ...root, getChildren: () => [cycle] };
+  expect(
+    collectControllers({
+      blueprint: () => ({ ...root, getMiddlewares: unused, getErrorHandlers: unused }),
+    }),
+  ).toEqual([]);
+  const cycle: HttpModuleRef = { blueprint: () => ({ ...root, getChildren: () => [cycle] }) };
   expect(() => resolveRoutes(cycle)).toThrow(/Circular HTTP module/);
   expect(() => collectControllers(cycle)).toThrow(/Circular HTTP module/);
+});
+
+it('takes ownership from each mount when wrappers share a plain declaration', () => {
+  @Controller('/items')
+  class Page {
+    @Get('/') list() {
+      return [];
+    }
+  }
+  const declaration = {
+    path: '/shared',
+    getControllers: () => [Page],
+    getMiddlewares: () => [],
+    getErrorHandlers: () => [],
+    getChildren: () => [],
+  };
+  const blueprint = () => declaration;
+  const left = { blueprint };
+  const right = { blueprint };
+  const root = {
+    blueprint: () => ({
+      ...declaration,
+      path: '/api',
+      getControllers: () => [],
+      getChildren: () => [left],
+    }),
+  };
+  const routes = resolveRoutes(root);
+  expect(routes[0]?.fullPath).toBe('/api/shared/items');
+  expect(routes[0]?.scopes[0].module).toBe(root);
+  expect(routes[0]?.scopes[1]?.module).toBe(left);
+  expect(resolveRoutes(right)[0]?.scopes[0].module).toBe(right);
 });
 
 it('uses the same scopes, binding skips and authorization for each mount at inspection and dispatch', async () => {

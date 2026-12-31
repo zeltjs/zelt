@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { HttpStaticCapabilities } from '@zeltjs/core';
+import type { HttpModuleRef } from '@zeltjs/core';
 import { resolveRoutes, ZeltDecoratorUsageError, ZeltPluginConfigurationError } from '@zeltjs/core';
 import type {
   ClassMetadata,
@@ -363,7 +363,7 @@ type ControllerWithMeta = {
 };
 
 /** @throws {ZeltPluginConfigurationError | ZeltRouteConfigurationError | ZeltDecoratorUsageError} */
-const groupRoutes = (app: HttpStaticCapabilities) => {
+const groupRoutes = (app: HttpModuleRef) => {
   const byClass = new Map<ControllerClass, { basePath: string; routes: RouteInfo[] }>();
   for (const { controller, basePath, method, path, fullPath, methodName } of resolveRoutes(app)) {
     if (typeof methodName !== 'string')
@@ -385,7 +385,7 @@ const buildInspectOptions = (options: GenerateOpenApiOptions): InspectOptions =>
 
 /** @throws {ZeltPluginConfigurationError | ZeltRouteConfigurationError | ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError} */
 const resolveControllersWithMetadata = async (
-  app: HttpStaticCapabilities,
+  app: HttpModuleRef,
   options: GenerateOpenApiOptions,
 ): Promise<readonly ControllerWithMeta[]> => {
   const results: ControllerWithMeta[] = [];
@@ -427,7 +427,7 @@ const resolveControllersWithMetadata = async (
 
 /** @throws {ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError | Error} */
 const buildOpenApiDoc = async (
-  app: HttpStaticCapabilities,
+  app: HttpModuleRef,
   options: GenerateOpenApiOptions,
 ): Promise<OpenApiDoc> => {
   const schemas: SchemaMap = {};
@@ -473,7 +473,7 @@ const writeIfChanged = async (path: string, content: string): Promise<boolean> =
 
 /** @throws {ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError | Error} */
 export const generateOpenApi = async (
-  app: HttpStaticCapabilities,
+  app: HttpModuleRef,
   options: GenerateOpenApiOptions,
 ): Promise<GenerateOpenApiResult> => {
   const distDir = resolve(options.distDir);

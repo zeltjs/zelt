@@ -35,4 +35,4 @@ export type PortableGenerateOptions = Pick<SourceContext, 'loadModule'> & {
 
 export type GenerateOptions = StandardGenerateOptions | PortableGenerateOptions;
 
-export type HttpAppLike = import('@zeltjs/core').HttpStaticCapabilities;
+export type HttpAppLike = import('@zeltjs/core').HttpModuleRef;

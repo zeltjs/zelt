@@ -29,9 +29,7 @@ const plugin = (out = './generated.ts') =>
     out,
   });
 
-const context = (
-  cwd: string,
-): BuildContext<{ http: import('@zeltjs/core').HttpStaticCapabilities }> => ({
+const context = (cwd: string): BuildContext<{ http: import('@zeltjs/core').HttpModuleRef }> => ({
   cwd,
   build: {},
   loadModule: async () => schema,
@@ -135,7 +133,7 @@ describe('drizzleGraphqlPlugin lifecycle', () => {
     const ctx = {
       ...context(own.cwd),
       loadStaticApp: async () => ({
-        http: child.blueprint(),
+        http: child,
       }),
     };
     const result = own.instance.postBuild?.(ctx, { success: true });
@@ -159,7 +157,7 @@ describe('drizzleGraphqlPlugin lifecycle', () => {
     const instance = plugin();
     const ctx = {
       ...context(cwd),
-      loadStaticApp: async () => ({ http: http({}).blueprint() }),
+      loadStaticApp: async () => ({ http: http({}) }),
     };
     await instance.preBuild?.(ctx);
     await expect(instance.postBuild?.(ctx, { success: true })).rejects.toThrow(
@@ -214,7 +212,7 @@ describe('drizzleGraphqlPlugin lifecycle', () => {
       const ctx = {
         ...context(cwd),
         loadStaticApp: async () => ({
-          http: http({ children }).blueprint(),
+          http: http({ children }),
         }),
       };
       const instance = plugin();

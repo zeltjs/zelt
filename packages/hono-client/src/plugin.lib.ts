@@ -2,19 +2,19 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
 import type { ZeltPlugin } from '@zeltjs/cli';
-import type { HttpMountableFeatureModule, HttpStaticCapabilities } from '@zeltjs/core';
+import type { HttpModuleRef } from '@zeltjs/core';
 import type { GenerateOptions } from './generator';
 import { GeneratorService } from './generator';
 
 type HttpStaticApp = {
-  readonly http: HttpStaticCapabilities;
+  readonly http: HttpModuleRef;
 };
 
 type HonoClientPluginBaseOptions = {
   readonly outDir?: string;
   readonly output?: string;
   /** Generate only the controllers of this http module. Defaults to every controller in the app. */
-  readonly module?: Pick<HttpMountableFeatureModule, 'blueprint'>;
+  readonly module?: HttpModuleRef;
 };
 
 export type HonoClientPluginOptions = HonoClientPluginBaseOptions &

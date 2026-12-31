@@ -5,7 +5,7 @@
 import { relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import type { HttpStaticCapabilities, MiddlewareInput, ResolvedRoute } from '@zeltjs/core';
+import type { HttpBlueprint, HttpModuleRef, MiddlewareInput, ResolvedRoute } from '@zeltjs/core';
 import consola from 'consola';
 import { custom, is, parse } from 'valibot';
 
@@ -81,8 +81,14 @@ type FeatureLike = {
   readonly featureClasses: () => readonly AnyClass[];
   readonly blueprint?: () => unknown;
 };
-const httpBlueprint = custom<HttpStaticCapabilities>((value) =>
+const httpBlueprint = custom<HttpBlueprint>((value) =>
   hasFunctions(value, ['getChildren', 'getControllers', 'getMiddlewares', 'getErrorHandlers']),
+);
+const featureModule = custom<{ blueprint: () => unknown }>((value) =>
+  hasFunctions(value, ['blueprint']),
+);
+const httpModule = custom<HttpModuleRef>(
+  (value) => is(featureModule, value) && is(httpBlueprint, value.blueprint()),
 );
 const httpApi = custom<Pick<typeof import('@zeltjs/core'), 'resolveRoutes'>>(
   (value) => hasFunctions(value, ['resolveRoutes']),
@@ -346,10 +352,10 @@ const collectClasses = async (
   return { classes, located };
 };
 
-const declaredClasses = (node: HttpStaticCapabilities): AnyClass[] => [
+const declaredClasses = (node: HttpBlueprint): AnyClass[] => [
   ...node.getMiddlewares().map(middlewareClass),
   ...node.getErrorHandlers(),
-  ...node.getChildren().flatMap(declaredClasses),
+  ...node.getChildren().flatMap((child) => declaredClasses(child.blueprint())),
 ];
 
 const inspectRoute = (
@@ -440,14 +446,12 @@ const inspectApplication = async (request: ZeltInspectRequest): Promise<ZeltInsp
     diagnostics: [],
   };
   const featureClasses = app.features.flatMap((feature) => feature.featureClasses());
-  const roots = app.features
-    .map((feature) => feature.blueprint?.())
-    .filter((value) => is(httpBlueprint, value));
+  const roots: HttpModuleRef[] = app.features.filter((feature) => is(httpModule, feature));
   const { resolveRoutes } = parse(httpApi, await importFromApp(appFile, '@zeltjs/core', '.'));
   const routes = roots.flatMap(resolveRoutes);
   const registeredClasses = [
     ...featureClasses,
-    ...roots.flatMap(declaredClasses),
+    ...roots.flatMap((root) => declaredClasses(root.blueprint())),
     ...(app.configs ?? []),
   ];
   const { classes, located } = await collectClasses(ctx, registeredClasses);

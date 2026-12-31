@@ -61,21 +61,21 @@ Zelt の Blueprint は**アプリケーションの設計情報そのもの**だ
 [createApp](../packages/core/src/app/create-app.lib.ts) が Feature の `blueprint()` を公開する仕組み（`app.http`）は維持する。`HttpStaticCapabilities` 自体を各 HTTP モジュールのオンデマンドな Blueprint に整理し、既存の `getMetadata()` は廃止して導出関数へ一本化する（`Next<T>` 等と合わせて破壊的変更として揃える）。
 
 ```ts
-export type HttpModuleRef = Pick<HttpMountableFeatureModule, 'blueprint'>;
+export type HttpModuleRef = { readonly blueprint: () => HttpBlueprint };
+export type HttpStaticCapabilities = HttpModuleRef & HttpBlueprint;
 
-export type HttpStaticCapabilities = {
-  readonly module: HttpModuleRef;
+export type HttpBlueprint = {
   readonly path: string;
   readonly getControllers: () => readonly ControllerClass[];
   readonly getMiddlewares: () => readonly MiddlewareInput[];
   readonly getErrorHandlers: () => readonly ErrorHandlerClass[];
-  readonly getChildren: () => readonly HttpStaticCapabilities[];
+  readonly getChildren: () => readonly HttpModuleRef[];
 };
 ```
 
 - **直下宣言のみ（SSOT）**: 各 getter はそのモジュール自身に宣言された値だけを返す。`getControllers()` は直下の Controller のみを返し、親が子の Controller を重複保持しない。`root` のような別口プロパティは置かない。
 - **オンデマンド取得**: `blueprint()` 呼び出し時には `children` を再帰走査せず、デコレータも読まない。各 getter が呼ばれたときだけ必要な範囲を返す。
-- **モジュール識別**: `module` は宣言元のモジュール参照（`http(...)` / `graphql(...)` のインスタンス）を保持する。ランタイム操作（`realize` / `runtimeFeatures`）への依存を Blueprint 型に持ち込まない。
+- **モジュール識別**　ルートは `createApp` に登録した HTTP Feature 自身を静的な型 `HttpStaticCapabilities` で公開する。子の参照は親の `getChildren()` から取得する。`blueprint()` が提供する宣言には所有者を記録しない。経路導出で `RouteScope.module` に実際の参照を記録するため、同じ宣言を提供する別々のモジュールを識別できる。
 - **コンストラクタ時の検証の扱い**: 現行の [HttpFeature](../packages/core/src/features/http/http.feature.ts) コンストラクタは `collectRoutes()` で `@Controller` デコレータ欠落を即時検査している。不要な事前展開をやめる際、即時検証を維持すべき既存テストがあるかを確認し、宣言時検証と導出時検証の境界を明確にする。
 
 ### 4. 宣言から導出・利用までの具体例
@@ -112,18 +112,18 @@ const app = createApp([api]);
 
 このとき `app.http`（＝`api.blueprint()`）からオンデマンドに読める構成は次の通り。
 
-- `api` ノード：`module = api`, `path = '/api'`, `getControllers() -> []`, `getMiddlewares() -> [Trace]`, `getErrorHandlers() -> [RootError]`, `getChildren() -> [users.blueprint()]`
-- `users` ノード：`module = users`, `path = '/v1'`, `getControllers() -> [UsersController]`, `getMiddlewares() -> [Session]`, `getErrorHandlers() -> [UsersError]`, `getChildren() -> []`
+- `api` ノード：`path = '/api'`, `getControllers() -> []`, `getMiddlewares() -> [Trace]`, `getErrorHandlers() -> [RootError]`, `getChildren() -> [users]`
+- `users` ノード：`path = '/v1'`, `getControllers() -> [UsersController]`, `getMiddlewares() -> [Session]`, `getErrorHandlers() -> [UsersError]`, `getChildren() -> []`
 - `UsersController` の詳細（`basePath: '/users'`, `GET /:id -> 'find'`, `@UseMiddleware(Cache/Audit)`, `@SkipMiddleware(Cache)`, `@Authorized(['admin'])`）は Blueprint に複製せず、必要な利用者だけが `UsersController` 参照から [routing-metadata.lib.ts](../packages/core/src/features/http/routing/routing-metadata.lib.ts) 経由で読む。
 
 #### 共通の導出関数（core が提供）
 
-木全体が必要な利用者のために、core は `HttpStaticCapabilities` を入力とする純関数を提供する。導出結果は呼び出し側が使い、Blueprint に書き戻さない。
+木全体が必要な利用者のために、core は `HttpModuleRef` を入力とする純関数を提供する。導出結果は呼び出し側が使い、Blueprint に書き戻さない。
 
-1. **`collectControllers(blueprint)`**
+1. **`collectControllers(root)`**
    - `getControllers()` と `getChildren()` だけを辿り、配下の全 `ControllerClass` を宣言順で列挙する。
    - デコレータも `middlewares` / `errorHandlers` も読まない。[GraphQL](../packages/graphql/src/codegen/plugin.lib.ts) や [GraphQL Drizzle](../packages/graphql-drizzle/src/registration.lib.ts) はこれだけで足りる。
-2. **`resolveRoutes(blueprint)`**
+2. **`resolveRoutes(root)`**
    - モジュール木を辿り、各 `ControllerClass` のデコレータメタデータと結合して実効経路 `readonly ResolvedRoute[]` を導出する。
 
 ```ts
@@ -162,10 +162,10 @@ export type ResolvedRoute = {
 
 | 利用者 | Blueprint の読み方 | 解消される現行の問題 |
 |---|---|---|
-| **Core Realize** | `resolveRoutes(this.blueprint())` から単一 Hono へ 1 ルート 1 handler で登録（`RootError(Trace → UsersError(Session → Audit → admin 認可 → find))`） | デコレータ再走査、子 Router の個別生成、`http-children.lib.ts` の事後照合を廃止 |
+| **Core Realize** | `resolveRoutes(this)` から単一 Hono へ 1 ルート 1 handler で登録（`RootError(Trace → UsersError(Session → Audit → admin 認可 → find))`） | デコレータ再走査、子 Router の個別生成、`http-children.lib.ts` の事後照合を廃止 |
 | **[GraphQL](../packages/graphql/src/codegen/plugin.lib.ts) / [Drizzle](../packages/graphql-drizzle/src/registration.lib.ts)** | `collectControllers(app.http)` で全 Controller を列挙し、WeakMap メタデータを引く | HTTP ルートや middleware を読まずに完結 |
 | **[OpenAPI](../packages/openapi/src/generate-openapi.lib.ts)** | `resolveRoutes(app.http)` の `route.controller` と文字列 `route.methodName` から `/inspect` で型を取得 | `getControllers()` と `getMetadata()` のクラス名突合バグを解消 |
-| **[Hono Client](../packages/hono-client/src/plugin.lib.ts)** | [module-selection.lib.ts](../packages/hono-client/src/module-selection.lib.ts) が `route.scopes.some(s => s.module === target)` で選択（空モジュールと未登録は木走査で区別） | 親 prefix を維持したまま既存のモジュール選択契約を保持 |
+| **[Hono Client](../packages/hono-client/src/plugin.lib.ts)** | [module-selection.lib.ts](../packages/hono-client/src/generator/module-selection.lib.ts) が `route.scopes.some(s => s.module === target)` で選択（空モジュールと未登録は木走査で区別） | 親 prefix を維持したまま既存のモジュール選択契約を保持 |
 | **[Studio](../packages/studio-extract/src/plugins/zelt-inspect-entry.ts)** | モジュール木からモジュール単位の `middlewares` / `errorHandlers` を、クラス参照からデコレータ宣言を、`resolveRoutes()` から実効経路を取得 | 添字突合と非公開 `globalMiddlewares()` 裏口を廃止 |
 
 ### 5. 子モジュール（`HttpMountableFeatureModule`）と Realize の接続
@@ -175,16 +175,15 @@ export type ResolvedRoute = {
 一方で、[GraphqlHttpFeature](../packages/graphql/src/runtime/http/graphql.feature.ts) のように、起動時に prebuilt 検証・resolver 解決・実行状態の紐付けを行う子モジュールがある。そのため `HttpMountableFeatureModule` を次の役割に整理する。
 
 ```ts
-export type HttpMountableFeatureModule = {
+export type HttpMountableFeatureModule = HttpModuleRef & {
   readonly path: string;
   readonly featureClasses: () => readonly FeatureManagedClass[];
-  readonly blueprint: () => HttpStaticCapabilities;
   readonly runtimeFeatures?: () => readonly RuntimeFeature[];
 };
 ```
 
 - HTTP はマウントごとの経路を合成し、`runtimeFeatures()` で実行に必要な機能を列挙する。Runtime が機能の参照を単位に重複を除き、名前空間の構築後・公開前に各 `realize(resolver)` を一度だけ呼ぶ。
-- `GraphqlHttpFeature` は `realize(resolver)` で prebuilt 検証・resolver 解決・`executions` 登録を行う。`blueprint()` では毎回 `http(...)` を作り直さず、`module: this`, `path: this.path`, `getControllers: () => [this.controller]` を返す安定した `HttpStaticCapabilities` を返す。`featureClasses()` に含まれる resolver は HTTP controller に混ぜない。
+- `GraphqlHttpFeature` は `realize(resolver)` で prebuilt 検証・resolver 解決・`executions` 登録を行う。`blueprint()` では毎回 `http(...)` を作り直さず、`path: this.path`, `getControllers: () => [this.controller]` を持つ `HttpBlueprint` を返す。`featureClasses()` に含まれる resolver は HTTP controller に混ぜない。
 - 子モジュールを単体で `createApp([child])` に渡す場合（`HttpFeature`）は従来通り自身の `realize(resolver)` が動く。
 
 **Blueprint 設計の合格条件**：

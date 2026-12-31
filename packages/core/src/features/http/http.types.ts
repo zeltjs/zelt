@@ -3,14 +3,14 @@ import type { ErrorHandlerClass, MiddlewareInput } from './middleware/middleware
 
 export type ControllerClass = new (...args: never[]) => object;
 
-export type HttpModuleRef = Pick<HttpMountableFeatureModule, 'blueprint'>;
-export type HttpStaticCapabilities = {
-  readonly module: HttpModuleRef;
+export type HttpModuleRef = { readonly blueprint: () => HttpBlueprint };
+export type HttpStaticCapabilities = HttpModuleRef & HttpBlueprint;
+export type HttpBlueprint = {
   readonly path: string;
   readonly getControllers: () => readonly ControllerClass[];
   readonly getMiddlewares: () => readonly MiddlewareInput[];
   readonly getErrorHandlers: () => readonly ErrorHandlerClass[];
-  readonly getChildren: () => readonly HttpStaticCapabilities[];
+  readonly getChildren: () => readonly HttpModuleRef[];
 };
 
 export type HttpMountableRouter = {
@@ -25,10 +25,9 @@ export type HttpMountableCapabilities = {
 
 export type HttpFeatureCapabilities = HttpMountableCapabilities;
 
-export type HttpMountableFeatureModule = {
+export type HttpMountableFeatureModule = HttpModuleRef & {
   readonly path: string;
   readonly featureClasses: () => readonly FeatureManagedClass[];
-  readonly blueprint: () => HttpStaticCapabilities;
   readonly runtimeFeatures?: () => readonly RuntimeFeature[];
 };
 

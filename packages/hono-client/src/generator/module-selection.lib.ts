@@ -1,4 +1,4 @@
-import type { ControllerClass, HttpModuleRef, HttpStaticCapabilities } from '@zeltjs/core';
+import type { ControllerClass, HttpModuleRef } from '@zeltjs/core';
 import { resolveRoutes } from '@zeltjs/core';
 import type { HttpMetadata, RouteInfo } from './generator.types';
 
@@ -11,12 +11,16 @@ type ModuleSelectionResult =
         | { kind: 'symbol_method'; readonly details: string };
     };
 
-const contains = (node: HttpStaticCapabilities, target: HttpModuleRef): boolean =>
-  node.module === target || node.getChildren().some((child) => contains(child, target));
+const contains = (node: HttpModuleRef, target: HttpModuleRef): boolean =>
+  node === target ||
+  node
+    .blueprint()
+    .getChildren()
+    .some((child) => contains(child, target));
 
 /** @throws {ZeltRouteConfigurationError | ZeltDecoratorUsageError} */
 export const selectModuleControllers = (
-  root: HttpStaticCapabilities,
+  root: HttpModuleRef,
   module?: HttpModuleRef,
 ): ModuleSelectionResult => {
   const routes = resolveRoutes(root).filter(

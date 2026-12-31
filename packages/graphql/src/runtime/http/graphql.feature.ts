@@ -1,7 +1,7 @@
 import type {
   ControllerClass,
+  HttpBlueprint,
   HttpMountableFeatureModule,
-  HttpStaticCapabilities,
   ServiceResolver,
 } from '@zeltjs/core';
 import {
@@ -118,8 +118,7 @@ export class GraphqlHttpFeature implements HttpMountableFeatureModule {
     ...this.options.resolvers,
   ];
 
-  readonly blueprint = (): HttpStaticCapabilities => ({
-    module: this,
+  readonly blueprint = (): HttpBlueprint => ({
     path: this.path,
     getControllers: () => [this.controller],
     getChildren: () => [],

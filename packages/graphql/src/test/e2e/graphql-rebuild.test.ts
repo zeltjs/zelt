@@ -41,13 +41,12 @@ export class FreshResolver {
     const FreshResolver: unknown = Reflect.get(loaded, 'FreshResolver');
     if (!isClassConstructor(FreshResolver)) throw new Error('Fixture resolver missing');
     const endpoint = graphql({ path: '/graphql', resolvers: [FreshResolver] });
-    const app = endpoint.blueprint();
     const options = { cwd, tsconfig };
-    await generateGraphqlSdl(app, options);
+    await generateGraphqlSdl(endpoint, options);
     const output = join(cwd, '.zelt/graphql/graphql.runtime.graphql');
     expect(await readFile(output, 'utf8')).toContain('label: String!');
     await writeFile(sourceFile, source.replace('label: string', 'label: string | null'));
-    const result = await generateGraphqlSdl(app, options);
+    const result = await generateGraphqlSdl(endpoint, options);
     expect(result.changed).toBe(true);
     const regenerated = await readFile(output, 'utf8');
     expect(regenerated).toContain('label: String\n');
@@ -103,11 +102,10 @@ export class AugmentedResolver {
     const AugmentedResolver: unknown = Reflect.get(loaded, 'AugmentedResolver');
     if (!isClassConstructor(AugmentedResolver)) throw new Error('Fixture resolver missing');
     const endpoint = graphql({ path: '/graphql', resolvers: [AugmentedResolver] });
-    const app = endpoint.blueprint();
     const options = { cwd, tsconfig };
     const output = join(cwd, '.zelt/graphql/graphql.runtime.graphql');
     const hash = await computeGraphqlPrebuiltHash('/graphql', [AugmentedResolver]);
-    await generateGraphqlSdl(app, options);
+    await generateGraphqlSdl(endpoint, options);
     expect(await readFile(output, 'utf8')).toContain('displayName: String!');
     expect(await readFile(output, 'utf8')).toContain('initials: String!');
 
@@ -115,13 +113,13 @@ export class AugmentedResolver {
       augmentationFile,
       augmentation.replace('displayName: string', 'displayName: string | null'),
     );
-    expect((await generateGraphqlSdl(app, options)).changed).toBe(true);
+    expect((await generateGraphqlSdl(endpoint, options)).changed).toBe(true);
     expect(await readFile(output, 'utf8')).toContain('displayName: String\n');
     // Augmentations are erased from JavaScript, just like other model-only type changes.
     expect(await computeGraphqlPrebuiltHash('/graphql', [AugmentedResolver])).toBe(hash);
 
     await writeFile(augmentationFile, augmentation.replace('readonly displayName: string;', ''));
-    await expect(generateGraphqlSdl(app, options)).rejects.toThrow(
+    await expect(generateGraphqlSdl(endpoint, options)).rejects.toThrow(
       'AugmentedModel has no property displayName',
     );
 
@@ -132,7 +130,7 @@ export class AugmentedResolver {
         'readonly missing: string; readonly displayName: string;',
       ),
     );
-    await expect(generateGraphqlSdl(app, options)).rejects.toThrow(
+    await expect(generateGraphqlSdl(endpoint, options)).rejects.toThrow(
       'AugmentedModel.missing has no resolver',
     );
   } finally {

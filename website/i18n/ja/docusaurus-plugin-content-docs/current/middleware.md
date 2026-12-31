@@ -40,6 +40,8 @@ Zeltは3つのレベルでmiddlewareをサポートしており、**global → c
 
 子モジュールは `blueprint()` で直下の宣言を公開します。起動が必要な機能は `runtimeFeatures()` が返し、Runtime が同じ機能の `realize(resolver)` を一度だけ実行します。マウントごとの経路は `resolveRoutes(app.http)` で起動前に取得できます。
 
+親の `getChildren()` は登録した子モジュールの参照を返します。宣言は `child.blueprint()` で読み取れます。別のモジュールに宣言を委譲していても、Hono Client の `module` には実際に登録した子を指定します。
+
 ```typescript
 import { createApp, Controller, Get, Middleware, request, type Next, http } from '@zeltjs/core';
 

@@ -14,6 +14,11 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **core:** `HttpBlueprint.getChildren()` returns module references. Call
+  `child.blueprint()` to read its declaration. Pass the module reference
+  directly to `resolveRoutes()` and `collectControllers()`. Route ownership
+  follows the mounted reference even when multiple modules share a declaration.
+
 * **core:** `await next()` now returns an `HttpExecutionResult`. Read HTTP data
   from `result.response` and return the result to preserve its error information.
   Errors are handled at each middleware and controller boundary. The default

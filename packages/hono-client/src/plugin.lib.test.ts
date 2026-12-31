@@ -89,10 +89,14 @@ describe('honoClientPlugin', () => {
     });
     const service = new GeneratorService();
     const options = { distDir: cwd };
-    const wrapped = await service.generateFromApp(root.blueprint(), options, delegated);
+    const { http: published } = createApp([root]);
+    const all = await service.generateFromApp(published, options, root);
+    expect(all).toContain("Route<'GET', '/api/commands/users'");
+    expect(all).toContain("Route<'GET', '/api/direct/commands/users'");
+    const wrapped = await service.generateFromApp(published, options, delegated);
     expect(wrapped).toContain("Route<'GET', '/api/commands/users'");
     expect(wrapped).not.toContain('/direct/');
-    const direct = await service.generateFromApp(root.blueprint(), options, commands);
+    const direct = await service.generateFromApp(published, options, commands);
     expect(direct).toContain("Route<'GET', '/api/direct/commands/users'");
     expect(direct).not.toContain("'/api/commands/users'");
   });
@@ -149,7 +153,7 @@ it('reports symbol routes only in selected client modules', async () => {
     }
   }
   const symbols = http({ path: '/admin', controllers: [Items] });
-  const root = http({ path: '/api', children: [commands, symbols] }).blueprint();
+  const root = http({ path: '/api', children: [commands, symbols] });
   const options = { distDir: resolve('.tmp') };
   const service = new GeneratorService();
   await expect(service.generateFromApp(root, options)).rejects.toThrow(
