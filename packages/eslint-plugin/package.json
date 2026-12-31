@@ -27,7 +27,6 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

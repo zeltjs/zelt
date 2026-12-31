@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import { defineConfig } from 'vite';
+import { studioUiRunConfig } from '../../scripts/vite-tasks.mjs';
 
 const SNAPSHOT_PATH = '/snapshot.json';
 const FIXTURE_URL = new URL('test-fixtures/ec-backend.snapshot.json', import.meta.url);
@@ -37,4 +38,6 @@ export default defineConfig({
   server: {
     allowedHosts: ['.trycloudflare.com'],
   },
+  // Vite+ reads run.tasks from this config; Vite 8 ignores the field during dev/build.
+  ...({ run: studioUiRunConfig() } as object),
 });

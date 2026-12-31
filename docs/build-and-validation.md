@@ -110,3 +110,33 @@ Generated-file comparisons and the verification footer run outside the cache.
 The Studio check extracts the EC example to a temporary file and compares
 it with the committed snapshot. Extractor tests own line ranges, excerpts
 and source visibility. UI tests only consume the snapshot.
+
+## ワークスペースのファイル分類とキャッシュ設計原則
+
+ビルド・検証・テストで扱うファイルと状態は、役割の異なる 4 つに分類し、置き場所とキャッシュ設定をこの分類と 1 対 1 に一致させる。
+
+### ファイルと状態の 4 分類
+
+1. **ソース・設定（Source）**
+   - git 管理されるコード、設定、ロックファイル、コミット済み生成物。
+   - すべてのタスクにとって正当な入力。
+2. **タスク成果物（Build Artifacts）**
+   - 上流タスクが決定的に生成し、下流タスクや配布先が消費する出力（`packages/*/dist/`、`website/build/`、`packages/*/.typebuild/*.d.ts`）。
+   - L1 タスクキャッシュが出力として保存・復元し、下流タスクの正当な入力になる。
+   - `packages/*/.typebuild/` は TypeScript の `composite` / `--incremental` 仕様上、中間宣言（`*.d.ts`）と増分情報（`.tsbuildinfo`）が不可分なペアを構成するため、セットで扱う。
+3. **キャッシュ（L1 / L2 の 2 層）**
+   - タスクの意味的な結果を変えてはならない派生状態。役割により 2 層に分ける。
+   - **L1（タスク結果キャッシュ）**: `node_modules/.vite/task-cache`。ソースと上流成果物が変わっていなければ、タスクの実行自体をスキップして成果物とログを復元する。
+   - **L2（ツール内部の増分キャッシュ）**: L1 がミスして実実行するときだけ途中計算を再利用して高速化する内部状態（`**/node_modules/.cache/**`、`**/node_modules/.vite/vitest/**`、`**/node_modules/.vitest-cache/**`、`.throw-trace/**`、`.codepolicy/cache`、`packages/*/.typebuild/.tsbuildinfo`、`website/.docusaurus/**`）。
+4. **一時作業領域（Scratch）と別スコープ状態（Consumer Sandbox）**
+   - **Scratch**: テストや検証の実行中だけ作って捨てる一時領域。ルートまたは各パッケージの `.tmp/`（概念として `**/.tmp/**`）、または `os.tmpdir()` / インメモリ（`:memory:`）に閉じ込め、ソースツリーを散らかさない。
+   - **Consumer Sandbox**: `integration/*/` 配下に `switch-mode.sh` がインプレース展開する外部消費者インストール状態（`integration/.gitignore` が定義する `package.json`、`pnpm-lock.yaml`、`node_modules/`、`.zelt/`、`src/generated/`）。Studio スナップショット抽出が `integration/ec-backend/src/` の安定したパスを前提とするためインプレースに置くが、ワークスペース検証タスクの入力には含めない。
+
+### 守るべき不変条件
+
+1. **L1 と L2 の単方向分離と自出力の非入力化**: L1 タスクキャッシュは L2 キャッシュおよび自タスクの出力ディレクトリ（`dist/`・`build/`・`.typebuild/`）を「入力」にしない（前回実行の残りや L2 の差分が L1 の指紋を変えてはならない）。またディレクトリ単位の除外は親ディレクトリの `readdir` 変化も防ぐため、ディレクトリ本体（`!dir`）と配下（`!dir/**`）の両方を除外する。L1 の「出力」には成果物だけを保存し、L2 専用ディレクトリをアーカイブしない。L2 や独自出力を持つコマンドを L1 でキャッシュする場合は、`package.json` スクリプトの無防備な `--cache` ではなく、`vite.config` のタスク定義で共通契約（`scripts/vite-tasks.mjs`）を宣言する。
+2. **TypeScript `.typebuild/` の自己除外と上流追跡**: 各パッケージの `typecheck` タスクは自パッケージの `.typebuild/**` と全パッケージの `.tsbuildinfo` を L1 入力から除外し、上流パッケージの `.typebuild/*.d.ts` および `dist/*.d.ts` の変更は正当な入力として追跡する。`composite` パッケージは `.typebuild/**` を L1 出力として復元し、`noEmit` パッケージ（`studio-ui`）は L1 出力を空にする。
+3. **Scratch の `.tmp/` 一本化**: テストや検証スクリプトはルート直下や独自名の隠しディレクトリ（`./data/`、`website/.generated/` 等）に作業ファイルを作らない。パッケージ固有の `node_modules` 解決が必要な場合も、そのパッケージ配下の `.tmp/` を使う。
+4. **Worktree 間共有（`worktree-cache-copy`）のリロケート可能性基準**:
+   - L1 の正しさをコピー元 worktree の一致に依存させない（不変条件 1 が守られていれば、別 worktree 由来でも L1 は壊れない）。
+   - `worktree-cache-copy.config.json` に載せる対象は、**別 worktree の絶対パスへコピーしても実際にヒットする（リロケート可能な）キャッシュだけ**に限定する（現在: `node_modules/.vite/task-cache`、`packages/*/.typebuild`、`.codepolicy/cache`）。worktree 絶対パスをキーに含む L2（`node_modules/.vitest-cache`、`website/node_modules/.cache/rspack`、`.throw-trace/cache.json`）や高速化しない実行順ヒント（`**/node_modules/.vite/vitest`）は同一 worktree 内の L2 としてのみ利用し、worktree 間ではコピーしない。

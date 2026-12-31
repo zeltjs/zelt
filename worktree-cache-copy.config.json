@@ -1,13 +1,3 @@
 {
-  "caches": [
-    "node_modules/.vite/task-cache",
-    "node_modules/.vite/vitest",
-    "node_modules/.vitest-cache",
-    "website/node_modules/.cache/rspack",
-    "packages/*/node_modules/.vite/vitest",
-    "examples/*/node_modules/.vite/vitest",
-    "packages/*/.typebuild",
-    ".throw-trace/cache.json",
-    ".codepolicy/cache"
-  ]
+  "caches": ["node_modules/.vite/task-cache", "packages/*/.typebuild", ".codepolicy/cache"]
 }

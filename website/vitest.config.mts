@@ -5,7 +5,7 @@ export default mergeConfig(
   sharedConfig,
   defineConfig({
     test: {
-      include: ['.generated/**/*.test.ts', 'scripts/**/*.test.ts'],
+      include: ['.tmp/doc-tests/**/*.test.ts', 'scripts/**/*.test.ts'],
     },
   }),
 );
