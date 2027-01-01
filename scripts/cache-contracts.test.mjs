@@ -34,15 +34,22 @@ test('integration/.gitignore entries match L1 consumer sandbox exclusions 1-to-1
 });
 
 test('worktree-cache-copy only copies relocatable caches and never leaves unexcluded L2 inputs', () => {
-  const { caches } = readJson('worktree-cache-copy.config.json');
+  assert.equal(
+    existsSync(path.join(root, 'worktree-cache-copy.config.json')),
+    false,
+    'Use worktree-cache-copy.config.jsonc as the single config file',
+  );
+  const rawConfig = readFileSync(path.join(root, 'worktree-cache-copy.config.jsonc'), 'utf8');
+  const withoutComments = rawConfig.replace(/^\s*\/\/.*$/gm, '');
+  const { caches } = JSON.parse(withoutComments);
   assert.ok(Array.isArray(caches) && caches.length > 0);
   assert.ok(caches.includes('node_modules/.vite/task-cache'));
+  assert.ok(caches.includes('.throw-trace/cache.json'));
 
   // Non-relocatable caches (keyed by absolute worktree paths) or ordering-only hints must stay local.
   const nonRelocatablePatterns = [
     '.vitest-cache',
     'node_modules/.cache/rspack',
-    '.throw-trace',
     'node_modules/.vite/vitest',
   ];
   for (const cachePath of caches) {

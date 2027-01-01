@@ -1,3 +1,0 @@
-{
-  "caches": ["node_modules/.vite/task-cache", "packages/*/.typebuild", ".codepolicy/cache"]
-}

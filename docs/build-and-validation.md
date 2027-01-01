@@ -139,4 +139,4 @@ and source visibility. UI tests only consume the snapshot.
 3. **Scratch の `.tmp/` 一本化**: テストや検証スクリプトはルート直下や独自名の隠しディレクトリ（`./data/`、`website/.generated/` 等）に作業ファイルを作らない。パッケージ固有の `node_modules` 解決が必要な場合も、そのパッケージ配下の `.tmp/` を使う。
 4. **Worktree 間共有（`worktree-cache-copy`）のリロケート可能性基準**:
    - L1 の正しさをコピー元 worktree の一致に依存させない（不変条件 1 が守られていれば、別 worktree 由来でも L1 は壊れない）。
-   - `worktree-cache-copy.config.json` に載せる対象は、**別 worktree の絶対パスへコピーしても実際にヒットする（リロケート可能な）キャッシュだけ**に限定する（現在: `node_modules/.vite/task-cache`、`packages/*/.typebuild`、`.codepolicy/cache`）。worktree 絶対パスをキーに含む L2（`node_modules/.vitest-cache`、`website/node_modules/.cache/rspack`、`.throw-trace/cache.json`）や高速化しない実行順ヒント（`**/node_modules/.vite/vitest`）は同一 worktree 内の L2 としてのみ利用し、worktree 間ではコピーしない。
+   - `worktree-cache-copy.config.jsonc` に載せる対象は、**別 worktree の絶対パスへコピーしても実際にヒットする（リロケート可能な）キャッシュだけ**に限定する（現在: `node_modules/.vite/task-cache`、`packages/*/.typebuild`、`.throw-trace/cache.json`、`.codepolicy/cache`）。worktree 絶対パスをキーに含む L2（`node_modules/.vitest-cache`、`website/node_modules/.cache/rspack`）や高速化しない実行順ヒント（`**/node_modules/.vite/vitest`）は同一 worktree 内の L2 としてのみ利用し、worktree 間ではコピーしない。
