@@ -55,8 +55,8 @@ export const getClassInstanceType = async (
   const { specifier, filePath, exportName } = source.value;
   if (!specifier) return getExportedType(cached, filePath, exportName);
   return (
-    getExportedType(cached, specifier, exportName) ??
     getExportedType(cached, specifier, exportName, filePath) ??
-    resolveFileRelativeType(cached, filePath, exportName)
+    resolveFileRelativeType(cached, filePath, exportName) ??
+    getExportedType(cached, specifier, exportName)
   );
 };

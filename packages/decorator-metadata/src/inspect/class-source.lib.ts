@@ -334,10 +334,16 @@ const packageEntrySource = (
     );
 };
 
-const canResolveFrom = (fromDir: string, specifier: string): boolean =>
-  Result.fromThrowable(() =>
-    resolve(specifier, pathToFileURL(join(fromDir, 'package.json')).href),
-  )().isOk();
+const canResolveToSameFile = (
+  fromDir: string,
+  specifier: string,
+  expectedFile: string,
+): boolean => {
+  const resolved = Result.fromThrowable(() =>
+    fileURLToPath(resolve(specifier, pathToFileURL(join(fromDir, 'package.json')).href)),
+  )();
+  return resolved.isOk() && canonicalPath(resolved.value) === canonicalPath(expectedFile);
+};
 
 const manifestFieldKeys = (root: string, field: string): readonly string[] => {
   const parsed = Result.fromThrowable((): unknown =>
@@ -447,7 +453,11 @@ const ensureResolvableImport = (
   context: SourceContext,
 ): ResultAsync<ClassImport, InspectError> => {
   const { resolveFrom } = context;
-  if (!resolveFrom || !owned.specifier || canResolveFrom(resolveFrom, owned.specifier))
+  if (
+    !resolveFrom ||
+    !owned.specifier ||
+    canResolveToSameFile(resolveFrom, owned.specifier, owned.filePath)
+  )
     return okAsync(owned);
   const fallbackError: InspectError = {
     code: 'EXPORT_NOT_FOUND',

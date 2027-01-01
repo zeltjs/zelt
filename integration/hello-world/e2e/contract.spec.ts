@@ -645,4 +645,115 @@ it('resolves transitive dependency middleware through owner types for OpenAPI an
       loadModule,
     }),
   ).rejects.toThrow(/EXPORT_NOT_FOUND.*inner-hidden/);
+
+  // Multiple versions of the same package name: app has dup-inner@1 (401), outer re-exports dup-inner@2 (403)
+  const dupV1Dir = join(distDir, 'node_modules', 'dup-inner');
+  const dupOuterDir = join(distDir, 'node_modules', 'dup-outer');
+  const dupV2Dir = join(dupOuterDir, 'node_modules', 'dup-inner');
+  await mkdir(dupV1Dir, { recursive: true });
+  await mkdir(dupV2Dir, { recursive: true });
+  await writeFile(
+    join(distDir, 'package.json'),
+    JSON.stringify({
+      name: 'transitive-app',
+      type: 'module',
+      dependencies: {
+        'outer-reexport': '1.0.0',
+        'dup-inner': '1.0.0',
+        'dup-outer': '1.0.0',
+      },
+    }),
+  );
+  await writeFile(
+    join(dupV1Dir, 'package.json'),
+    JSON.stringify({
+      name: 'dup-inner',
+      version: '1.0.0',
+      type: 'module',
+      exports: { '.': './index.ts' },
+    }),
+  );
+  await writeFile(
+    join(dupV1Dir, 'index.ts'),
+    `import { Middleware, response } from '@zeltjs/core';
+    @Middleware
+    export class Guard {
+      use() { return response().status(401).json({ code: 'V1_UNAUTHORIZED' as const }); }
+    }`,
+  );
+  await writeFile(
+    join(dupV2Dir, 'package.json'),
+    JSON.stringify({
+      name: 'dup-inner',
+      version: '2.0.0',
+      type: 'module',
+      exports: { '.': './index.ts' },
+    }),
+  );
+  await writeFile(
+    join(dupV2Dir, 'index.ts'),
+    `import { Middleware, response } from '@zeltjs/core';
+    @Middleware
+    export class Guard {
+      use() { return response().status(403).json({ code: 'V2_FORBIDDEN' as const }); }
+    }`,
+  );
+  await writeFile(
+    join(dupOuterDir, 'package.json'),
+    JSON.stringify({
+      name: 'dup-outer',
+      type: 'module',
+      dependencies: { 'dup-inner': '2.0.0' },
+      exports: { '.': './index.ts' },
+    }),
+  );
+  await writeFile(join(dupOuterDir, 'index.ts'), `export { Guard } from 'dup-inner';`);
+  await writeFile(
+    join(distDir, 'entry.ts'),
+    `import 'outer-reexport'; import 'dup-inner'; import 'dup-outer'; import '@zeltjs/core';`,
+  );
+  const dupConfig = join(distDir, 'tsconfig.dup.json');
+  await writeFile(
+    dupConfig,
+    JSON.stringify({
+      compilerOptions: {
+        module: 'NodeNext',
+        moduleResolution: 'NodeNext',
+        target: 'ES2022',
+        strict: true,
+        skipLibCheck: true,
+      },
+      files: ['entry.ts', join(projectRoot, 'src/contract.controller.ts')],
+    }),
+  );
+  const { Guard: V2Guard } = await loadModule(join(dupOuterDir, 'index.ts'));
+  const dupApp = http({
+    controllers: [BinOnly],
+    middlewares: [V2Guard],
+    errorHandlers: [Terminal],
+  });
+  await generateOpenApi(dupApp, {
+    distDir,
+    tsconfig: dupConfig,
+    loadModule,
+    strict: true,
+  });
+  const dupDoc = JSON.parse(await readFile(join(distDir, 'openapi.json'), 'utf8'));
+  expect(Object.keys(dupDoc.paths['/bin-only'].get.responses)).toEqual(['200', '403', '422']);
+
+  const dupCode = await generator.generateFromApp(dupApp, {
+    distDir,
+    tsconfig: dupConfig,
+    loadModule,
+    strict: true,
+  });
+  expect(dupCode).toContain("from 'dup-outer'");
+  expect(dupCode).not.toContain("from 'dup-inner'");
+  const dupClientFile = join(distDir, 'dup-client.ts');
+  await writeFile(
+    dupClientFile,
+    dupCode +
+      `\nimport type { ErrorResponses } from '@zeltjs/hono-client';\ntype Assert<T extends true> = T;\ntype Has403 = Assert<403 extends ErrorResponses<AppType>['status'] ? true : false>;\ntype No401 = Assert<401 extends ErrorResponses<AppType>['status'] ? false : true>;\n`,
+  );
+  checkFiles([dupClientFile]);
 }, 60000);
