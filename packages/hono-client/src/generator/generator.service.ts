@@ -32,22 +32,45 @@ export class GeneratorService {
   }
   /** @throws {ZeltHonoClientGenerationError} */
   async generateFromMetadata(metadata: HttpMetadata, options: GenerateOptions): Promise<string> {
-    const base = {
+    const base = this.buildBaseContext(metadata, options);
+    if (!options.portable) return this.emitStandard(base, options);
+    return this.emitPortable(base, options);
+  }
+
+  private buildBaseContext(metadata: HttpMetadata, options: GenerateOptions) {
+    return {
       metadata,
       distDir: options.distDir,
       ...(options.loadModule ? { loadModule: options.loadModule } : {}),
+      ...(options.strict !== undefined ? { strict: options.strict } : {}),
+      ...(options.onWarn ? { onWarn: options.onWarn } : {}),
     };
+  }
 
-    if (!options.portable) {
-      const sources = await resolveControllerSources(base);
-      if (!sources.ok)
-        throw new ZeltHonoClientGenerationError({
-          reason: 'source_emit_failed',
-          details: describeControllerSourceError(sources.error),
-        });
-      return emitAppType({ distDir: options.distDir, controllers: sources.value });
+  /** @throws {ZeltHonoClientGenerationError} */
+  private async emitStandard(
+    base: ReturnType<GeneratorService['buildBaseContext']>,
+    options: Extract<GenerateOptions, { portable?: false }>,
+  ): Promise<string> {
+    const sources = await resolveControllerSources({
+      ...base,
+      ...(options.tsconfig && { tsconfig: options.tsconfig }),
+    });
+    if (!sources.ok) {
+      throw new ZeltHonoClientGenerationError({
+        reason:
+          sources.error.kind === 'unknown_response' ? 'unknown_response' : 'source_emit_failed',
+        details: describeControllerSourceError(sources.error),
+      });
     }
+    return emitAppType({ distDir: options.distDir, ...sources.value });
+  }
 
+  /** @throws {ZeltHonoClientGenerationError} */
+  private async emitPortable(
+    base: ReturnType<GeneratorService['buildBaseContext']>,
+    options: Extract<GenerateOptions, { portable: true }>,
+  ): Promise<string> {
     const result = await this.portableEmitter.emit({
       ...base,
       tsconfig: options.tsconfig,

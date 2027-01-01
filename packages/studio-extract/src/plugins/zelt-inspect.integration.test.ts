@@ -71,6 +71,13 @@ describe('zelt inspector (integration)', () => {
               errorHandlers: [],
             },
           ],
+          responseSources: expect.arrayContaining([
+            { source: 'controller', responses: [{ status: 200, format: 'json' }] },
+            {
+              source: 'errorHandler:DefaultErrorHandler',
+              responses: expect.arrayContaining([null, { status: 500, format: 'json' }]),
+            },
+          ]),
           controllerUses: [0],
           methodUses: [0],
         },

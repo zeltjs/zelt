@@ -56,6 +56,7 @@ describe('DefaultErrorHandler', () => {
       const res = handler.onError(err, dummyContext);
 
       expect(res.status).toBe(400);
+      if (!(res instanceof Response)) throw new Error('Expected HTTPException response');
       expect(res.headers.get('content-type')).toContain('application/json');
       await expect(res.json()).resolves.toEqual({
         code: 'BAD_REQUEST',
@@ -71,6 +72,7 @@ describe('DefaultErrorHandler', () => {
       const res = handler.onError(err, dummyContext);
 
       expect(res.status).toBe(409);
+      if (!(res instanceof Response)) throw new Error('Expected HTTPException response');
       await expect(res.json()).resolves.toEqual({
         code: 'CONFLICT',
         detail: 'duplicate',
@@ -79,25 +81,25 @@ describe('DefaultErrorHandler', () => {
   });
 
   describe('generic Error', () => {
-    it('hides message in production', async () => {
+    it('hides message in production', () => {
       const err = new Error('secret details');
 
       const res = handler.onError(err, dummyContext);
 
       expect(res.status).toBe(500);
-      await expect(res.json()).resolves.toEqual({
+      expect(res.body).toEqual({
         code: 'INTERNAL_ERROR',
         message: 'internal server error',
       });
     });
 
-    it('exposes message in development', async () => {
+    it('exposes message in development', () => {
       const err = new Error('something broke');
 
       const res = devHandler.onError(err, dummyContext);
 
       expect(res.status).toBe(500);
-      await expect(res.json()).resolves.toEqual({
+      expect(res.body).toEqual({
         code: 'INTERNAL_ERROR',
         message: 'something broke',
       });

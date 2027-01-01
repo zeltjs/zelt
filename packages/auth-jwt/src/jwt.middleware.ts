@@ -1,7 +1,7 @@
 import type { Next, RequestAccessor } from '@zeltjs/core';
-import { captureContext, inject, Middleware, request, setUser } from '@zeltjs/core';
+import { captureContext, inject, Middleware, request, response, setUser } from '@zeltjs/core';
 import { JwtConfig } from './jwt.config';
-import { UnauthorizedException } from './jwt.exceptions';
+import { messages } from './jwt.exceptions';
 import { JwtService } from './jwt.service';
 
 @Middleware
@@ -11,18 +11,14 @@ export class JwtMiddleware {
     private readonly config = inject(JwtConfig),
   ) {}
 
-  /**
-   * @throws {UnauthorizedException} When token is missing (401)
-   * @throws {UnauthorizedException} When token is invalid or expired (401)
-   * @throws {ZeltContextNotAvailableError}
-   */
+  /** @throws {ZeltContextNotAvailableError | TypeError} */
   async use(next: Next, req = request()) {
     // Sync-context apps lose ambient access after await, so setUser runs in the entry context.
     const context = captureContext();
     const token = this.extractToken(req);
 
     if (!token) {
-      throw new UnauthorizedException({ reason: 'missing_token' });
+      return this.unauthorized('missing_token');
     }
 
     const verified = await this.jwtService.verify(token).then(
@@ -31,7 +27,7 @@ export class JwtMiddleware {
     );
 
     if (!verified.ok) {
-      throw new UnauthorizedException({ reason: 'invalid_token' });
+      return this.unauthorized('invalid_token');
     }
 
     const { user, roles } = await this.config.resolveUser(verified.payload);
@@ -39,6 +35,17 @@ export class JwtMiddleware {
     return next();
   }
 
+  /** @throws {TypeError} */
+  private unauthorized(reason: 'missing_token' | 'invalid_token') {
+    return response()
+      .status(401)
+      .header('WWW-Authenticate', 'Bearer')
+      .json({
+        code: 'UNAUTHORIZED' as const,
+        reason,
+        message: messages[reason],
+      });
+  }
   private extractToken(req: RequestAccessor): string | null {
     if (this.config.driver === 'cookie') {
       return req.cookie(this.config.cookieName) ?? null;

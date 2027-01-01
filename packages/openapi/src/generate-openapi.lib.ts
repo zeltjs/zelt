@@ -1,17 +1,22 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { HttpModuleRef } from '@zeltjs/core';
+import type { HttpModuleRef, ResolvedRoute } from '@zeltjs/core';
 import { resolveRoutes, ZeltDecoratorUsageError, ZeltPluginConfigurationError } from '@zeltjs/core';
+import type {
+  ResponseSource,
+  TypedResponseInfo,
+  UnknownResponseSummary,
+} from '@zeltjs/core/inspect';
+import { createResponseInspector, summarizeUnknownResponses } from '@zeltjs/core/inspect';
 import type {
   ClassMetadata,
   InspectOptions,
   MethodInfo,
   ParamInfo,
-  TypeInfo,
 } from '@zeltjs/decorator-metadata/inspect';
 import { getOrCreateProgram, getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
-
+import { match } from 'ts-pattern';
 import type { RequestSchemaRef, ValidationTarget } from './analyze-handler.lib';
 import { analyzeParamFromPosition } from './analyze-handler.lib';
 import type { SchemaResolver } from './resolve-schema.lib';
@@ -27,16 +32,10 @@ export type RouteInfo = {
   readonly path: string;
   readonly fullPath: string;
   readonly methodName: string;
+  readonly resolved?: ResolvedRoute;
 };
 
 export type ControllerClass = new (...args: never[]) => object;
-
-type InspectableClass = new (...args: unknown[]) => object;
-
-function toInspectableClass(cls: ControllerClass): InspectableClass;
-function toInspectableClass(cls: ControllerClass): unknown {
-  return cls;
-}
 
 export type ControllerRouteInfo = {
   readonly basePath: string;
@@ -48,6 +47,10 @@ type ControllerRouteInfoWithSource = ControllerRouteInfo & { readonly sourceFile
 
 export type GenerateOpenApiOptions = {
   readonly distDir: string;
+  readonly loadModule?: (filePath: string) => Promise<unknown>;
+  readonly strict?: boolean;
+  readonly onWarn?: (message: string) => void;
+  readonly module?: HttpModuleRef;
   readonly tsconfig?: string;
   readonly title?: string;
   readonly version?: string;
@@ -57,6 +60,7 @@ export type GenerateOpenApiOptions = {
 
 export type GenerateOpenApiResult = {
   readonly changed: boolean;
+  readonly warnings: readonly string[];
 };
 
 type SchemaMap = Record<string, JsonSchema>;
@@ -87,28 +91,6 @@ const buildPathParams = (
     required: true,
     schema: { type: 'string' },
   }));
-};
-
-const isVoidType = (type: TypeInfo): boolean =>
-  type.kind === 'primitive' && type.type === 'undefined';
-
-const VALIDATION_ERROR_SCHEMA: JsonSchema = {
-  type: 'object',
-  properties: {
-    code: { const: 'VALIDATION_FAILED' },
-    issues: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          message: { type: 'string' },
-          path: { type: 'array', items: { type: ['string', 'number'] } },
-        },
-        required: ['message', 'path'],
-      },
-    },
-  },
-  required: ['code', 'issues'],
 };
 
 const findMethodInfo = (metadata: ClassMetadata, methodName: string): MethodInfo | undefined =>
@@ -184,114 +166,164 @@ const buildRequestBody = async (
   };
 };
 
-type TypedResponseInfo = {
-  readonly body: TypeInfo;
-  readonly status: number;
-  readonly format: string;
+const responseContentType = (format: TypedResponseInfo['format']): string | undefined =>
+  match(format)
+    .with('json', () => 'application/json')
+    .with('text', 'streamText', () => 'text/plain')
+    .with('sse', () => 'text/event-stream')
+    .with('body', 'stream', () => 'application/octet-stream')
+    .with('empty', 'redirect', () => undefined)
+    .exhaustive();
+
+type SchemaRef = { readonly $ref: string };
+type MediaSchema = {
+  schema:
+    | (SchemaRef & { oneOf?: never; anyOf?: never })
+    | { oneOf: readonly SchemaRef[]; anyOf?: never }
+    | { anyOf: readonly SchemaRef[]; oneOf?: never };
+};
+type ResponseEntry = { description: string; content?: Record<string, MediaSchema> };
+const prefix = '#/components/schemas/';
+
+const alternatives = ({ schema }: MediaSchema) => {
+  return schema.oneOf ?? schema.anyOf ?? [schema];
 };
 
-const literalProperty = (type: TypeInfo, name: string): string | number | boolean | undefined => {
-  if (type.kind !== 'object') return undefined;
-  const property = type.properties.find((candidate) => candidate.name === name);
-  return property?.type.kind === 'literal' ? property.type.value : undefined;
+const requiredCode = (schema: JsonSchema | undefined) =>
+  schema?.type === 'object' && schema.required?.includes('code')
+    ? schema.properties?.['code']?.['const']
+    : undefined;
+
+const mergeSchemas = (refs: readonly SchemaRef[], schemas: SchemaMap) => {
+  const codes = new Set<string>();
+  for (const ref of refs) {
+    const schema = schemas[ref.$ref.slice(prefix.length)];
+    const code = requiredCode(schema);
+    if (typeof code !== 'string' || codes.has(code)) return { anyOf: refs };
+    codes.add(code);
+  }
+  return { oneOf: refs };
 };
 
-const responseProperties = (
-  type: Extract<TypeInfo, { kind: 'object' }>,
-  bodyKey: string,
-  statusKey: string,
-  formatKey: string,
-): TypedResponseInfo | undefined => {
-  const body = type.properties.find((property) => property.name === bodyKey)?.type;
-  const status = literalProperty(type, statusKey);
-  const format = literalProperty(type, formatKey);
-  if (!body || typeof status !== 'number' || typeof format !== 'string') return undefined;
-  return { body, status, format };
+const addSchema = (entry: ResponseEntry, media: string, key: string, schemas: SchemaMap) => {
+  entry.content ??= {};
+  const existing = entry.content[media];
+  const ref = { $ref: `${prefix}${key}` };
+  if (!existing) {
+    entry.content[media] = { schema: ref };
+    return;
+  }
+  const refs = alternatives(existing);
+  if (!refs.some((item) => item.$ref === ref.$ref))
+    entry.content[media] = { schema: mergeSchemas([...refs, ref], schemas) };
 };
 
-const typedResponseInfo = (type: TypeInfo): TypedResponseInfo | undefined => {
-  if (type.kind !== 'object') return undefined;
-  const branded = type.properties.some((property) =>
-    property.name.startsWith('__@HTTP_REPLY_BRAND@'),
-  );
-  return branded
-    ? responseProperties(type, 'body', 'status', 'format')
-    : responseProperties(type, '_data', '_status', '_format');
+const registerSchema = (schemas: SchemaMap, base: string, schema: JsonSchema) => {
+  let key = base;
+  for (let i = 2; schemas[key] && JSON.stringify(schemas[key]) !== JSON.stringify(schema); i++)
+    key = `${base}_${i}`;
+  schemas[key] = schema;
+  return key;
 };
 
-const flattenResponseTypes = (type: TypeInfo): readonly TypeInfo[] => {
-  if (type.kind === 'promise') return flattenResponseTypes(type.inner);
-  if (type.kind === 'union') return type.types.flatMap(flattenResponseTypes);
-  return [type];
-};
+const responseBodySchema = (reply: TypedResponseInfo): JsonSchema =>
+  match(reply.format)
+    .with('json', 'text', () => typeInfoToJsonSchema(reply.body).schema)
+    .with('streamText', 'sse', () => ({ type: 'string' }))
+    .with('body', 'stream', () => ({ type: 'string', format: 'binary' }))
+    .with('empty', 'redirect', () => ({}))
+    .exhaustive();
 
-const responseContentType = (format: string): string | undefined => {
-  if (format === 'json') return 'application/json';
-  if (format === 'text' || format === 'streamText') return 'text/plain';
-  if (format === 'sse') return 'text/event-stream';
-  return format === 'body' || format === 'stream' ? 'application/octet-stream' : undefined;
-};
-
-const normalizeResponseType = (type: TypeInfo): TypedResponseInfo => {
-  const typed = typedResponseInfo(type);
-  if (typed) return typed;
-  return { body: type, status: 200, format: 'json' };
-};
-
-const buildResponseEntry = (
+const formatOpenApiWarnings = (
   controller: ControllerRouteInfo,
   route: RouteInfo,
-  responseType: TypeInfo,
-  suffix: string,
-  schemas: SchemaMap,
-): readonly [string, unknown] => {
-  const normalized = normalizeResponseType(responseType);
-  const status = String(normalized.status);
-  const { schema } = typeInfoToJsonSchema(normalized.body);
-  const contentType = responseContentType(normalized.format);
-  if (Object.keys(schema).length === 0 || !contentType) {
-    return [status, { description: 'OK' }];
-  }
-  const refName = `${controller.name}_${route.methodName}_Response${suffix}`;
-  schemas[refName] = schema;
-  return [
-    status,
-    {
-      description: 'OK',
-      content: { [contentType]: { schema: { $ref: `#/components/schemas/${refName}` } } },
-    },
-  ];
-};
-
-export const buildResponseSchemaFromTypeInfo = (
-  controller: ControllerRouteInfo,
-  route: RouteInfo,
-  methodInfo: MethodInfo | undefined,
-  schemas: SchemaMap,
-): Record<string, unknown> => {
-  if (!methodInfo || isVoidType(methodInfo.returnType)) {
-    return { '200': { description: 'OK' } };
-  }
-
-  const responseTypes = flattenResponseTypes(methodInfo.returnType);
-  const responses: Record<string, unknown> = {};
-  for (const [index, responseType] of responseTypes.entries()) {
-    const typed = typedResponseInfo(responseType);
-    const status = String(typed?.status ?? 200);
-    const suffix = responseTypes.length > 1 ? `_${status}_${index}` : '';
-    const [responseStatus, response] = buildResponseEntry(
-      controller,
-      route,
-      responseType,
-      suffix,
-      schemas,
+  summary: UnknownResponseSummary,
+): string[] => {
+  const prefix = `[openapi] WARN: ${route.method} ${route.fullPath} (${controller.name}.${route.methodName})`;
+  const warnings: string[] = [];
+  if (summary.opaqueSources.length) {
+    const sources = summary.opaqueSources.join(', ');
+    warnings.push(
+      summary.knownStatuses.length
+        ? `${prefix}: Unknown response from ${sources}. OpenAPI "default" does not cover documented statuses (${summary.knownStatuses.join(', ')}); use strict: true with a terminal ErrorHandler for a closed contract.`
+        : `${prefix}: Unknown response from ${sources}; use strict: true to fail on unknown responses.`,
     );
-    responses[responseStatus] = response;
+  }
+  if (summary.unknownBodies.length) {
+    const details = summary.unknownBodies
+      .map((item) => `${item.status} from ${item.source}`)
+      .join(', ');
+    warnings.push(
+      `${prefix}: Unknown response body (${details}); use strict: true to fail on unknown responses.`,
+    );
+  }
+  return warnings;
+};
+
+const addReplyEntry = (
+  responses: Record<string, ResponseEntry>,
+  schemas: SchemaMap,
+  reply: TypedResponseInfo,
+  base: string,
+): void => {
+  const status = String(reply.status);
+  responses[status] ??= { description: reply.status >= 400 ? 'Error' : 'OK' };
+  const media = responseContentType(reply.format);
+  if (!media) return;
+  const schema = responseBodySchema(reply);
+  if (reply.body.kind === 'unknown' || Object.keys(schema).length)
+    addSchema(responses[status], media, registerSchema(schemas, base, schema), schemas);
+};
+
+const addSourceResponses = (
+  responses: Record<string, ResponseEntry>,
+  schemas: SchemaMap,
+  controller: ControllerRouteInfo,
+  route: RouteInfo,
+  { source, responses: types }: ResponseSource,
+): void => {
+  for (const [index, reply] of types.entries()) {
+    if (!reply) continue;
+    const suffix = types.length > 1 ? `_${reply.status}_${index}` : '';
+    const base =
+      source === 'controller'
+        ? `${controller.name}_${route.methodName}_Response${suffix}`
+        : `${source.replace(':', '_')}_${reply.status}`;
+    addReplyEntry(responses, schemas, reply, base);
+  }
+};
+
+/** @throws {Error} */
+export const responseSchemas = (
+  controller: ControllerRouteInfo,
+  route: RouteInfo,
+  sources: readonly ResponseSource[],
+  schemas: SchemaMap,
+  strict: boolean,
+  onWarn?: (message: string) => void,
+) => {
+  const summary = summarizeUnknownResponses(sources);
+  if (strict && summary.allSources.length)
+    throw new Error(
+      `${route.method} ${route.fullPath} (${controller.name}.${route.methodName}): Unknown response from ${summary.allSources.join(', ')}`,
+    );
+  const responses: Record<string, ResponseEntry> = {};
+  for (const entry of sources) addSourceResponses(responses, schemas, controller, route, entry);
+  if (summary.opaqueSources.length) {
+    responses['default'] = {
+      description: `Unknown response from ${summary.opaqueSources.join(', ')}`,
+    };
+  }
+  if (onWarn) {
+    for (const warning of formatOpenApiWarnings(controller, route, summary)) onWarn(warning);
   }
   return responses;
 };
 
 type SchemaContext = {
+  readonly inspect: ReturnType<typeof createResponseInspector>;
+  readonly strict: boolean;
+  readonly onWarn: (message: string) => void;
   readonly program: TSProgram;
   readonly ts: TypeScriptModule;
   readonly schemaAdapter: SchemaAdapter | undefined;
@@ -323,17 +355,17 @@ const buildOperation = async (
   );
   if (reqBody) op['requestBody'] = reqBody;
 
-  const responses = buildResponseSchemaFromTypeInfo(controller, route, methodInfo, schemas);
-  if (ref.kind !== 'none') {
-    schemas['ValidationErrorBody'] = VALIDATION_ERROR_SCHEMA;
-    responses['400'] ??= {
-      description: 'Validation failed',
-      content: {
-        'application/json': { schema: { $ref: '#/components/schemas/ValidationErrorBody' } },
-      },
-    };
-  }
-  op['responses'] = responses;
+  if (!route.resolved) throw new Error(`Missing route for ${route.method} ${route.fullPath}`);
+  const result = await ctx.inspect(route.resolved);
+  if (!result.ok) throw new Error(`${route.method} ${route.fullPath}: ${result.message}`);
+  op['responses'] = responseSchemas(
+    controller,
+    route,
+    result.value,
+    schemas,
+    ctx.strict,
+    ctx.onWarn,
+  );
 
   return op;
 };
@@ -363,9 +395,11 @@ type ControllerWithMeta = {
 };
 
 /** @throws {ZeltPluginConfigurationError | ZeltRouteConfigurationError | ZeltDecoratorUsageError} */
-const groupRoutes = (app: HttpModuleRef) => {
+const groupRoutes = (app: HttpModuleRef, module?: HttpModuleRef) => {
   const byClass = new Map<ControllerClass, { basePath: string; routes: RouteInfo[] }>();
-  for (const { controller, basePath, method, path, fullPath, methodName } of resolveRoutes(app)) {
+  for (const resolved of resolveRoutes(app)) {
+    if (module && !resolved.scopes.some((scope) => scope.module === module)) continue;
+    const { controller, basePath, method, path, fullPath, methodName } = resolved;
     if (typeof methodName !== 'string')
       throw new ZeltPluginConfigurationError({
         pluginName: 'openapi',
@@ -373,15 +407,26 @@ const groupRoutes = (app: HttpModuleRef) => {
         details: `${method} ${fullPath} uses ${controller.name}[${String(methodName)}]. Use a string method name for OpenAPI generation.`,
       });
     const routes = byClass.get(controller)?.routes ?? [];
-    routes.push({ method, path, fullPath, methodName });
+    routes.push({ method, path, fullPath, methodName, resolved });
     byClass.set(controller, { basePath, routes });
   }
   return byClass;
 };
+/** @throws {ZeltPluginConfigurationError | ZeltRouteConfigurationError | ZeltDecoratorUsageError} */
+const selectedRoutes = (app: HttpModuleRef, options: GenerateOpenApiOptions) => {
+  const byClass = groupRoutes(app, options.module);
+  if (options.module && !byClass.size)
+    throw new ZeltPluginConfigurationError({
+      pluginName: 'openapi',
+      reason: 'invalid_app',
+      details: 'module has no routes mounted in app.http',
+    });
+  return byClass;
+};
 const buildInspectOptions = (options: GenerateOpenApiOptions): InspectOptions =>
   options.tsconfig
-    ? { tsconfig: options.tsconfig, expandStrategy: 'always' }
-    : { expandStrategy: 'always' };
+    ? { tsconfig: options.tsconfig, expandStrategy: 'all-named' }
+    : { expandStrategy: 'all-named' };
 
 /** @throws {ZeltPluginConfigurationError | ZeltRouteConfigurationError | ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError} */
 const resolveControllersWithMetadata = async (
@@ -391,14 +436,14 @@ const resolveControllersWithMetadata = async (
   const results: ControllerWithMeta[] = [];
   const inspectOptions = buildInspectOptions(options);
 
-  const byClass = groupRoutes(app);
+  const byClass = selectedRoutes(app, options);
   const schemaNames = new Set<string>();
   for (const [cls, { basePath, routes }] of byClass) {
     let name = cls.name;
     for (let suffix = 2; schemaNames.has(name); suffix++) name = `${cls.name}_${suffix}`;
     schemaNames.add(name);
     const info = { name, routes, basePath };
-    const typeMetadataResult = await getTypeMetadata(toInspectableClass(cls), inspectOptions);
+    const typeMetadataResult = await getTypeMetadata(cls, inspectOptions);
     if (typeMetadataResult.isErr()) {
       const err = typeMetadataResult.error;
       throw new ZeltDecoratorUsageError({
@@ -425,13 +470,23 @@ const resolveControllersWithMetadata = async (
   return results;
 };
 
+const createWarningCollector = (onWarn?: (message: string) => void) => {
+  const warnings: string[] = [];
+  const collect = (message: string): void => {
+    warnings.push(message);
+    onWarn?.(message);
+  };
+  return { warnings, collect };
+};
+
 /** @throws {ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError | Error} */
 const buildOpenApiDoc = async (
   app: HttpModuleRef,
   options: GenerateOpenApiOptions,
-): Promise<OpenApiDoc> => {
+): Promise<{ readonly doc: OpenApiDoc; readonly warnings: readonly string[] }> => {
   const schemas: SchemaMap = {};
   const paths: Record<string, PathItem> = {};
+  const { warnings, collect } = createWarningCollector(options.onWarn);
 
   const tsconfigPath = resolve(options.tsconfig ?? 'tsconfig.json');
   const programResult = await getOrCreateProgram(tsconfigPath);
@@ -440,6 +495,9 @@ const buildOpenApiDoc = async (
   }
   const { program, ts } = programResult.value;
   const ctx: SchemaContext = {
+    inspect: createResponseInspector(programResult.value, options),
+    strict: options.strict ?? false,
+    onWarn: collect,
     program,
     ts,
     schemaAdapter: options.schemaAdapter,
@@ -452,13 +510,16 @@ const buildOpenApiDoc = async (
   }
 
   return {
-    openapi: '3.1.0',
-    info: {
-      title: options.title ?? 'Zelt API',
-      version: options.version ?? '0.0.0',
+    doc: {
+      openapi: '3.1.0',
+      info: {
+        title: options.title ?? 'Zelt API',
+        version: options.version ?? '0.0.0',
+      },
+      paths,
+      components: { schemas },
     },
-    paths,
-    components: { schemas },
+    warnings,
   };
 };
 
@@ -479,11 +540,11 @@ export const generateOpenApi = async (
   const distDir = resolve(options.distDir);
   await mkdir(distDir, { recursive: true });
 
-  const openApiDoc = await buildOpenApiDoc(app, options);
+  const { doc: openApiDoc, warnings } = await buildOpenApiDoc(app, options);
   const openApiContent = `${JSON.stringify(openApiDoc, null, 2)}\n`;
   const openApiPath = resolve(distDir, 'openapi.json');
 
   const changed = await writeIfChanged(openApiPath, openApiContent);
 
-  return { changed };
+  return { changed, warnings };
 };

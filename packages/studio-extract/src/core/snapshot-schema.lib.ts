@@ -10,6 +10,7 @@ import {
   null_,
   number,
   object,
+  optional,
   string,
   union,
   variant,
@@ -221,6 +222,7 @@ export const UnresolvedReferenceSchema = object({
 });
 
 export const HintSchema = object({
+  detail: optional(string()),
   provider: string(),
   label: string(),
 });

@@ -27,6 +27,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -55,14 +68,44 @@
             }
           },
           "400": {
-            "description": "Validation failed",
+            "description": "Error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorBody"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/request_400"
+                    },
+                    {
+                      "$ref": "#/components/schemas/request_400_2"
+                    }
+                  ]
                 }
               }
             }
+          },
+          "415": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/request_415"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -78,6 +121,21 @@
           }
         },
         "required": [
+          "message"
+        ]
+      },
+      "errorHandler_DefaultErrorHandler_500": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "INTERNAL_ERROR"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
           "message"
         ]
       },
@@ -107,7 +165,7 @@
           "message"
         ]
       },
-      "ValidationErrorBody": {
+      "request_400": {
         "type": "object",
         "properties": {
           "code": {
@@ -124,9 +182,13 @@
                 "path": {
                   "type": "array",
                   "items": {
-                    "type": [
-                      "string",
-                      "number"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      }
                     ]
                   }
                 }
@@ -141,6 +203,36 @@
         "required": [
           "code",
           "issues"
+        ]
+      },
+      "request_400_2": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "BAD_REQUEST"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "request_415": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "UNSUPPORTED_MEDIA_TYPE"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
         ]
       }
     }

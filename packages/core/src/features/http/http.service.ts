@@ -1,4 +1,5 @@
 import { Container } from '@needle-di/core';
+import { isWebResponse } from '@zeltjs/unsafe-type-lib';
 import { LoggerService, WaitUntilAdaptor } from '../../built-in-service';
 import {
   ContextRuntimeService,
@@ -8,13 +9,14 @@ import {
   resolve,
   ZeltInternalError,
 } from '../../kernel';
-import { DefaultErrorHandler } from './error/default.error-handler';
 import { createHonoRouter } from './hono-transport.feature';
 import type { HttpMountableRouter } from './http.types';
 import { createBootstrapMiddleware } from './http-bootstrap.lib';
 import { withErrorHandlers } from './http-error-handlers.lib';
 import { CorsMiddleware } from './middleware/cors/cors.middleware';
 import { SecureHeadersMiddleware } from './middleware/secure-headers/secure-headers.middleware';
+import { renderHttpReply } from './response/response-rendering.feature';
+import { fallbackErrorHandlers } from './route-responses.feature';
 import type { ResolvedRoute } from './routing';
 import { buildRoutes } from './routing';
 @Injectable()
@@ -35,8 +37,12 @@ export class HttpService {
         get: <T extends object>(cls: new (...args: never[]) => T): T =>
           resolve(this.container, cls),
       };
-      const fallback = resolver.get(DefaultErrorHandler);
-      hono.onError((error, c) => fallback.onError(error, { request: c.req.raw }));
+      const fallback = resolver.get(fallbackErrorHandlers[0]);
+      hono.onError((error, c) => {
+        const ctx = { request: c.req.raw };
+        const result = fallback.onError(error, ctx);
+        return isWebResponse(result) ? result : renderHttpReply(ctx, result);
+      });
       const bootstrap = createBootstrapMiddleware(
         this.lifecycleManager,
         (error) => this.logger.error('After-response execution failed', { error }),
@@ -50,7 +56,7 @@ export class HttpService {
         lifecycle: this.lifecycleManager,
         bootstrap,
         defaults: [CorsMiddleware, SecureHeadersMiddleware],
-        fallback: (handler) => withErrorHandlers([DefaultErrorHandler], resolver, handler),
+        fallback: (handler) => withErrorHandlers(fallbackErrorHandlers, resolver, handler),
       });
       return hono;
     } catch (cause) {

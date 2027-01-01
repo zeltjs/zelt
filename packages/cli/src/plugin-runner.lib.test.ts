@@ -139,6 +139,7 @@ describe('runPreBuildHooks', () => {
       build: config.build,
       loadStaticApp,
       registerGeneratedFile: noopRegisterGeneratedFile,
+      warn: expect.any(Function),
     });
   });
 });
@@ -226,6 +227,7 @@ describe('runBuildHook', () => {
       build: config.build,
       loadStaticApp,
       registerGeneratedFile: noopRegisterGeneratedFile,
+      warn: expect.any(Function),
     });
   });
 
@@ -307,6 +309,7 @@ describe('runPostBuildHooks', () => {
         build: config.build,
         loadStaticApp,
         registerGeneratedFile: noopRegisterGeneratedFile,
+        warn: expect.any(Function),
       },
       { success: false },
     );

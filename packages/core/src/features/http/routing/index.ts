@@ -1,6 +1,11 @@
 export { joinPath } from './path-utils.lib';
 export type { ResolvedRoute, RouteScope } from './resolve-routes.lib';
-export { collectControllers, requireController, resolveRoutes } from './resolve-routes.lib';
+export {
+  collectControllers,
+  requireController,
+  resolveRoutes,
+  routeExecution,
+} from './resolve-routes.lib';
 export { buildRoutes } from './route-builder.lib';
 export type {
   ControllerClass,

@@ -1,11 +1,13 @@
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Controller, createApp, Get, http } from '@zeltjs/core';
-import type { MethodInfo, TypeInfo } from '@zeltjs/decorator-metadata/inspect';
+import { responseContracts } from '@zeltjs/core/inspect';
+import type { TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import { getTypeMetadata } from '@zeltjs/decorator-metadata/inspect';
 import { describe, expect, it } from 'vitest';
 import type { ControllerRouteInfo, RouteInfo } from './generate-openapi.lib';
-import { buildResponseSchemaFromTypeInfo, generateOpenApi } from './generate-openapi.lib';
+import { generateOpenApi, responseSchemas } from './generate-openapi.lib';
+import type { JsonSchema } from './schema.types';
 import { ReplyController as AlternateReply } from './test/fixtures/alternate-reply.controller';
 import { ReplyController } from './test/fixtures/reply.controller';
 
@@ -26,15 +28,31 @@ const typedResponse = (body: TypeInfo, status: number): TypeInfo => ({
   ],
 });
 
-const method = (returnType: TypeInfo): MethodInfo => ({
-  name: 'find',
-  pos: undefined,
-  props: [],
-  params: [],
-  returnType,
-});
+const controllerResponses = (
+  type: TypeInfo | undefined,
+  schemas: Record<string, JsonSchema> = {},
+) =>
+  responseSchemas(
+    controller,
+    route,
+    [
+      {
+        source: 'controller',
+        responses: responseContracts(type ?? { kind: 'unknown' }, 'controller'),
+      },
+    ],
+    schemas,
+    false,
+  );
 
 describe('OpenAPI response contracts', () => {
+  it('retains a known status when the body has an empty schema', () => {
+    const responses = controllerResponses(
+      typedResponse({ kind: 'primitive', type: 'undefined' }, 201),
+    );
+    expect(responses).toEqual({ '201': { description: 'OK' } });
+  });
+
   it('extracts success, error and empty responses from a real controller', async () => {
     const metadata = await getTypeMetadata(ReplyController, {
       tsconfig: resolve(__dirname, '../tsconfig.json'),
@@ -43,10 +61,8 @@ describe('OpenAPI response contracts', () => {
     expect(metadata.isOk()).toBe(true);
     if (metadata.isErr()) throw metadata.error;
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
-      controller,
-      route,
-      metadata.value.methods.find((item) => item.name === 'show'),
+    const responses = controllerResponses(
+      metadata.value.methods.find((item) => item.name === 'show')?.returnType,
       schemas,
     );
     expect(Object.keys(responses)).toEqual(['200', '404', '500']);
@@ -57,21 +73,16 @@ describe('OpenAPI response contracts', () => {
       properties: { code: { type: 'string' } },
       required: ['code'],
     });
-    const empty = buildResponseSchemaFromTypeInfo(
-      controller,
-      route,
-      metadata.value.methods.find((item) => item.name === 'empty'),
-      {},
+    const empty = controllerResponses(
+      metadata.value.methods.find((item) => item.name === 'empty')?.returnType,
     );
     expect(empty).toEqual({ '204': { description: 'OK' } });
   });
 
   it('reads a branded HTTP reply without publishing its wrapper fields', () => {
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
-      controller,
-      route,
-      method({
+    const responses = controllerResponses(
+      {
         kind: 'object',
         properties: [
           {
@@ -83,26 +94,42 @@ describe('OpenAPI response contracts', () => {
           { name: 'format', type: { kind: 'literal', value: 'json' }, optional: false },
           { name: 'body', type: { kind: 'primitive', type: 'string' }, optional: false },
         ],
-      }),
+      },
       schemas,
     );
     expect(Object.keys(responses)).toEqual(['400']);
     expect(schemas).toEqual({ Items_find_Response: { type: 'string' } });
   });
 
+  it('ignores inherited Object.prototype property names such as constructor as reply formats', () => {
+    const schemas = {};
+    const responses = controllerResponses(
+      {
+        kind: 'object',
+        properties: [
+          { name: '_data', type: { kind: 'literal', value: 'ok' }, optional: false },
+          { name: '_format', type: { kind: 'literal', value: 'constructor' }, optional: false },
+          { name: '_status', type: { kind: 'literal', value: 200 }, optional: false },
+        ],
+      },
+      schemas,
+    );
+    expect(responses).toEqual({
+      default: { description: 'Unknown response from controller' },
+    });
+  });
+
   it('does not mistake a business DTO with status/body fields for an HTTP reply', () => {
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
-      controller,
-      route,
-      method({
+    const responses = controllerResponses(
+      {
         kind: 'object',
         properties: [
           { name: 'status', type: { kind: 'literal', value: 400 }, optional: false },
           { name: 'format', type: { kind: 'literal', value: 'json' }, optional: false },
           { name: 'body', type: { kind: 'primitive', type: 'string' }, optional: false },
         ],
-      }),
+      },
       schemas,
     );
     expect(Object.keys(responses)).toEqual(['200']);
@@ -110,10 +137,8 @@ describe('OpenAPI response contracts', () => {
 
   it('uses the status carried by TypedResponse', () => {
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
-      controller,
-      route,
-      method(typedResponse({ kind: 'primitive', type: 'string' }, 201)),
+    const responses = controllerResponses(
+      typedResponse({ kind: 'primitive', type: 'string' }, 201),
       schemas,
     );
 
@@ -132,16 +157,14 @@ describe('OpenAPI response contracts', () => {
 
   it('emits each status from a union response', () => {
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
-      controller,
-      route,
-      method({
+    const responses = controllerResponses(
+      {
         kind: 'union',
         types: [
           typedResponse({ kind: 'primitive', type: 'string' }, 200),
           typedResponse({ kind: 'primitive', type: 'null' }, 404),
         ],
-      }),
+      },
       schemas,
     );
 
@@ -154,13 +177,11 @@ describe('OpenAPI response contracts', () => {
 
   it('treats a plain object return as a 200 JSON response', () => {
     const schemas = {};
-    const responses = buildResponseSchemaFromTypeInfo(
-      controller,
-      route,
-      method({
+    const responses = controllerResponses(
+      {
         kind: 'object',
         properties: [{ name: 'id', type: { kind: 'primitive', type: 'number' }, optional: false }],
-      }),
+      },
       schemas,
     );
 

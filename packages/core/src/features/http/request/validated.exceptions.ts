@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { HttpExceptionClass } from '../../../kernel';
 import { defineHttpException } from '../../../kernel';
+import type { ValidationErrorBody } from '../error/error.types';
 import { toValidationIssue } from './validation-issue.lib';
 
 export type ValidationFailedContext = {
@@ -20,7 +21,7 @@ export const ValidationFailedException: HttpExceptionClass<ValidationFailedConte
           {
             code: 'VALIDATION_FAILED',
             issues: ctx.issues.map((issue) => toValidationIssue(issue, ctx.vendor)),
-          },
+          } satisfies ValidationErrorBody,
           { status },
         ),
     },

@@ -240,7 +240,7 @@ class UserController {
 }
 ```
 
-`response()` is a context-independent, immutable builder. `header()`, `status()`, and cookie methods return a new builder. Terminal methods such as `json()` return typed HTTP reply data; Zelt renders it into a Web `Response` during HTTP execution. Native `Response` values and unfinished builders are not accepted as controller return values.
+`response()` is a context-independent, immutable builder. `header()`, `status()`, and cookie methods return a new builder. Terminal methods such as `json()` return typed HTTP reply data; Zelt renders it into a Web `Response` during HTTP execution. A proxy can return a native `Response` directly. Generators mark `Response` and `unknown` as opaque responses. Returning an unfinished builder is an error.
 
 ```typescript
 import { response } from '@zeltjs/core';

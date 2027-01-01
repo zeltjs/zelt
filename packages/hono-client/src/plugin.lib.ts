@@ -15,13 +15,15 @@ type HonoClientPluginBaseOptions = {
   readonly output?: string;
   /** Generate only the controllers of this http module. Defaults to every controller in the app. */
   readonly module?: HttpModuleRef;
+  readonly strict?: boolean;
+  readonly onWarn?: (message: string) => void;
 };
 
 export type HonoClientPluginOptions = HonoClientPluginBaseOptions &
   (
     | {
         portable?: false;
-        readonly tsconfig?: never;
+        readonly tsconfig?: string;
         readonly allowExternalImports?: never;
       }
     | {
@@ -32,23 +34,44 @@ export type HonoClientPluginOptions = HonoClientPluginBaseOptions &
       }
   );
 
+const sharedGenerateOptions = (
+  options: HonoClientPluginOptions,
+  ctx: {
+    readonly loadModule?: (filePath: string) => Promise<unknown>;
+    readonly warn?: (message: string) => void;
+  },
+) => {
+  const onWarn = options.onWarn ?? ctx.warn;
+  return {
+    ...(ctx.loadModule ? { loadModule: ctx.loadModule } : {}),
+    ...(options.strict !== undefined ? { strict: options.strict } : {}),
+    ...(onWarn ? { onWarn } : {}),
+  };
+};
+
 const buildGenerateOptions = (
   options: HonoClientPluginOptions,
   ctx: {
     readonly cwd: string;
     readonly distDir: string;
     readonly loadModule?: (filePath: string) => Promise<unknown>;
+    readonly warn?: (message: string) => void;
   },
 ): GenerateOptions => {
-  const loader = ctx.loadModule ? { loadModule: ctx.loadModule } : {};
-  if (!options.portable) return { distDir: ctx.distDir, ...loader };
+  const shared = sharedGenerateOptions(options, ctx);
+  if (!options.portable)
+    return {
+      distDir: ctx.distDir,
+      tsconfig: resolve(ctx.cwd, options.tsconfig ?? 'tsconfig.json'),
+      ...shared,
+    };
   return {
     distDir: ctx.distDir,
     portable: true,
     projectRoot: ctx.cwd,
     tsconfig: options.tsconfig ?? 'tsconfig.json',
     ...(options.allowExternalImports ? { allowExternalImports: options.allowExternalImports } : {}),
-    ...loader,
+    ...shared,
   };
 };
 

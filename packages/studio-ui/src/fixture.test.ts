@@ -36,6 +36,10 @@ describe('fetched snapshot contract', () => {
     const graph = fixture();
     const hints = [...graph.declarations.values()].flatMap((d) => d.hints);
     expect(hints).toHaveLength(46);
+    const login = hints.find((hint) => hint.label === 'POST /api/auth/login');
+    expect(login?.detail).toContain('controller → 200 json');
+    expect(login?.detail).toContain('middleware:RateLimitMiddleware');
+    expect(login?.detail).toContain('errorHandler:DefaultErrorHandler → unknown');
     expect(new Set(hints.map((h) => h.provider))).toEqual(new Set(['zelt', 'drizzle', 'valibot']));
     expect([...graph.groups.values()].flatMap((g) => g.hints)).toEqual([]);
     expect(

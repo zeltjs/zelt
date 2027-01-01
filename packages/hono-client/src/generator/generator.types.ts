@@ -1,3 +1,4 @@
+import type { ResolvedRoute } from '@zeltjs/core';
 import type { SourceContext } from '@zeltjs/decorator-metadata/inspect';
 
 export type RouteInfo = {
@@ -5,6 +6,8 @@ export type RouteInfo = {
   readonly path: string;
   readonly fullPath: string;
   readonly methodName: string;
+  readonly sources?: ReturnType<typeof import('@zeltjs/core').routeResponseSources>;
+  readonly resolved?: ResolvedRoute;
 };
 
 export type ControllerClass = new (...args: never[]) => object;
@@ -20,18 +23,26 @@ export type HttpMetadata = {
   readonly controllers: readonly ControllerRouteInfo[];
 };
 
-export type StandardGenerateOptions = Pick<SourceContext, 'loadModule'> & {
-  readonly distDir: string;
-  portable?: false;
+type ContractCheckOptions = {
+  readonly strict?: boolean;
+  readonly onWarn?: (message: string) => void;
 };
 
-export type PortableGenerateOptions = Pick<SourceContext, 'loadModule'> & {
-  readonly distDir: string;
-  portable: true;
-  readonly tsconfig: string;
-  readonly projectRoot: string;
-  readonly allowExternalImports?: readonly string[];
-};
+export type StandardGenerateOptions = Pick<SourceContext, 'loadModule'> &
+  ContractCheckOptions & {
+    readonly distDir: string;
+    portable?: false;
+    readonly tsconfig?: string;
+  };
+
+export type PortableGenerateOptions = Pick<SourceContext, 'loadModule'> &
+  ContractCheckOptions & {
+    readonly distDir: string;
+    portable: true;
+    readonly tsconfig: string;
+    readonly projectRoot: string;
+    readonly allowExternalImports?: readonly string[];
+  };
 
 export type GenerateOptions = StandardGenerateOptions | PortableGenerateOptions;
 

@@ -2,11 +2,13 @@ export { app } from './app.lib';
 export { GenerateCommand } from './commands';
 export type {
   BuildAppType,
+  ErrorResponses,
   ExtractHandlerBody,
   ExtractPathParams,
   ExtractResponse,
   ExtractValidationErrors,
   Route,
+  UnknownResponses,
 } from './func2hono.types';
 export type {
   ControllerRouteInfo,

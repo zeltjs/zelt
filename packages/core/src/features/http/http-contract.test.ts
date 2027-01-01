@@ -12,6 +12,7 @@ import {
   Middleware,
   MiddlewareWithOptions,
   middlewareOptions,
+  RoleMiddleware,
   request,
   resolveRoutes,
   response,
@@ -130,7 +131,13 @@ it('uses the same scopes, binding skips and authorization for each mount at insp
   expect(route?.scopes.map((s) => s.middlewares)).toEqual([[], [second], [Login]]);
   expect(route?.scopes[2]?.errorHandlers).toEqual([Missing]);
   expect(route?.controllerMiddlewares).toEqual([]);
-  expect(route?.methodMiddlewares).toEqual([first]);
+  expect(route?.methodMiddlewares).toEqual([
+    first,
+    expect.objectContaining({
+      middleware: RoleMiddleware,
+      options: ['admin'],
+    }),
+  ]);
   const runtime = await app.createRuntime();
   onTestFinished(() => runtime.shutdown());
   const get = (prefix: string, role?: string) =>
@@ -452,4 +459,52 @@ it('adds CORS headers to immutable responses when secure headers are skipped', a
   expect(result.headers.get('Vary')).toBe('Origin');
   expect(result.headers.has('X-Frame-Options')).toBe(false);
   expect(await result.text()).toBe('immutable');
+});
+
+it('preserves a response from another constructor across all HTTP boundaries', async () => {
+  const original = Response;
+  vi.stubGlobal('Response', class LocalResponse extends original {});
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const foreign = () => new original('foreign', { status: 418, headers: { 'X-Source': 'proxy' } });
+  expect(foreign()).not.toBeInstanceOf(Response);
+
+  @Middleware
+  class ProxyMiddleware {
+    use(next: Next) {
+      return request().path() === '/middleware' ? foreign() : next();
+    }
+  }
+  @ErrorHandler
+  class ProxyError {
+    onError() {
+      return foreign();
+    }
+  }
+  @Controller('/')
+  class ProxyController {
+    @Get('/:source')
+    show() {
+      if (request().path() === '/error') throw new Error('proxy');
+      return foreign();
+    }
+  }
+  const runtime = await createApp([
+    http({
+      controllers: [ProxyController],
+      middlewares: [ProxyMiddleware],
+      errorHandlers: [ProxyError],
+    }),
+  ]).createRuntime();
+  onTestFinished(() => runtime.shutdown());
+  for (const path of ['/controller', '/middleware', '/error']) {
+    const result = await runtime.http.request(path);
+    expect(result.status).toBe(418);
+    expect(result.headers.get('X-Source')).toBe('proxy');
+    expect(await result.text()).toBe('foreign');
+  }
+  expect(
+    withResponseHeaders(foreign(), (headers) => headers.set('X-Test', 'ok')).headers.get('X-Test'),
+  ).toBe('ok');
 });

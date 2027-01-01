@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "snapshotId": "c0bfe241636796090560b8b639e43fae5f61832199152c69e90fc2daed2f95a8",
+  "snapshotId": "acb5cdcab61b4cd4821d37b32055652cf89c51f23d3e8422cd9811e419498b26",
   "project": {
     "id": "ec-backend",
     "name": "ec-backend"
@@ -2508,7 +2508,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "POST /api/auth/register"
+                "label": "POST /api/auth/register",
+                "detail": "controller → 200 json\nmiddleware:RateLimitMiddleware → 503 json, 429 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json\nrequest → 400 json, 415 json"
               }
             ]
           },
@@ -2665,7 +2666,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "POST /api/auth/login"
+                "label": "POST /api/auth/login",
+                "detail": "controller → 200 json\nmiddleware:RateLimitMiddleware → 503 json, 429 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json\nrequest → 400 json, 415 json"
               }
             ]
           },
@@ -2817,7 +2819,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "GET /api/auth/me"
+                "label": "GET /api/auth/me",
+                "detail": "controller → 200 json\nmiddleware:JwtMiddleware → 401 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json"
               }
             ]
           }
@@ -3082,7 +3085,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "GET /api/cart"
+                "label": "GET /api/cart",
+                "detail": "controller → 200 json\nmiddleware:JwtMiddleware → 401 json\nmiddleware:AuthenticationMiddleware → 401 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json"
               }
             ]
           },
@@ -3303,7 +3307,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "POST /api/cart/items"
+                "label": "POST /api/cart/items",
+                "detail": "controller → 200 json\nmiddleware:JwtMiddleware → 401 json\nmiddleware:AuthenticationMiddleware → 401 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json\nrequest → 400 json, 415 json"
               }
             ]
           },
@@ -3477,7 +3482,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "PUT /api/cart/items/:productId"
+                "label": "PUT /api/cart/items/:productId",
+                "detail": "controller → 200 json\nmiddleware:JwtMiddleware → 401 json\nmiddleware:AuthenticationMiddleware → 401 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json\nrequest → 400 json, 415 json"
               }
             ]
           },
@@ -3629,7 +3635,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "DELETE /api/cart/items/:productId"
+                "label": "DELETE /api/cart/items/:productId",
+                "detail": "controller → 200 json\nmiddleware:JwtMiddleware → 401 json\nmiddleware:AuthenticationMiddleware → 401 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json"
               }
             ]
           },
@@ -3781,7 +3788,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "DELETE /api/cart"
+                "label": "DELETE /api/cart",
+                "detail": "controller → 200 json\nmiddleware:JwtMiddleware → 401 json\nmiddleware:AuthenticationMiddleware → 401 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json"
               }
             ]
           }
@@ -4301,7 +4309,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "POST /api/orders"
+                "label": "POST /api/orders",
+                "detail": "controller → 201 json\nmiddleware:JwtMiddleware → 401 json\nmiddleware:AuthenticationMiddleware → 401 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json"
               }
             ]
           },
@@ -4453,7 +4462,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "GET /api/orders"
+                "label": "GET /api/orders",
+                "detail": "controller → 200 json\nmiddleware:JwtMiddleware → 401 json\nmiddleware:AuthenticationMiddleware → 401 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json"
               }
             ]
           },
@@ -4622,7 +4632,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "GET /api/orders/:id"
+                "label": "GET /api/orders/:id",
+                "detail": "controller → 200 json\nmiddleware:JwtMiddleware → 401 json\nmiddleware:AuthenticationMiddleware → 401 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json"
               }
             ]
           }
@@ -4974,7 +4985,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "GET /api/products"
+                "label": "GET /api/products",
+                "detail": "controller → 200 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json"
               }
             ]
           },
@@ -5167,7 +5179,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "GET /api/products/:id"
+                "label": "GET /api/products/:id",
+                "detail": "controller → 200 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json"
               }
             ]
           },
@@ -5479,7 +5492,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "POST /api/products"
+                "label": "POST /api/products",
+                "detail": "controller → 201 json\nmiddleware:JwtMiddleware → 401 json\nmiddleware:RoleMiddleware → 401 json, 403 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json\nrequest → 400 json, 415 json"
               }
             ]
           },
@@ -5699,7 +5713,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "PUT /api/products/:id"
+                "label": "PUT /api/products/:id",
+                "detail": "controller → 200 json\nmiddleware:JwtMiddleware → 401 json\nmiddleware:RoleMiddleware → 401 json, 403 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json\nrequest → 400 json, 415 json"
               }
             ]
           },
@@ -5897,7 +5912,8 @@
             "hints": [
               {
                 "provider": "zelt",
-                "label": "DELETE /api/products/:id"
+                "label": "DELETE /api/products/:id",
+                "detail": "controller → 200 json\nmiddleware:JwtMiddleware → 401 json\nmiddleware:RoleMiddleware → 401 json, 403 json\nerrorHandler:DefaultErrorHandler → unknown, 500 json"
               }
             ]
           }
@@ -24711,13 +24727,13 @@
             "source": {
               "location": {
                 "filePath": "packages/auth-jwt/src/jwt.middleware.ts",
-                "startLine": 19,
-                "endLine": 40
+                "startLine": 15,
+                "endLine": 36
               },
               "signature": "async use(next: Next, req = request())",
               "excerpt": {
                 "kind": "code",
-                "text": "async use(next: Next, req = request()) {\n    // Sync-context apps lose ambient access after await, so setUser runs in the entry context.\n    const context = captureContext();\n    const token = this.extractToken(req);\n\n    if (!token) {\n      throw new UnauthorizedException({ reason: 'missing_token' });\n    }\n\n    const verified = await this.jwtService.verify(token).then(\n      (payload) => ({ ok: true as const, payload }),\n      () => ({ ok: false as const }),\n    );\n\n    if (!verified.ok) {\n      throw new UnauthorizedException({ reason: 'invalid_token' });\n    }\n\n    const { user, roles } = await this.config.resolveUser(verified.payload);\n    context.run(() => setUser(user, roles));\n    return next();\n  }"
+                "text": "async use(next: Next, req = request()) {\n    // Sync-context apps lose ambient access after await, so setUser runs in the entry context.\n    const context = captureContext();\n    const token = this.extractToken(req);\n\n    if (!token) {\n      return this.unauthorized('missing_token');\n    }\n\n    const verified = await this.jwtService.verify(token).then(\n      (payload) => ({ ok: true as const, payload }),\n      () => ({ ok: false as const }),\n    );\n\n    if (!verified.ok) {\n      return this.unauthorized('invalid_token');\n    }\n\n    const { user, roles } = await this.config.resolveUser(verified.payload);\n    context.run(() => setUser(user, roles));\n    return next();\n  }"
               }
             },
             "unitTests": {
@@ -24740,7 +24756,7 @@
           "location": {
             "filePath": "packages/auth-jwt/src/jwt.middleware.ts",
             "startLine": 7,
-            "endLine": 53
+            "endLine": 60
           },
           "signature": "@Middleware\nexport class JwtMiddleware",
           "excerpt": {
@@ -25252,13 +25268,13 @@
             "source": {
               "location": {
                 "filePath": "packages/rate-limit/src/rate-limit.middleware.ts",
-                "startLine": 32,
-                "endLine": 63
+                "startLine": 31,
+                "endLine": 58
               },
               "signature": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware))",
               "excerpt": {
                 "kind": "code",
-                "text": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)) {\n    if (!this.config.enabled) {\n      return next();\n    }\n\n    const key = typeof opts.key === 'string' ? opts.key : await opts.key();\n    const r = await this.limiter.hit(key, {\n      limit: opts.limit,\n      windowSec: opts.windowSec,\n    });\n\n    if (!r.ok) {\n      throw new RateLimitUnavailableException({});\n    }\n\n    const result = r.value;\n    if (!result.allowed) {\n      throw new RateLimitExceededException({\n        limit: result.limit,\n        remaining: result.remaining,\n        retryAfterSec: result.retryAfterSec,\n      });\n    }\n\n    const downstream = await next();\n    // Retry-After and the quota must describe the same rejecting limiter.\n    if (downstream.response.status === 429) return downstream;\n    return withResponseHeaders(downstream, (headers) => {\n      headers.set('X-RateLimit-Limit', String(result.limit));\n      headers.set('X-RateLimit-Remaining', String(result.remaining));\n    });\n  }"
+                "text": "async use(next: Next, opts = middlewareOptions(RateLimitMiddleware)) {\n    if (!this.config.enabled) {\n      return next();\n    }\n\n    const key = typeof opts.key === 'string' ? opts.key : await opts.key();\n    const r = await this.limiter.hit(key, {\n      limit: opts.limit,\n      windowSec: opts.windowSec,\n    });\n\n    if (!r.ok) {\n      return response().status(503).json(unavailableBody());\n    }\n\n    const result = r.value;\n    if (!result.allowed) {\n      return response().status(429).json(exceededBody(result), undefined, exceededHeaders(result));\n    }\n\n    const downstream = await next();\n    // Retry-After and the quota must describe the same rejecting limiter.\n    if (downstream.response.status === 429) return downstream;\n    return withResponseHeaders(downstream, (headers) => {\n      headers.set('X-RateLimit-Limit', String(result.limit));\n      headers.set('X-RateLimit-Remaining', String(result.remaining));\n    });\n  }"
               }
             },
             "unitTests": {
@@ -25280,8 +25296,8 @@
         "source": {
           "location": {
             "filePath": "packages/rate-limit/src/rate-limit.middleware.ts",
-            "startLine": 16,
-            "endLine": 64
+            "startLine": 17,
+            "endLine": 59
           },
           "signature": "@Middleware\nexport class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions>",
           "excerpt": {

@@ -1,4 +1,6 @@
 import { createContextKey, getInternal, setInternal } from '../../../../kernel';
+import type { UnauthorizedErrorBody } from '../../error/error.types';
+import { response } from '../../response';
 
 export type AuthUser = Record<string, unknown>;
 export type AuthRoles = readonly string[];
@@ -30,3 +32,10 @@ export const currentUser = (): AuthUser | undefined => {
 export const currentRoles = (): AuthRoles => {
   return getInternal(AUTH_CONTEXT)?.authRoles ?? [];
 };
+
+/** @throws {TypeError} */
+export const unauthorized = () =>
+  response().status(401).json<UnauthorizedErrorBody>({
+    code: 'UNAUTHORIZED',
+    message: 'Authentication required',
+  });

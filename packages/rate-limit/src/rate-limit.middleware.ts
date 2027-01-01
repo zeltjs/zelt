@@ -4,12 +4,13 @@ import {
   Middleware,
   MiddlewareWithOptions,
   middlewareOptions,
+  response,
   UseMiddleware,
   withResponseHeaders,
 } from '@zeltjs/core';
 
 import { RateLimitConfig } from './rate-limit.config';
-import { RateLimitExceededException, RateLimitUnavailableException } from './rate-limit.exceptions';
+import { exceededBody, exceededHeaders, unavailableBody } from './rate-limit.exceptions';
 import { RateLimitService } from './rate-limit.service';
 import type { RateLimitOptions } from './rate-limit.types';
 
@@ -23,8 +24,6 @@ export class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions>
   }
 
   /**
-   * @throws {RateLimitExceededException} When rate limit is exceeded (429)
-   * @throws {RateLimitUnavailableException} When rate limit service is unavailable (503)
    * @throws {ZeltContextNotAvailableError}
    * @throws {ZeltMiddlewareOptionsUnavailableError}
    * @throws {TypeError}
@@ -41,16 +40,12 @@ export class RateLimitMiddleware extends MiddlewareWithOptions<RateLimitOptions>
     });
 
     if (!r.ok) {
-      throw new RateLimitUnavailableException({});
+      return response().status(503).json(unavailableBody());
     }
 
     const result = r.value;
     if (!result.allowed) {
-      throw new RateLimitExceededException({
-        limit: result.limit,
-        remaining: result.remaining,
-        retryAfterSec: result.retryAfterSec,
-      });
+      return response().status(429).json(exceededBody(result), undefined, exceededHeaders(result));
     }
 
     const downstream = await next();

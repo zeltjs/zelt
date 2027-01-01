@@ -361,3 +361,9 @@ type LifecycleStateErrorContext = {
 4. **Document error responses** — Use OpenAPI schemas to document all possible error codes
 5. **Order error handlers by specificity** — Place specific handlers before generic ones
 6. **Use framework errors** — Catch `Zelt*Error` classes to handle framework-specific issues
+
+## Response contracts
+
+`@Authorized()` and `JwtMiddleware` return 401 directly. With roles, `@Authorized` can also return 403. `RateLimitMiddleware` returns 429 or 503. These replies bypass error handlers. To customize them, use the authentication or rate limit service in your own middleware.
+
+Exceptions travel from child to parent, in registration order within each module. Signal decline from `onError()` by returning `undefined`; generators include the next handler while the return type of `onError()` allows `undefined`. Conditional rethrows (`throw`) inside `onError()` do not appear in TypeScript return types and are outside static contract inference (only an unconditional `never` return skips subsequent handlers in the same module). Reaching the default handler adds a typed 500 and an opaque branch for `HTTPException`. Generators include 400 for validation or parsing failures and 415 for unsupported media only when a controller parameter exposes `request(schema)` (for example, `create(req = request(Order))`) and controller exceptions can reach the default handler. Calling `request(schema)` only inside the method still validates at runtime, but the signature does not expose those errors. If a terminal handler maps them to 422, the generated contract uses that status instead. To close the chain, return a typed reply such as `response().status(500).json(...)` on every branch and let TypeScript infer the return type.

@@ -100,4 +100,25 @@ describe('GeneratorService', () => {
     },
     portableTestTimeout,
   );
+
+  it('rejects strict generation when metadata routes omit resolved blueprint data', async () => {
+    const service = new GeneratorService();
+    await expect(
+      service.generateFromMetadata(metadata, {
+        distDir: resolve(__dirname, '../../generated'),
+        tsconfig: resolve(__dirname, '../../tsconfig.json'),
+        strict: true,
+      }),
+    ).rejects.toThrow(/strict mode requires resolved route metadata/);
+
+    await expect(
+      service.generateFromMetadata(metadata, {
+        distDir: resolve(__dirname, '../../generated'),
+        portable: true,
+        projectRoot: resolve(__dirname, '../..'),
+        tsconfig: resolve(__dirname, '../../tsconfig.json'),
+        strict: true,
+      }),
+    ).rejects.toThrow(/strict mode requires resolved route metadata/);
+  });
 });

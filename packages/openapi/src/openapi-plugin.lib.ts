@@ -3,29 +3,21 @@ import type { HttpModuleRef } from '@zeltjs/core';
 
 import type { GenerateOpenApiOptions } from './generate-openapi.lib';
 import { generateOpenApi } from './generate-openapi.lib';
-import type { SchemaResolver } from './resolve-schema.lib';
-import type { SchemaAdapter } from './schema.types';
 
 type HttpStaticApp = {
   readonly http: HttpModuleRef;
 };
 
-export type OpenApiPluginOptions = {
+export type OpenApiPluginOptions = Omit<GenerateOpenApiOptions, 'distDir'> & {
   readonly outDir?: string;
-  readonly tsconfig?: string;
-  readonly title?: string;
-  readonly version?: string;
-  readonly schemaAdapter?: SchemaAdapter;
-  readonly schemaResolver?: SchemaResolver;
 };
 
-const buildGenerateOptions = (options: OpenApiPluginOptions): GenerateOpenApiOptions => ({
-  distDir: options.outDir ?? './dist',
-  ...(options.tsconfig !== undefined && { tsconfig: options.tsconfig }),
-  ...(options.title !== undefined && { title: options.title }),
-  ...(options.version !== undefined && { version: options.version }),
-  ...(options.schemaAdapter !== undefined && { schemaAdapter: options.schemaAdapter }),
-  ...(options.schemaResolver !== undefined && { schemaResolver: options.schemaResolver }),
+const buildGenerateOptions = ({
+  outDir,
+  ...options
+}: OpenApiPluginOptions): GenerateOpenApiOptions => ({
+  distDir: outDir ?? './dist',
+  ...options,
 });
 
 /** @throws {ZeltDecoratorUsageError | UnsupportedTypeScriptVersionError | Error} */
@@ -33,6 +25,11 @@ export const openapiPlugin = (options: OpenApiPluginOptions = {}): ZeltPlugin<Ht
   name: 'openapi',
   async preBuild(ctx) {
     const app = await ctx.loadStaticApp();
-    await generateOpenApi(app.http, buildGenerateOptions(options));
+    const onWarn = options.onWarn ?? ctx.warn;
+    await generateOpenApi(app.http, {
+      ...(ctx.loadModule && { loadModule: ctx.loadModule }),
+      ...buildGenerateOptions(options),
+      ...(onWarn && { onWarn }),
+    });
   },
 });

@@ -109,6 +109,9 @@ const convertTypeInfo = (type: TypeInfo, ctx: SchemaContext): JsonSchema =>
       return {
         type: 'object',
         properties,
+        ...(t.additionalProperties && {
+          additionalProperties: convertTypeInfo(t.additionalProperties, ctx),
+        }),
         ...(required.length > 0 ? { required } : {}),
       };
     })

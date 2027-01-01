@@ -6,7 +6,8 @@ export type HonoClientGenerationErrorContext = {
     | 'source_emit_failed'
     | 'tsconfig_error'
     | 'type_not_found'
-    | 'type_resolution_failed';
+    | 'type_resolution_failed'
+    | 'unknown_response';
   readonly details: string;
 };
 

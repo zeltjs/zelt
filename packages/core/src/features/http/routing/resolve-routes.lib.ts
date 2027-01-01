@@ -1,5 +1,7 @@
 import { ZeltDecoratorUsageError, ZeltRouteConfigurationError } from '../../../kernel';
 import type { HttpBlueprint, HttpModuleRef } from '../http.types';
+import { AuthenticationMiddleware } from '../middleware/auth/authentication.middleware';
+import { RoleMiddleware } from '../middleware/auth/role.middleware';
 import type {
   ErrorHandlerClass,
   MiddlewareIdentifier,
@@ -37,6 +39,21 @@ export type ResolvedRoute = {
   readonly authorization:
     | { kind: 'none' }
     | { kind: 'authenticated'; readonly roles: readonly string[] };
+};
+
+type ErrorGroups = readonly RouteScope['errorHandlers'][];
+
+export const routeExecution = (route: ResolvedRoute) => {
+  let errorHandlers: ErrorGroups = [];
+  const middlewares: { input: MiddlewareInput; errorHandlers: ErrorGroups }[] = [];
+  for (const scope of route.scopes) {
+    if (scope.errorHandlers.length) errorHandlers = [scope.errorHandlers, ...errorHandlers];
+    for (const input of scope.middlewares) middlewares.push({ input, errorHandlers });
+  }
+  for (const input of [...route.controllerMiddlewares, ...route.methodMiddlewares]) {
+    middlewares.push({ input, errorHandlers });
+  }
+  return { middlewares, errorHandlers };
 };
 
 /** @throws {ZeltDecoratorUsageError} */
@@ -83,6 +100,18 @@ export const collectControllers = (root: HttpModuleRef): readonly ControllerClas
   return controllers;
 };
 
+const routeScope =
+  (keep: (input: MiddlewareInput) => boolean) =>
+  ({ module, declaration: m }: Mount): RouteScope => ({
+    module,
+    path: m.path,
+    middlewares: m.getMiddlewares().filter(keep),
+    errorHandlers: m.getErrorHandlers(),
+  });
+
+const authorizationInputs = (auth: ReturnType<typeof getAuthorizedMetadata>) =>
+  auth ? [auth.roles.length ? RoleMiddleware.with(auth.roles) : AuthenticationMiddleware] : [];
+
 const excluding = (skip: readonly MiddlewareIdentifier[]) => (input: MiddlewareInput) =>
   !skip.includes(input) && (typeof input === 'function' || !skip.includes(input.middleware));
 
@@ -109,12 +138,7 @@ export const resolveRoutes = (root: HttpModuleRef): readonly ResolvedRoute[] => 
           .flatMap((s) => s.skipped);
         const skippedDefaults = [...classSkip, ...methodSkip];
         const keep = excluding(skippedDefaults);
-        const scope = ({ module, declaration: m }: Mount): RouteScope => ({
-          module,
-          path: m.path,
-          middlewares: m.getMiddlewares().filter(keep),
-          errorHandlers: m.getErrorHandlers(),
-        });
+        const scope = routeScope(keep);
         const auth = getAuthorizedMetadata(controller, route.methodName);
         routes.push({
           ...route,
@@ -124,10 +148,13 @@ export const resolveRoutes = (root: HttpModuleRef): readonly ResolvedRoute[] => 
           scopes: [scope(modules[0]), ...modules.slice(1).map(scope)],
           skippedDefaults,
           controllerMiddlewares: classInputs.filter(keep),
-          methodMiddlewares: inputs
-            .filter((m) => m.methodName === route.methodName)
-            .flatMap((m) => m.middlewares)
-            .filter(excluding(methodSkip)),
+          methodMiddlewares: [
+            ...inputs
+              .filter((m) => m.methodName === route.methodName)
+              .flatMap((m) => m.middlewares)
+              .filter(excluding(methodSkip)),
+            ...authorizationInputs(auth),
+          ],
           authorization: auth ? { kind: 'authenticated', roles: auth.roles } : { kind: 'none' },
         });
       }

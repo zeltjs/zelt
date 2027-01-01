@@ -14,7 +14,11 @@ export type TypeInfo =
       readonly isExported: boolean;
     }
   | { kind: 'array'; readonly items: TypeInfo }
-  | { kind: 'object'; readonly properties: readonly TypedPropertyInfo[] }
+  | {
+      kind: 'object';
+      readonly properties: readonly TypedPropertyInfo[];
+      readonly additionalProperties?: TypeInfo;
+    }
   | { kind: 'union'; readonly types: readonly TypeInfo[] }
   | { kind: 'promise'; readonly inner: TypeInfo }
   | { kind: 'unknown' }
@@ -77,6 +81,8 @@ export type ClassSource = {
 
 export type SourceContext = {
   readonly applicationRoot?: string;
+  /** Directory from which emitted package specifiers must be resolvable. */
+  readonly resolveFrom?: string;
   /** Use the same loader/cache that produced the inspected class. */
   readonly loadModule?: (filePath: string) => Promise<unknown>;
 };
