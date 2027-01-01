@@ -334,6 +334,133 @@ const packageEntrySource = (
     );
 };
 
+const canResolveFrom = (fromDir: string, specifier: string): boolean =>
+  Result.fromThrowable(() =>
+    resolve(specifier, pathToFileURL(join(fromDir, 'package.json')).href),
+  )().isOk();
+
+const manifestFieldKeys = (root: string, field: string): readonly string[] => {
+  const parsed = Result.fromThrowable((): unknown =>
+    JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')),
+  )();
+  if (parsed.isErr() || typeof parsed.value !== 'object' || parsed.value === null) return [];
+  const value: unknown = Reflect.get(parsed.value, field);
+  return typeof value === 'object' && value !== null ? Object.keys(value) : [];
+};
+
+const manifestDependencies = (root: string, includeDev: boolean): readonly string[] => {
+  const fields = includeDev
+    ? ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
+    : ['dependencies', 'peerDependencies', 'optionalDependencies'];
+  return [...new Set(fields.flatMap((field) => manifestFieldKeys(root, field)))];
+};
+
+const nearestManifestRoot = (startDir: string): string | undefined => {
+  let dir = resolvePath(startDir);
+  while (dir !== dirname(dir)) {
+    if (existsSync(join(dir, 'package.json'))) return dir;
+    dir = dirname(dir);
+  }
+  return undefined;
+};
+
+const nodeModulesPackageNames = (fromDir: string): readonly string[] => {
+  const dir = join(fromDir, 'node_modules');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) return [];
+    if (!entry.name.startsWith('@')) return [entry.name];
+    return readdirSync(join(dir, entry.name)).map((sub) => `${entry.name}/${sub}`);
+  });
+};
+
+const resolveDependencyRoot = (fromDir: string, pkgName: string): PackageOwner | undefined => {
+  const parentUrl = pathToFileURL(join(fromDir, 'package.json')).href;
+  const manifestPath = Result.fromThrowable(() =>
+    fileURLToPath(resolve(`${pkgName}/package.json`, parentUrl)),
+  )();
+  if (manifestPath.isOk())
+    return { root: dirname(canonicalPath(manifestPath.value)), name: pkgName };
+  const entryPath = Result.fromThrowable(() => fileURLToPath(resolve(pkgName, parentUrl)))();
+  if (entryPath.isErr()) return undefined;
+  const owner = packageOwnerOf(canonicalPath(entryPath.value));
+  return owner ? { root: owner.root, name: pkgName } : undefined;
+};
+
+const dependsOnPackage = (
+  pkgRoot: string,
+  targetName: string,
+  targetRoot: string,
+  visited: Set<string>,
+): boolean => {
+  const canonical = canonicalPath(pkgRoot);
+  if (visited.has(canonical)) return false;
+  visited.add(canonical);
+  if (isWithin(canonical, targetRoot)) return true;
+  const deps = manifestDependencies(canonical, false);
+  if (deps.includes(targetName)) return true;
+  return deps.some((dep) => {
+    const child = resolveDependencyRoot(canonical, dep);
+    return child ? dependsOnPackage(child.root, targetName, targetRoot, visited) : false;
+  });
+};
+
+const directDependencyCandidates = (
+  fromDir: string,
+  target: PackageOwner,
+): readonly PackageOwner[] => {
+  const manifestRoot = nearestManifestRoot(fromDir);
+  const names = new Set([
+    ...nodeModulesPackageNames(fromDir),
+    ...(manifestRoot ? manifestDependencies(manifestRoot, true) : []),
+  ]);
+  const targetRoot = canonicalPath(target.root);
+  const owners: PackageOwner[] = [];
+  for (const name of names) {
+    if (name === target.name) continue;
+    const owner = resolveDependencyRoot(fromDir, name);
+    if (owner && dependsOnPackage(owner.root, target.name, targetRoot, new Set()))
+      owners.push(owner);
+  }
+  return owners;
+};
+
+const findReexportingPackage = (
+  candidates: readonly PackageOwner[],
+  cls: AnyClass,
+  fallbackError: InspectError,
+  loadModule?: SourceContext['loadModule'],
+): ResultAsync<ClassImport, InspectError> => {
+  const [first, ...rest] = candidates;
+  if (!first) return errAsync(fallbackError);
+  return packageEntrySource(first, cls, fallbackError, loadModule).orElse((error) =>
+    error.code === 'EXPORT_NOT_FOUND'
+      ? findReexportingPackage(rest, cls, fallbackError, loadModule)
+      : errAsync(error),
+  );
+};
+
+const ensureResolvableImport = (
+  owned: ClassImport,
+  pkg: PackageOwner,
+  cls: AnyClass,
+  context: SourceContext,
+): ResultAsync<ClassImport, InspectError> => {
+  const { resolveFrom } = context;
+  if (!resolveFrom || !owned.specifier || canResolveFrom(resolveFrom, owned.specifier))
+    return okAsync(owned);
+  const fallbackError: InspectError = {
+    code: 'EXPORT_NOT_FOUND',
+    message: `Class ${cls.name} is exported from transitive dependency '${owned.specifier}', which cannot be resolved from ${resolveFrom}. Re-export it from a direct dependency, add '${pkg.name}' to dependencies, or use portable: true.`,
+  };
+  return findReexportingPackage(
+    directDependencyCandidates(resolveFrom, pkg),
+    cls,
+    fallbackError,
+    context.loadModule,
+  );
+};
+
 export const getClassImport = (
   cls: AnyClass,
   context: SourceContext = {},
@@ -363,7 +490,7 @@ export const getClassImport = (
         message: `Class ${cls.name} is not exported from the entry point of the package declaring ${pos.sourceFile}`,
       },
       context.loadModule,
-    );
+    ).andThen((owned) => ensureResolvableImport(owned, pkg, cls, context));
   }
   return classSourceFromModule(pos.sourceFile, cls, context.loadModule);
 };

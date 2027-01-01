@@ -101,6 +101,24 @@ describe('OpenAPI response contracts', () => {
     expect(schemas).toEqual({ Items_find_Response: { type: 'string' } });
   });
 
+  it('ignores inherited Object.prototype property names such as constructor as reply formats', () => {
+    const schemas = {};
+    const responses = controllerResponses(
+      {
+        kind: 'object',
+        properties: [
+          { name: '_data', type: { kind: 'literal', value: 'ok' }, optional: false },
+          { name: '_format', type: { kind: 'literal', value: 'constructor' }, optional: false },
+          { name: '_status', type: { kind: 'literal', value: 200 }, optional: false },
+        ],
+      },
+      schemas,
+    );
+    expect(responses).toEqual({
+      default: { description: 'Unknown response from controller' },
+    });
+  });
+
   it('does not mistake a business DTO with status/body fields for an HTTP reply', () => {
     const schemas = {};
     const responses = controllerResponses(

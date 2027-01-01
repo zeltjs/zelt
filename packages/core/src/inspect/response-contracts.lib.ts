@@ -1,19 +1,19 @@
 import type { TypeInfo } from '@zeltjs/decorator-metadata/inspect';
 import type { HttpReplyFormat } from '../features/http/response/http-reply.types';
 
-const HTTP_REPLY_FORMATS: Readonly<Record<string, HttpReplyFormat | undefined>> = {
-  json: 'json',
-  text: 'text',
-  body: 'body',
-  redirect: 'redirect',
-  empty: 'empty',
-  stream: 'stream',
-  streamText: 'streamText',
-  sse: 'sse',
-};
+const HTTP_REPLY_FORMATS: ReadonlyMap<string, HttpReplyFormat> = new Map<string, HttpReplyFormat>([
+  ['json', 'json'],
+  ['text', 'text'],
+  ['body', 'body'],
+  ['redirect', 'redirect'],
+  ['empty', 'empty'],
+  ['stream', 'stream'],
+  ['streamText', 'streamText'],
+  ['sse', 'sse'],
+]);
 
 export const parseHttpReplyFormat = (value: string): HttpReplyFormat | undefined =>
-  HTTP_REPLY_FORMATS[value];
+  HTTP_REPLY_FORMATS.get(value);
 
 export type TypedResponseInfo = {
   readonly body: TypeInfo;

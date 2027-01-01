@@ -75,18 +75,18 @@ export const app = createApp([http({ controllers: [] })]);
 // ---cut---
 import { defineConfig } from '@zeltjs/cli';
 import { openapiPlugin } from '@zeltjs/openapi';
-import { valibotAdapter } from '@zeltjs/validator-valibot/openapi';
 
 export default defineConfig({
   app: () => import('./src/app').then(m => m.app),
   plugins: [openapiPlugin({
     outDir: './generated',
     tsconfig: './tsconfig.json',
-    schemaAdapter: valibotAdapter,
   })],
   build: { entry: './src/node.ts', outDir: './dist' },
 });
 ```
+
+Valibot でリクエストスキーマを生成する場合は、`@zeltjs/validator-valibot` と `@valibot/to-json-schema` をインストールしたうえで、`@zeltjs/validator-valibot/openapi` の `valibotAdapter` を `schemaAdapter` に渡してください。
 
 `pnpm zelt build` で `generated/openapi.json` を生成します。`strict: true` では型不明の応答があるとルートと発生元を示してビルドを停止します。`module: api` を指定すると、アプリに登録した `api` とその子だけが対象です。既定のハンドラーには `HTTPException` の素通しがあるため、厳格なモジュールには[終端の ErrorHandler](./error-handling.md#response-contracts) が必要です。
 

@@ -75,18 +75,18 @@ export const app = createApp([http({ controllers: [] })]);
 // ---cut---
 import { defineConfig } from '@zeltjs/cli';
 import { openapiPlugin } from '@zeltjs/openapi';
-import { valibotAdapter } from '@zeltjs/validator-valibot/openapi';
 
 export default defineConfig({
   app: () => import('./src/app').then(m => m.app),
   plugins: [openapiPlugin({
     outDir: './generated',
     tsconfig: './tsconfig.json',
-    schemaAdapter: valibotAdapter,
   })],
   build: { entry: './src/node.ts', outDir: './dist' },
 });
 ```
+
+When using Valibot request schemas, install `@zeltjs/validator-valibot` and `@valibot/to-json-schema`, then pass `schemaAdapter: valibotAdapter` from `@zeltjs/validator-valibot/openapi` to `openapiPlugin()`.
 
 Run `pnpm zelt build` to write `generated/openapi.json`. Set `strict: true` to fail the build on an opaque response with its route and source. Pass `module: api` to select the mounted `api` module and its descendants. The default handler passes through `HTTPException`, so strict modules need a [terminal error handler](./error-handling.md#response-contracts).
 

@@ -526,4 +526,123 @@ it('describes binary body() as octet-stream binary, keeps {} open, and warns or 
     );
     expect(closedWarnings).toEqual([]);
   }
+
+  // Omitting tsconfig still inspects using the default tsconfig.json when onWarn is provided
+  const defaultTsconfigWarnings: string[] = [];
+  await generator.generateFromApp(wireApp, {
+    distDir,
+    loadModule,
+    onWarn: (w) => defaultTsconfigWarnings.push(w),
+  });
+  expect(defaultTsconfigWarnings.some((w) => w.includes('GET /wire-edge/mixed'))).toBe(true);
+}, 60000);
+
+it('resolves transitive dependency middleware through owner types for OpenAPI and direct re-export for Hono Client', async () => {
+  const distDir = await output();
+  const outerDir = join(distDir, 'node_modules', 'outer-reexport');
+  const innerDir = join(outerDir, 'node_modules', 'inner-hidden');
+  await mkdir(innerDir, { recursive: true });
+  await writeFile(
+    join(distDir, 'package.json'),
+    JSON.stringify({
+      name: 'transitive-app',
+      type: 'module',
+      dependencies: { 'outer-reexport': '1.0.0' },
+    }),
+  );
+  await writeFile(
+    join(innerDir, 'package.json'),
+    JSON.stringify({
+      name: 'inner-hidden',
+      type: 'module',
+      exports: { '.': './index.ts' },
+    }),
+  );
+  await writeFile(
+    join(innerDir, 'index.ts'),
+    `import { Middleware, response } from '@zeltjs/core';
+    @Middleware
+    export class TransitiveGuard {
+      use() { return response().status(403).json({ code: 'TRANSITIVE_DENIED' as const }); }
+    }
+    @Middleware
+    export class UnreexportedGuard {
+      use() { return response().status(418).json({ code: 'HIDDEN_INNER' as const }); }
+    }`,
+  );
+  await writeFile(
+    join(outerDir, 'package.json'),
+    JSON.stringify({
+      name: 'outer-reexport',
+      type: 'module',
+      dependencies: { 'inner-hidden': '1.0.0' },
+      exports: { '.': './index.ts' },
+    }),
+  );
+  await writeFile(join(outerDir, 'index.ts'), `export { TransitiveGuard } from 'inner-hidden';`);
+  await writeFile(join(distDir, 'entry.ts'), `import 'outer-reexport'; import '@zeltjs/core';`);
+  const config = join(distDir, 'tsconfig.json');
+  await writeFile(
+    config,
+    JSON.stringify({
+      compilerOptions: {
+        module: 'NodeNext',
+        moduleResolution: 'NodeNext',
+        target: 'ES2022',
+        strict: true,
+        skipLibCheck: true,
+      },
+      files: ['entry.ts', join(projectRoot, 'src/contract.controller.ts')],
+    }),
+  );
+
+  const { TransitiveGuard } = await loadModule(join(outerDir, 'index.ts'));
+  const { UnreexportedGuard } = await loadModule(join(innerDir, 'index.ts'));
+
+  // OpenAPI resolves TransitiveGuard.use() even though inner-hidden is not directly resolvable from distDir
+  const reexportedApp = http({
+    controllers: [BinOnly],
+    middlewares: [TransitiveGuard],
+    errorHandlers: [Terminal],
+  });
+  await generateOpenApi(reexportedApp, {
+    distDir,
+    tsconfig: config,
+    loadModule,
+    strict: true,
+  });
+  const doc = JSON.parse(await readFile(join(distDir, 'openapi.json'), 'utf8'));
+  expect(Object.keys(doc.paths['/bin-only'].get.responses)).toEqual(['200', '403', '422']);
+
+  // Standard Hono Client emits import from direct dependency 'outer-reexport', not 'inner-hidden'
+  const generator = new GeneratorService();
+  const code = await generator.generateFromApp(reexportedApp, {
+    distDir,
+    tsconfig: config,
+    loadModule,
+    strict: true,
+  });
+  expect(code).toContain("from 'outer-reexport'");
+  expect(code).not.toContain('inner-hidden');
+  const clientFile = join(distDir, 'transitive-client.ts');
+  await writeFile(
+    clientFile,
+    code +
+      `\nimport type { ErrorResponses } from '@zeltjs/hono-client';\nconst s: ErrorResponses<AppType>['status'] = 403;\n`,
+  );
+  checkFiles([clientFile]);
+
+  // When a transitive middleware is not re-exported by any direct dependency, Hono Client fails cleanly
+  const unreexportedApp = http({
+    controllers: [BinOnly],
+    middlewares: [UnreexportedGuard],
+    errorHandlers: [Terminal],
+  });
+  await expect(
+    generator.generateFromApp(unreexportedApp, {
+      distDir,
+      tsconfig: config,
+      loadModule,
+    }),
+  ).rejects.toThrow(/EXPORT_NOT_FOUND.*inner-hidden/);
 }, 60000);

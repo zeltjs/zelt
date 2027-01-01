@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { getInternalClassMetadata } from '../runtime/index';
 import { resolveClassDeclaration } from './class-declaration.lib';
 import { getClassImport } from './class-source.lib';
@@ -9,8 +9,9 @@ export const getExportedType = (
   { program, ts, checker }: CachedProgram,
   specifier: string,
   name: string,
+  containingFile?: string,
 ) => {
-  const containing = resolve(program.getCurrentDirectory(), 'index.ts');
+  const containing = containingFile ?? resolve(program.getCurrentDirectory(), 'index.ts');
   const resolveSource = (mode: import('typescript').ResolutionMode) => {
     const file = ts.resolveModuleName(
       specifier,
@@ -31,6 +32,14 @@ export const getExportedType = (
   return checker.getDeclaredTypeOfSymbol(target);
 };
 
+const resolveFileRelativeType = (cached: CachedProgram, filePath: string, exportName: string) =>
+  getExportedType(
+    cached,
+    `./${basename(filePath)}`,
+    exportName,
+    join(dirname(filePath), '__zelt_type_probe__.ts'),
+  );
+
 export const getClassInstanceType = async (
   cls: new (...args: never[]) => object,
   cached: CachedProgram,
@@ -44,5 +53,10 @@ export const getClassInstanceType = async (
   });
   if (source.isErr()) return undefined;
   const { specifier, filePath, exportName } = source.value;
-  return getExportedType(cached, specifier ?? filePath, exportName);
+  if (!specifier) return getExportedType(cached, filePath, exportName);
+  return (
+    getExportedType(cached, specifier, exportName) ??
+    getExportedType(cached, specifier, exportName, filePath) ??
+    resolveFileRelativeType(cached, filePath, exportName)
+  );
 };

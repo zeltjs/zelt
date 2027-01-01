@@ -124,8 +124,8 @@ Run this as a build step after your app modules are compiled — for example a s
 | `tsconfig` | `string` | Path to the TypeScript project used for portable output and error handler analysis. Regenerate after changing handler signatures. |
 | `projectRoot` | `string` | Project root for path resolution (required when `portable: true`) |
 | `allowExternalImports` | `readonly string[]` | Additional external packages allowed as `import(...)` in portable output (e.g. `['valibot']`); `hono` is always allowed |
-| `strict` | `boolean` | Stop generation with an error when any unknown response is present (defaults to emitting with warnings) |
-| `onWarn` | `(message: string) => void` | Warning callback invoked when an unknown response is detected |
+| `strict` | `boolean` | Stop generation with an error when any unknown response is present (when `false`, generation continues; pass `onWarn` to receive warnings) |
+| `onWarn` | `(message: string) => void` | Warning callback invoked when an unknown response is detected (required to receive warnings when calling `generateFromApp()` directly; `honoClientPlugin` forwards warnings to the CLI logger by default) |
 
 Use `portable: true` when the generated file is consumed outside the server package — for example an Electron renderer or a separate frontend workspace that cannot import from the server's `dist`. By default, only `hono` imports remain in portable output: other external types (such as framework error types) are expanded inline, while non-allowlisted symbol-only brand/flavor types are stripped from intersections (so branded primitives become plain primitives like `string` on the client side). Pass `allowExternalImports` if the client shares packages like `valibot` and you want their exported types (such as `Brand` or `Flavor`) preserved.
 

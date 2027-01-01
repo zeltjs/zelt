@@ -47,6 +47,7 @@ export const describeControllerSourceError = (error: ControllerSourceError): str
 
 type Context = SourceContext & {
   readonly metadata: HttpMetadata;
+  readonly distDir?: string;
   readonly tsconfig?: string;
   readonly projectRoot?: string;
   readonly strict?: boolean;
@@ -83,7 +84,8 @@ const shouldLoadProgram = (
 ): boolean => {
   if (ctx.strict || routes.some((route) => route.sources?.errorHandlers.length)) return true;
   const hasResolved = routes.some((route) => route.resolved);
-  return hasResolved && ctx.tsconfig !== undefined && existsSync(tsconfigPath);
+  const wantsInspection = ctx.tsconfig !== undefined || ctx.onWarn !== undefined;
+  return hasResolved && wantsInspection && existsSync(tsconfigPath);
 };
 
 const errorMessage = (cause: unknown): string =>
@@ -162,6 +164,12 @@ const planRoute = async (
   controllerName: string,
   route: RouteInfo,
 ): Promise<ControllerSourceError | undefined> => {
+  if (ctx.strict && !route.resolved) {
+    return {
+      kind: 'response_plan_failed',
+      message: `${route.method} ${route.fullPath}: strict mode requires resolved route metadata from generateFromApp()`,
+    };
+  }
   if (route.sources) {
     const result = await loaded.plan(route.sources);
     if (!result.ok) {
@@ -215,8 +223,12 @@ export const resolveControllerSources = async (ctx: Context): Promise<Controller
     'AppType',
     ...ctx.metadata.controllers.map((c) => c.name),
   ]);
+  const importContext: SourceContext = {
+    ...ctx,
+    ...(ctx.distDir ? { resolveFrom: ctx.distDir } : {}),
+  };
   for (const cls of responseClasses(plans)) {
-    const source = await getClassImport(cls, ctx);
+    const source = await getClassImport(cls, importContext);
     if (source.isErr())
       return {
         ok: false,
@@ -229,7 +241,7 @@ export const resolveControllerSources = async (ctx: Context): Promise<Controller
     });
   }
   for (const info of ctx.metadata.controllers) {
-    const result = await getClassImport(info.controller, ctx);
+    const result = await getClassImport(info.controller, importContext);
     if (result.isErr())
       return {
         ok: false,

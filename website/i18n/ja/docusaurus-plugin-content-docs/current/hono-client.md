@@ -124,8 +124,8 @@ writeFileSync('./dist/app-type.generated.ts', content, 'utf-8');
 | `tsconfig` | `string` | portable 出力と ErrorHandler の解析に使う tsconfig のパス。ハンドラーの戻り値型を変えたら再生成してください。 |
 | `projectRoot` | `string` | パス解決用のプロジェクトルート(`portable: true` の場合必須) |
 | `allowExternalImports` | `readonly string[]` | portable 出力に `import(...)` として残すことを許可する追加の外部パッケージ名(例: `['valibot']`)。`hono` は常に許可 |
-| `strict` | `boolean` | 型不明の応答がある場合にエラーで生成を停止する（既定は警告付きで出力） |
-| `onWarn` | `(message: string) => void` | 型不明の応答を検出した際の警告コールバック |
+| `strict` | `boolean` | 型不明の応答がある場合にエラーで生成を停止する（`false` のときは生成を続行し、警告を受け取るには `onWarn` を指定する） |
+| `onWarn` | `(message: string) => void` | 型不明の応答を検出した際の警告コールバック（`generateFromApp()` を直接呼ぶ場合、未指定では警告を出力しません。`honoClientPlugin` では既定で CLI 警告へ出力します） |
 
 生成されたファイルがserverパッケージの外で消費される場合 — 例えばElectronのrendererや、serverの `dist` からimportできない別のフロントエンドworkspaceなど — `portable: true` を使ってください。デフォルトでは `hono` 以外の外部パッケージへの import は残らず、フレームワークのエラー型などの通常の外部型はインライン展開されます。一方、許可リスト外の symbol-only な brand / flavor 型は展開されずに交差型から除去されます（例えば branded な `string` はクライアント側では `string` になり、brand による型制約は働きません）。クライアント側でも `valibot` などを共有していて `Brand` や `Flavor` をそのまま残したい場合は、`allowExternalImports` で指定します。
 
