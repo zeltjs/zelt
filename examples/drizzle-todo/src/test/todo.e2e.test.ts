@@ -6,7 +6,9 @@ import { DatabaseConfig } from '../db/drizzle.service';
 
 @Config
 class TestDatabaseConfig extends DatabaseConfig {
-  override readonly path = ':memory:';
+  override get path(): string {
+    return ':memory:';
+  }
 }
 
 type Todo = { id: number; title: string; completed: boolean };

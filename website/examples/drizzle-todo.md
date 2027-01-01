@@ -113,7 +113,9 @@ import * as schema from './schema';
 
 @Config
 export class DatabaseConfig {
-  readonly path: string = './data/todo.db';
+  get path(): string {
+    return './data/todo.db';
+  }
 }
 
 @Injectable()

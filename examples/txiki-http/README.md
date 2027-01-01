@@ -6,7 +6,7 @@ From the repository root:
 
 ```sh
 pnpm install
-pnpm --filter @zeltjs/adapter-txiki... build
+pnpm exec vp run -F '@zeltjs/adapter-txiki...' build
 pnpm --filter @examples/txiki-http build
 pnpm --filter @examples/txiki-http start
 ```
