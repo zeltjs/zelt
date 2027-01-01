@@ -1,9 +1,10 @@
+import { isWebResponse } from '@zeltjs/unsafe-type-lib';
 import type { Context } from 'hono';
 import { deleteCookie, setCookie } from 'hono/cookie';
 import { stream, streamSSE, streamText } from 'hono/streaming';
-import { match } from 'ts-pattern';
+import { match, P } from 'ts-pattern';
 import { createHonoContext } from '../hono-transport.feature';
-import type { MiddlewareOutput, RequestContext } from '../middleware/middleware.types';
+import type { RequestContext } from '../middleware/middleware.types';
 import { getHttpReply } from './http-reply.lib';
 import type {
   AnyHttpReply,
@@ -16,8 +17,7 @@ import { ResponseBuilder } from './response.lib';
 const renderBody = (ctx: Context, reply: Extract<AnyHttpReply, { format: 'body' }>): Response => {
   // Hono's body overloads cover fewer BodyInit variants than its runtime accepts.
   const result: unknown = Reflect.apply(ctx.body, ctx, [reply.body, reply.status]);
-  if (!(result instanceof Response))
-    throw new TypeError('HTTP body renderer did not return a Response.');
+  if (!isWebResponse(result)) throw new TypeError('HTTP body renderer did not return a Response.');
   return result;
 };
 
@@ -64,16 +64,10 @@ export const renderHttpReply = (request: RequestContext, reply: AnyHttpReply): R
   return result;
 };
 
-const isResponse = (value: unknown): boolean =>
-  value instanceof Response || Object.prototype.toString.call(value) === '[object Response]';
-
 /** @throws {TypeError} */
-export const renderReplyResult = (
-  ctx: RequestContext,
-  result: Response | AnyHttpReply | undefined,
-): Response | undefined => {
+export const renderReplyResult = (ctx: RequestContext, result: unknown): Response | undefined => {
   if (result === undefined) return undefined;
-  if (result instanceof Response) return result;
+  if (isWebResponse(result)) return result;
   const reply = getHttpReply(result);
   if (reply) return renderHttpReply(ctx, reply);
   throw new TypeError('Expected Response or HttpReply.');
@@ -85,14 +79,18 @@ const returned = (response: Response, cause?: HttpExecutionResult): HttpExecutio
 /** @throws {TypeError} */
 export const renderMiddlewareOutput = (
   ctx: RequestContext,
-  value: MiddlewareOutput | undefined,
+  value: unknown,
   name: string,
 ): HttpExecutionResult => {
-  if (value instanceof Response) return returned(value);
+  if (isWebResponse(value)) return returned(value);
   const execution = match(value)
-    .with({ kind: 'returned' }, { kind: 'thrown' }, (result) => result)
+    .with(
+      { kind: 'returned', response: P.when(isWebResponse) },
+      { kind: 'thrown', response: P.when(isWebResponse), error: P._ },
+      (result) => result,
+    )
     .otherwise(() => undefined);
-  if (execution && execution.response instanceof Response) return execution;
+  if (execution) return execution;
   const reply = getHttpReply(value);
   if (!reply)
     throw new TypeError(`Middleware '${name}' must return next(), Response or HttpReply.`);
@@ -110,10 +108,6 @@ export const renderControllerResult = (
     throw new TypeError(
       'Finish the response() builder with json(), text(), body(), redirect(), empty(), or a stream method.',
     );
-  if (isResponse(result)) {
-    throw new TypeError(
-      'Controllers must return JSON data or response() reply data, not a native Response.',
-    );
-  }
+  if (isWebResponse(result)) return returned(result);
   return returned(createHonoContext(ctx.request).json(result));
 };

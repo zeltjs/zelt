@@ -54,6 +54,8 @@ export default defineConfig({
 | `output` | `string` | `'app-type.ts'` | 出力ファイル名 |
 | `module` | `HttpMountableFeatureModule` | app 内のすべての controller | この http module の controller だけを生成する |
 | `portable` | `boolean` | `false` | `distDir` への import の代わりに、型を解決済みの自己完結型ファイルを出力する |
+| `strict` | `boolean` | `false` | 型不明の応答（生 `Response` や `unknown` 等）がある場合にエラーで生成を停止する（`false` のときは警告付きで出力する） |
+| `onWarn` | `(message: string) => void` | CLI 警告出力 | 型不明の応答を検出した際の警告コールバック |
 | `allowExternalImports` | `readonly string[]` | `['hono']` | `portable: true` の出力に `import(...)` として残すことを許可する追加の外部パッケージ名(`hono` は常に許可) |
 
 ### 特定の module だけを生成する {#generating-a-single-module}
@@ -119,9 +121,11 @@ writeFileSync('./dist/app-type.generated.ts', content, 'utf-8');
 |--------|------|-------------|
 | `distDir` | `string` | ビルド済みアプリ出力のディレクトリ。生成されたimportはこれを基準に解決される |
 | `portable` | `boolean` | `distDir` へのimportの代わりに、リテラル型を解決済みの自己完結型ファイルを出力する |
-| `tsconfig` | `string` | プロジェクトのtsconfigへのパス(`portable: true` の場合必須) |
+| `tsconfig` | `string` | portable 出力と ErrorHandler の解析に使う tsconfig のパス。ハンドラーの戻り値型を変えたら再生成してください。 |
 | `projectRoot` | `string` | パス解決用のプロジェクトルート(`portable: true` の場合必須) |
 | `allowExternalImports` | `readonly string[]` | portable 出力に `import(...)` として残すことを許可する追加の外部パッケージ名(例: `['valibot']`)。`hono` は常に許可 |
+| `strict` | `boolean` | 型不明の応答がある場合にエラーで生成を停止する（既定は警告付きで出力） |
+| `onWarn` | `(message: string) => void` | 型不明の応答を検出した際の警告コールバック |
 
 生成されたファイルがserverパッケージの外で消費される場合 — 例えばElectronのrendererや、serverの `dist` からimportできない別のフロントエンドworkspaceなど — `portable: true` を使ってください。デフォルトでは `hono` 以外の外部パッケージへの import は残らず、フレームワークのエラー型などの通常の外部型はインライン展開されます。一方、許可リスト外の symbol-only な brand / flavor 型は展開されずに交差型から除去されます（例えば branded な `string` はクライアント側では `string` になり、brand による型制約は働きません）。クライアント側でも `valibot` などを共有していて `Brand` や `Flavor` をそのまま残したい場合は、`allowExternalImports` で指定します。
 
@@ -229,6 +233,31 @@ function findUser(found: boolean, res = response()) {
 }
 ```
 
-生成したクライアントではstatusが `200 | 404` となり、`res.json()` の型を対応する本文へ絞れます。Dateが文字列になることなど、JSONのシリアライズもクライアントの型へ反映します。リダイレクトと空応答はJSON本文を宣言しません。
+既定のハンドラーを使う場合、生成したクライアントではstatusが `200 | 404 | 500` となり、`res.json()` の型を対応する本文へ絞れます。Dateが文字列になることなど、JSONのシリアライズもクライアントの型へ反映します。リダイレクトと空応答はJSON本文を宣言しません。
 
-予期しない例外やグローバルなミドルウェア・エラーハンドラーの応答は別の契約であり、ハンドラーの戻り値からは推論されません。
+通常版と portable 版の両方で、実際に適用される Middleware の `use()` と ErrorHandler の `onError()` も応答型に含まれます。生成時に参照するクラスは export してください。`next()` の結果は下流の応答をそのまま表します。任意の本文変換は推論できません。
+
+`UnknownResponses<AppType>` から型不明の応答の `method`、`path`、`source` を取得できます。`ErrorResponses<AppType>` は型が確定した 4xx・5xx の `status`、`format`、`body` をルートごとに返します。例えば、業務 API だけを `module` に指定して生成し、次の型を CI で検査できます。
+
+```ts
+// @filename: generated/app-type.ts
+import type { BuildAppType, Route } from '@zeltjs/hono-client';
+import type { HttpReply } from '@zeltjs/core';
+type Failure = () => HttpReply<{ code: 'FAILED' }, 500>;
+export type AppType = BuildAppType<[
+  Route<'GET', '/orders', () => { id: string }[], [], [['AppErrors', Failure]], 'none'>
+]>;
+
+// @filename: contract-check.ts
+// ---cut---
+import type { ErrorResponses, UnknownResponses } from '@zeltjs/hono-client';
+import type { AppType } from './generated/app-type';
+
+type AssertNever<T extends never> = T;
+export type NoOpaqueReplies = AssertNever<UnknownResponses<AppType>>;
+export type OnlyCodedErrors = AssertNever<
+  Exclude<ErrorResponses<AppType>, { format: 'json'; body: { code: string } }>
+>;
+```
+
+既定のハンドラーは `HTTPException` の応答をそのまま返すため、最初の検査に失敗します。厳格に扱うモジュールには、すべての例外に型付きの応答を返す [ErrorHandler](./error-handling.md) を登録します。

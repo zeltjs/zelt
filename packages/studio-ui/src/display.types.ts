@@ -10,7 +10,11 @@ export interface DeclarationModel extends VisualState {
   readonly label: string;
   readonly kind: string;
   readonly callable: boolean;
-  readonly hints: readonly { readonly key: string; readonly label: string }[];
+  readonly hints: readonly {
+    readonly key: string;
+    readonly label: string;
+    readonly detail?: string | undefined;
+  }[];
   readonly top: number;
   readonly height: number;
 }

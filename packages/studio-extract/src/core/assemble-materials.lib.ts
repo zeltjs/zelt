@@ -64,7 +64,11 @@ const addHint = (
     index.failures.push(unknownSubject(provider, 'hint', material.subject));
     return;
   }
-  bucketOf(index, material.subject).hints.push({ provider, label: material.label });
+  bucketOf(index, material.subject).hints.push({
+    provider,
+    label: material.label,
+    ...(material.detail && { detail: material.detail }),
+  });
 };
 
 const addSetup = (

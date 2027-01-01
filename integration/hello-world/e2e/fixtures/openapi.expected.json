@@ -17,6 +17,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -33,6 +46,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -49,6 +75,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -75,6 +114,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -84,6 +136,19 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -93,6 +158,19 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -102,6 +180,19 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -118,6 +209,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -134,6 +238,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -150,6 +267,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -176,6 +306,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -202,6 +345,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -218,6 +374,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from middleware:OverrideMiddleware, errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -230,10 +399,30 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InterceptorsController_transform_Response"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterceptorsController_transform_Response"
+                    },
+                    {
+                      "$ref": "#/components/schemas/middleware_TransformMiddleware_200"
+                    }
+                  ]
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -246,10 +435,30 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InterceptorsController_transformAsync_Response"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterceptorsController_transformAsync_Response"
+                    },
+                    {
+                      "$ref": "#/components/schemas/middleware_TransformMiddleware_200"
+                    }
+                  ]
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -262,10 +471,30 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InterceptorsController_transformStream_Response"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterceptorsController_transformStream_Response"
+                    },
+                    {
+                      "$ref": "#/components/schemas/middleware_TransformMiddleware_200"
+                    }
+                  ]
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -278,10 +507,47 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InterceptorsController_status_Response"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterceptorsController_status_Response"
+                    },
+                    {
+                      "$ref": "#/components/schemas/middleware_StatusMiddleware_200"
+                    }
+                  ]
                 }
               }
             }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/middleware_StatusMiddleware_400"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/middleware_StatusMiddleware_500"
+                    },
+                    {
+                      "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -298,6 +564,19 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -326,14 +605,44 @@
             }
           },
           "400": {
-            "description": "Validation failed",
+            "description": "Error",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorBody"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/request_400"
+                    },
+                    {
+                      "$ref": "#/components/schemas/request_400_2"
+                    }
+                  ]
                 }
               }
             }
+          },
+          "415": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/request_415"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errorHandler_DefaultErrorHandler_500"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Unknown response from errorHandler:DefaultErrorHandler"
           }
         }
       }
@@ -349,6 +658,18 @@
           }
         },
         "required": ["message"]
+      },
+      "errorHandler_DefaultErrorHandler_500": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "INTERNAL_ERROR"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"]
       },
       "HelloController_asyncGreeting_Response": {
         "type": "object",
@@ -443,6 +764,13 @@
       "InterceptorsController_transform_Response": {
         "type": "string"
       },
+      "middleware_TransformMiddleware_200": {
+        "type": "object",
+        "properties": {
+          "data": {}
+        },
+        "required": ["data"]
+      },
       "InterceptorsController_transformAsync_Response": {
         "type": "string"
       },
@@ -451,6 +779,27 @@
       },
       "InterceptorsController_status_Response": {
         "type": "string"
+      },
+      "middleware_StatusMiddleware_400": {
+        "type": "object",
+        "properties": {
+          "data": {}
+        },
+        "required": ["data"]
+      },
+      "middleware_StatusMiddleware_200": {
+        "type": "object",
+        "properties": {
+          "data": {}
+        },
+        "required": ["data"]
+      },
+      "middleware_StatusMiddleware_500": {
+        "type": "object",
+        "properties": {
+          "data": {}
+        },
+        "required": ["data"]
       },
       "InterceptorsController_header_Response": {
         "type": "object",
@@ -495,7 +844,7 @@
         },
         "required": ["name", "email", "id"]
       },
-      "ValidationErrorBody": {
+      "request_400": {
         "type": "object",
         "properties": {
           "code": {
@@ -512,7 +861,14 @@
                 "path": {
                   "type": "array",
                   "items": {
-                    "type": ["string", "number"]
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
                   }
                 }
               },
@@ -521,6 +877,30 @@
           }
         },
         "required": ["code", "issues"]
+      },
+      "request_400_2": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "BAD_REQUEST"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"]
+      },
+      "request_415": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": "UNSUPPORTED_MEDIA_TYPE"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["code", "message"]
       }
     }
   }

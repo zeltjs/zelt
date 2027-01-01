@@ -224,6 +224,16 @@ const chainMaterials = (
 
 // ─── route ───
 
+const responseDetail = (route: ZeltRoute) => {
+  const lines = (route.responseSources ?? []).flatMap(({ source, responses }) => {
+    const labels = new Set(
+      responses.map((reply) => (reply ? `${reply.status} ${reply.format}` : 'unknown')),
+    );
+    return labels.size ? [`${source} → ${[...labels].join(', ')}`] : [];
+  });
+  return lines.length ? { detail: lines.join('\n') } : {};
+};
+
 const routeMaterials = (
   input: BlueprintInput,
   classes: ReadonlyMap<string, ZeltClass>,
@@ -246,7 +256,13 @@ const routeMaterials = (
     const label = `${route.method} ${route.fullPath}`;
     const site: RouteSite = { cls, controller, methodName: route.methodName, method };
     materials.push(
-      { kind: 'hint', subject: method.id, label, evidence: evidenceOf(method) },
+      {
+        kind: 'hint',
+        subject: method.id,
+        label,
+        ...responseDetail(route),
+        evidence: evidenceOf(method),
+      },
       {
         kind: 'route',
         subject: method.id,

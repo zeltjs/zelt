@@ -6,7 +6,7 @@ import type { HttpMethod } from './routing-metadata.lib';
 
 type RouteCallable = (...args: never[]) => unknown;
 type ReturnContract<T extends RouteCallable> = [
-  Extract<Awaited<ReturnType<T>>, Response | ResponseBuilder<HttpStatusCode>>,
+  Extract<Awaited<ReturnType<T>>, ResponseBuilder<HttpStatusCode>>,
 ] extends [never]
   ? unknown
   : { invalidControllerReturn: 'Return JSON data or finished response() reply data' };

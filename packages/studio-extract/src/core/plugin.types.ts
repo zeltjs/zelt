@@ -123,6 +123,7 @@ export type Material =
     }
   | {
       kind: 'hint';
+      readonly detail?: string;
       readonly subject: Id;
       readonly label: string;
       readonly evidence: readonly Evidence[];

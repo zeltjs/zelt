@@ -54,6 +54,8 @@ export default defineConfig({
 | `output` | `string` | `'app-type.ts'` | Output filename |
 | `module` | `HttpMountableFeatureModule` | every controller in the app | Generate only the controllers of this http module |
 | `portable` | `boolean` | `false` | Emit a self-contained type file with resolved types instead of imports into `distDir` |
+| `strict` | `boolean` | `false` | Stop generation with an error when any unknown response (raw `Response`, `unknown`, etc.) is present; when `false`, emit with warnings |
+| `onWarn` | `(message: string) => void` | CLI warning output | Warning callback invoked when an unknown response is detected |
 | `allowExternalImports` | `readonly string[]` | `['hono']` | Additional external package names allowed to remain as `import(...)` references when `portable: true` (`hono` is always allowed) |
 
 ### Generating a single module
@@ -119,9 +121,11 @@ Run this as a build step after your app modules are compiled — for example a s
 |--------|------|-------------|
 | `distDir` | `string` | Directory of the built app output; generated imports are resolved against it |
 | `portable` | `boolean` | Emit a self-contained type file with resolved literal types instead of imports into `distDir` |
-| `tsconfig` | `string` | Path to the project tsconfig (required when `portable: true`) |
+| `tsconfig` | `string` | Path to the TypeScript project used for portable output and error handler analysis. Regenerate after changing handler signatures. |
 | `projectRoot` | `string` | Project root for path resolution (required when `portable: true`) |
 | `allowExternalImports` | `readonly string[]` | Additional external packages allowed as `import(...)` in portable output (e.g. `['valibot']`); `hono` is always allowed |
+| `strict` | `boolean` | Stop generation with an error when any unknown response is present (defaults to emitting with warnings) |
+| `onWarn` | `(message: string) => void` | Warning callback invoked when an unknown response is detected |
 
 Use `portable: true` when the generated file is consumed outside the server package — for example an Electron renderer or a separate frontend workspace that cannot import from the server's `dist`. By default, only `hono` imports remain in portable output: other external types (such as framework error types) are expanded inline, while non-allowlisted symbol-only brand/flavor types are stripped from intersections (so branded primitives become plain primitives like `string` on the client side). Pass `allowExternalImports` if the client shares packages like `valibot` and you want their exported types (such as `Brand` or `Flavor`) preserved.
 
@@ -229,6 +233,31 @@ function findUser(found: boolean, res = response()) {
 }
 ```
 
-A generated client sees status `200 | 404` and narrows `res.json()` to the matching body. JSON serialization is reflected in the client type, including `Date` values becoming strings. Redirects and empty replies do not declare a JSON body.
+With the default handler, the generated client sees status `200 | 404 | 500` and narrows `res.json()` to the matching body. JSON serialization is reflected in the client type, including `Date` values becoming strings. Redirects and empty replies do not declare a JSON body.
 
-Unexpected exceptions and responses introduced by global middleware/error handlers are separate contracts; they are not inferred from the handler's return type.
+Both standard and portable clients include replies from the effective middleware and error handlers. Export the classes referenced by the generator. Returning `next()` passes through the downstream result. Arbitrary body transformations cannot be inferred.
+
+`UnknownResponses<AppType>` identifies opaque branches by `method`, `path` and `source`. `ErrorResponses<AppType>` lists the known 4xx and 5xx responses with their status, format and body per route. To check a business API in CI, generate the client with its `module` and include these checks in your TypeScript project.
+
+```ts
+// @filename: generated/app-type.ts
+import type { BuildAppType, Route } from '@zeltjs/hono-client';
+import type { HttpReply } from '@zeltjs/core';
+type Failure = () => HttpReply<{ code: 'FAILED' }, 500>;
+export type AppType = BuildAppType<[
+  Route<'GET', '/orders', () => { id: string }[], [], [['AppErrors', Failure]], 'none'>
+]>;
+
+// @filename: contract-check.ts
+// ---cut---
+import type { ErrorResponses, UnknownResponses } from '@zeltjs/hono-client';
+import type { AppType } from './generated/app-type';
+
+type AssertNever<T extends never> = T;
+export type NoOpaqueReplies = AssertNever<UnknownResponses<AppType>>;
+export type OnlyCodedErrors = AssertNever<
+  Exclude<ErrorResponses<AppType>, { format: 'json'; body: { code: string } }>
+>;
+```
+
+The default handler passes through `HTTPException` responses, so it fails the first check. Register an [error handler](./error-handling.md) that returns a typed reply for every exception in a strict module.

@@ -17,12 +17,15 @@ export type PortableEmitContext = Pick<SourceContext, 'loadModule'> & {
   readonly distDir: string;
   readonly tsconfig: string;
   readonly projectRoot: string;
+  readonly strict?: boolean;
+  readonly onWarn?: (message: string) => void;
   readonly allowExternalImports?: readonly string[];
 };
 
 export type PortableEmitError =
   | ResolveError
   | { kind: 'source_emit_failed'; readonly message: string; readonly cause?: unknown }
+  | { kind: 'unknown_response'; readonly message: string; readonly cause?: unknown }
   | { kind: 'tsconfig_error'; readonly message: string; readonly cause?: unknown };
 
 export type PortableEmitResult =
@@ -64,7 +67,8 @@ export class PortableAppTypeEmitterService {
       return {
         ok: false,
         error: {
-          kind: 'source_emit_failed',
+          kind:
+            sources.error.kind === 'unknown_response' ? 'unknown_response' : 'source_emit_failed',
           message: describeControllerSourceError(sources.error),
         },
       };
@@ -72,7 +76,7 @@ export class PortableAppTypeEmitterService {
       return {
         ok: true,
         value: emitAppType({
-          controllers: sources.value,
+          ...sources.value,
           distDir: ctx.distDir,
         }),
       };

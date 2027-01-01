@@ -24,6 +24,7 @@ const createBuildContext = (options: RunPluginHooksOptions): BuildContext => {
     build: options.config.build ?? {},
     loadStaticApp: options.loadStaticApp,
     registerGeneratedFile: options.registerGeneratedFile,
+    warn: (message) => consola.warn(message),
     ...(loadModule ? { loadModule } : {}),
   };
 };

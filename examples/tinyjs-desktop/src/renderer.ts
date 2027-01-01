@@ -23,9 +23,9 @@ if (
   throw new Error('タスク画面の構成が不正です');
 }
 
-const checkResponse = <T extends Response>(result: T): T => {
-  if (!result.ok) throw new Error(`操作に失敗しました（HTTP ${result.status}）`);
-  return result;
+const operationError = (status: number) => new Error(`操作に失敗しました（HTTP ${status}）`);
+const checkResponse = (result: Response): void => {
+  if (!result.ok) throw operationError(result.status);
 };
 
 const report = (error: unknown): void => {
@@ -34,10 +34,9 @@ const report = (error: unknown): void => {
 };
 
 const render = async (): Promise<void> => {
-  const result = await client.api.tasks
-    .$get()
-    .then(checkResponse)
-    .then((res) => res.json());
+  const res = await client.api.tasks.$get();
+  if (!res.ok) throw operationError(res.status);
+  const result = await res.json();
   tasksElement.replaceChildren();
   summary.textContent = `${result.tasks.filter((task) => task.done).length} / ${result.tasks.length} 完了`;
   for (const task of result.tasks) {

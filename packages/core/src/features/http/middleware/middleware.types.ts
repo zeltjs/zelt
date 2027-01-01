@@ -7,7 +7,6 @@ import type { AnyHttpReply, HttpExecutionResult } from '../response/http-reply.t
 // explicit undefined" contract, distinguished at runtime via arguments.length.
 // The double check ([T] extends [void] and [void] extends [T]) is only true
 // for void itself.
-// biome-ignore lint/suspicious/noConfusingVoidType: void vs undefined is the point of this check; biome's unsafe fix to `undefined` breaks Next resolution
 export type Next<T = void> = [T] extends [void]
   ? [void] extends [T]
     ? () => Promise<HttpExecutionResult>
@@ -23,7 +22,7 @@ export type ErrorHandlerResult = MaybePromise<Response | AnyHttpReply | undefine
 // Middleware that needs options extends MiddlewareWithOptions<TOptions> and
 // reads them via middlewareOptions() inside use().
 export type MiddlewareInstance = {
-  use(next: Next): MiddlewareResult;
+  use(next: Next): unknown;
 };
 
 export type MiddlewareClass = new (...args: never[]) => MiddlewareInstance;
@@ -96,5 +95,5 @@ export type MiddlewareIdentifier = MiddlewareClass | BoundMiddleware;
 export type ErrorHandlerClass = new (...args: never[]) => ErrorHandlerInstance;
 
 export type ErrorHandlerInstance = {
-  onError(error: Error, c: RequestContext): ErrorHandlerResult;
+  onError(error: Error, c: RequestContext): unknown;
 };

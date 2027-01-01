@@ -22,3 +22,4 @@ export {
   unsafeObjectFromKeyedValuesSync,
   unsafeObjectFromNonEmptyKeyedValuesSync,
 } from './keyed-values';
+export { isWebResponse } from './web-response';

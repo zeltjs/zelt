@@ -44,23 +44,21 @@ describe('HTTP method decorators', () => {
   });
 
   it('checks asynchronous and mixed native Response return types', () => {
-    const checkInvalidReturns = () => {
+    const checkNativeReturns = () => {
       @Controller('/')
-      class InvalidReturns {
-        // @ts-expect-error An asynchronous native Response is not an HTTP reply contract.
+      class NativeReturns {
         @Get('/async')
         async native() {
-          return new Response('unsupported');
+          return new Response('proxy');
         }
 
-        // @ts-expect-error A native Response cannot be hidden in a union with JSON data.
         @Get('/mixed')
         mixed() {
-          return Math.random() > 0.5 ? new Response('unsupported') : { ok: true };
+          return Math.random() > 0.5 ? new Response('proxy') : { ok: true };
         }
       }
-      void InvalidReturns;
+      void NativeReturns;
     };
-    expectTypeOf(checkInvalidReturns).toBeFunction();
+    expectTypeOf(checkNativeReturns).toBeFunction();
   });
 });

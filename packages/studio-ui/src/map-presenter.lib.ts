@@ -66,7 +66,11 @@ function declarationModels(ctx: Context, group: SourceGroup): readonly Declarati
     label: m.name + (m.kind === 'method' || m.kind === 'function' ? '()' : ''),
     kind: declarationLabel(m),
     callable: ['method', 'constructor', 'function', 'callback'].includes(m.kind),
-    hints: m.hints.map((h) => ({ key: JSON.stringify([h.provider, h.label]), label: h.label })),
+    hints: m.hints.map((h) => ({
+      key: JSON.stringify([h.provider, h.label]),
+      label: h.label,
+      detail: h.detail,
+    })),
     top,
     height,
     dimmed: ctx.active.size > 0 && !ctx.active.has(m.id),

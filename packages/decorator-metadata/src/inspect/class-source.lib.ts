@@ -257,15 +257,18 @@ const isRuntimeClassEntry = (entry: string): boolean =>
 const needsExportExpansion = (specifier: string, target: string): boolean =>
   specifier.includes('*') && target.includes('*') && isRuntimeClassEntry(target);
 
+type PackageEntry = { readonly filePath: string; readonly specifier: string };
+type ClassImport = ClassSource & { readonly specifier?: string };
+
 function* exportEntries(
   pkg: PackageOwner,
   specifier: string,
-): Generator<Result<string, InspectError>, void> {
+): Generator<Result<PackageEntry, InspectError>, void> {
   const entry = resolveExportEntry(pkg, specifier);
   if (entry.isErr()) return;
   const target = relative(pkg.root, entry.value);
   if (!needsExportExpansion(specifier, target)) {
-    yield entry;
+    yield entry.map((filePath) => ({ filePath, specifier }));
     return;
   }
   const files = readExportPatternFiles(pkg.root, entry.value);
@@ -282,11 +285,15 @@ function* exportEntries(
       pkg,
       specifier.replace('*', () => subpath),
     );
-    if (resolved.isOk()) yield resolved;
+    if (resolved.isOk())
+      yield resolved.map((filePath) => ({
+        filePath,
+        specifier: specifier.replace('*', () => subpath),
+      }));
   }
 }
 
-function* packageEntries(pkg: PackageOwner): Generator<Result<string, InspectError>, void> {
+function* packageEntries(pkg: PackageOwner): Generator<Result<PackageEntry, InspectError>, void> {
   const manifest = packageManifest(pkg.root);
   if (manifest === undefined) return;
   if (manifest.exports === undefined || manifest.exports === null) {
@@ -297,7 +304,7 @@ function* packageEntries(pkg: PackageOwner): Generator<Result<string, InspectErr
         message: `Cannot resolve ${pkg.root}: ${String(cause)}`,
       }),
     )();
-    if (entry.isOk()) yield entry;
+    if (entry.isOk()) yield entry.map((filePath) => ({ filePath, specifier: pkg.name }));
     return;
   }
   for (const key of packageExportKeys(manifest.exports)) {
@@ -311,24 +318,26 @@ const packageEntrySource = (
   original: InspectError,
   loadModule?: SourceContext['loadModule'],
   entries: ReturnType<typeof packageEntries> = packageEntries(pkg),
-): ResultAsync<ClassSource, InspectError> => {
+): ResultAsync<ClassImport, InspectError> => {
   const candidate = entries.next();
   if (candidate.done) return errAsync(original);
   const entry = candidate.value;
   if (entry.isErr()) return errAsync(entry.error);
-  if (!isRuntimeClassEntry(entry.value))
+  if (!isRuntimeClassEntry(entry.value.filePath))
     return packageEntrySource(pkg, cls, original, loadModule, entries);
-  return classSourceFromModule(entry.value, cls, loadModule).orElse((error) =>
-    error.code === 'EXPORT_NOT_FOUND'
-      ? packageEntrySource(pkg, cls, original, loadModule, entries)
-      : errAsync(error),
-  );
+  return classSourceFromModule(entry.value.filePath, cls, loadModule)
+    .map((source): ClassImport => ({ ...source, specifier: entry.value.specifier }))
+    .orElse((error) =>
+      error.code === 'EXPORT_NOT_FOUND'
+        ? packageEntrySource(pkg, cls, original, loadModule, entries)
+        : errAsync(error),
+    );
 };
 
-export const getClassSource = (
+export const getClassImport = (
   cls: AnyClass,
   context: SourceContext = {},
-): ResultAsync<ClassSource, InspectError> => {
+): ResultAsync<ClassImport, InspectError> => {
   const internal = getInternalClassMetadata(cls);
   if (!internal?.trace) {
     return errAsync({
@@ -358,6 +367,12 @@ export const getClassSource = (
   }
   return classSourceFromModule(pos.sourceFile, cls, context.loadModule);
 };
+
+export const getClassSource = (
+  cls: AnyClass,
+  context: SourceContext = {},
+): ResultAsync<ClassSource, InspectError> =>
+  getClassImport(cls, context).map(({ filePath, exportName }) => ({ filePath, exportName }));
 
 export const resolveClassSource = (
   source: ClassSource,
