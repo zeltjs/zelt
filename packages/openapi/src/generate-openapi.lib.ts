@@ -167,12 +167,7 @@ const buildRequestBody = async (
     );
   }
 
-  const schema = await resolveValidatedSchema(
-    ref.modulePath,
-    ref.exportName,
-    schemaAdapter,
-    schemaResolver,
-  );
+  const schema = await resolveValidatedSchema(ref.source, schemaAdapter, schemaResolver);
 
   const refName = `${controller.name}_${route.methodName}_Request`;
   schemas[refName] = schema;

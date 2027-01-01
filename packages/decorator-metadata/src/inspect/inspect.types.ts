@@ -65,6 +65,15 @@ export type InspectErrorCode =
   | 'MODULE_LOAD_FAILED'
   | 'DECLARATION_NOT_FOUND';
 
+export type ValueReference =
+  | { kind: 'local'; readonly filePath: string; readonly exportName: string }
+  | {
+      kind: 'import';
+      readonly importer: string;
+      readonly specifier: string;
+      readonly exportName: string;
+    };
+
 /**
  * 実クラスと静的なソース参照を相互変換するための識別子。
  * filePath はそのまま dynamic import できる解決済みパスであること

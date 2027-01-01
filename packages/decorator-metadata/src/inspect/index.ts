@@ -27,6 +27,7 @@ export type {
   SourceContext,
   TypedPropertyInfo,
   TypeInfo,
+  ValueReference,
 } from './inspect.types';
 export type { Position, ResolvePositionOptions } from './position.lib';
 export { resolveDefinitionPosition, resolvePosition } from './position.lib';
@@ -34,3 +35,4 @@ export type { ProgramCacheError } from './program-cache.lib';
 export { clearProgramCache, getOrCreateProgram } from './program-cache.lib';
 export type { GetSourcePositionOptions } from './source-position.lib';
 export { getSourcePosition } from './source-position.lib';
+export { getValueReference } from './value-reference.lib';
