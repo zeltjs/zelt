@@ -18,7 +18,7 @@ import { createReadCodeBlocks } from './markdown-code.lib';
 // generator. This test runs the real generator on the guide's own schema and config blocks and
 // checks that what the guide shows is what the generator produces.
 const websiteDir = join(import.meta.dirname, '..');
-const workDir = join(websiteDir, '.generated/graphql-drizzle-guide');
+const workDir = join(websiteDir, '.tmp/graphql-drizzle-guide');
 const guides = {
   en: join(websiteDir, 'docs/graphql-drizzle.md'),
   ja: join(websiteDir, 'i18n/ja/docusaurus-plugin-content-docs/current/graphql-drizzle.md'),

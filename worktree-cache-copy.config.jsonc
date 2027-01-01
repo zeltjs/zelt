@@ -1,0 +1,15 @@
+{
+  // キャッシュ設計原則とリロケート可能性基準の定義元: docs/build-and-validation.md
+  // ここに載せるのは「別 worktree パスへコピーしても実際にヒットする（パス非依存の）キャッシュ」のみ。
+  // worktree 絶対パスをキーに含む L2（.vitest-cache, rspack）や順序ヒントのみ（node_modules/.vite/vitest）は除外する。
+  "caches": [
+    // L1: Vite+ タスク結果キャッシュ（変更のないタスクをスキップし成果物を復元）
+    "node_modules/.vite/task-cache",
+    // L2 + 中間成果物: TypeScript composite/incremental（.d.ts と .tsbuildinfo の不可分ペア、相対パス）
+    "packages/*/.typebuild",
+    // L2: throw-trace（schema v4 で相対パスキー化、リロケート可能）
+    ".throw-trace/cache.json",
+    // L2 (L1 管理外): codepolicy LLM 評価キャッシュ（相対パスキー）
+    ".codepolicy/cache"
+  ]
+}

@@ -39,9 +39,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsdown",
     "test": "vitest run",
-    "typecheck": "node ../../scripts/typecheck-project.mjs",
     "lint": "node --max-old-space-size=3072 ../../node_modules/eslint/bin/eslint.js . && oxlint ."
   },
   "peerDependencies": {

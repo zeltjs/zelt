@@ -8,7 +8,7 @@ From the repository root:
 
 ```sh
 pnpm install
-pnpm --filter @zeltjs/adapter-tinyjs... --filter @zeltjs/hono-client... build
+pnpm exec vp run -F '@zeltjs/adapter-tinyjs...' -F '@zeltjs/hono-client...' build
 pnpm --filter @examples/tinyjs-desktop dev
 ```
 
@@ -130,7 +130,7 @@ export TJS_BIN="${TINYJS_HOME:-$HOME/.tinyjs}/bin/tjs"
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm --filter @zeltjs/adapter-tinyjs... --filter @zeltjs/hono-client... build
+pnpm exec vp run -F '@zeltjs/adapter-tinyjs...' -F '@zeltjs/hono-client...' build
 pnpm --filter @examples/txiki-http --filter @examples/tinyjs-desktop build
 ```
 

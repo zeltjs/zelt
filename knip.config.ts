@@ -124,6 +124,8 @@ const config: KnipConfig = {
       // keeps checking all of them.
       // - scripts/copy-studio-ui.mjs: build script only (package.json scripts are
       //   invisible to production mode), never part of the shipped module graph.
+      // scripts/copy-studio-ui.mjs is invoked by the Vite+ build task in vite.config.mjs.
+      entry: ['scripts/copy-studio-ui.mjs'],
       project: ['**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!', '!scripts/**!'],
     },
     'packages/studio-ui': {

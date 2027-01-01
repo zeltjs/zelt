@@ -26,7 +26,7 @@
     "test:integration": "./integration/scripts/run-tests.sh dist",
     "verify:txiki": "node scripts/verify-txiki-runtime.mjs",
     "verify:tinyjs": "node scripts/verify-tinyjs-desktop.mjs",
-    "test:runtime-contracts": "node --test scripts/verify-decorator-positions.test.mjs scripts/verify-dist-runtime-contracts.test.mjs scripts/verify-dist-tree-shaking.test.mjs scripts/pure-class-decorators.test.mjs scripts/verify-portable-context.test.mjs scripts/resolve-txiki-runtime.test.mjs scripts/prepare-integration-deps.test.mjs scripts/typecheck-project.test.mjs scripts/verify-inspection-entries.test.mjs scripts/lint-policy.test.mjs",
+    "test:runtime-contracts": "node --test scripts/cache-contracts.test.mjs scripts/verify-decorator-positions.test.mjs scripts/verify-dist-runtime-contracts.test.mjs scripts/verify-dist-tree-shaking.test.mjs scripts/pure-class-decorators.test.mjs scripts/verify-portable-context.test.mjs scripts/resolve-txiki-runtime.test.mjs scripts/prepare-integration-deps.test.mjs scripts/typecheck-project.test.mjs scripts/verify-inspection-entries.test.mjs scripts/lint-policy.test.mjs",
     "typecheck": "node scripts/typecheck-workspace.mjs",
     "precommit": "vp run --cache @zeltjs/eslint-plugin#build && pnpm format:check && lint-staged && pnpm run build && node scripts/typecheck-workspace.mjs --precommit && vp run validation && vp run suite && pnpm verify-generated:openapi && pnpm verify-generated:studio-snapshot --prepared && pnpm check:no-neverthrow-leak && pnpm exec precommit-verify save",
     "postinstall": "worktree-cache-copy",
@@ -65,14 +65,14 @@
     "oxlint": "1.90.0",
     "precommit-verify": "0.1.9",
     "rolldown": "1.2.16",
-    "throw-trace": "0.2.0",
+    "throw-trace": "0.2.1-beta.0",
     "tsdown": "0.23.4",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1",
     "unplugin-swc": "2.0.0",
     "vite-plus": "1.12.0",
     "vitest": "5.0.5",
-    "worktree-cache-copy": "0.0.1-beta.0"
+    "worktree-cache-copy": "0.0.1-beta.2"
   },
   "volta": {
     "node": "26.1.0",

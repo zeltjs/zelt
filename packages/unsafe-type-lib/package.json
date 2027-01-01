@@ -24,10 +24,7 @@
   "files": [
     "dist"
   ],
-  "scripts": {
-    "build": "tsdown",
-    "typecheck": "node ../../scripts/typecheck-project.mjs"
-  },
+  "scripts": {},
   "devDependencies": {
     "@needle-di/core": "catalog:"
   },

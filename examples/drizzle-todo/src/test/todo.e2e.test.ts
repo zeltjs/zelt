@@ -1,15 +1,23 @@
-import { existsSync, rmSync } from 'node:fs';
-
+import { Config } from '@zeltjs/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { app } from '../app';
+import { DatabaseConfig } from '../db/drizzle.service';
+
+@Config
+class TestDatabaseConfig extends DatabaseConfig {
+  override get path(): string {
+    return ':memory:';
+  }
+}
 
 type Todo = { id: number; title: string; completed: boolean };
 
+let readyApp: Awaited<ReturnType<typeof app.createRuntime>>;
 let httpFetch: (request: Request) => Promise<Response>;
 
 beforeAll(async () => {
-  const readyApp = await app.createRuntime();
+  readyApp = await app.createRuntime({ configs: [TestDatabaseConfig] });
   httpFetch = readyApp.http.fetch;
 });
 
@@ -19,10 +27,8 @@ const appFetch = (input: RequestInfo | URL, init?: RequestInit) =>
 const baseUrl = 'https://example.local';
 
 describe('TodoController (e2e)', () => {
-  afterAll(() => {
-    if (existsSync('./data/todo.db')) {
-      rmSync('./data/todo.db');
-    }
+  afterAll(async () => {
+    await readyApp.shutdown();
   });
 
   describe('POST /todos', () => {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { rolldown } from 'rolldown';
@@ -14,12 +14,13 @@ import {
 
 const isBareSpecifier = (id) => !id.startsWith('.') && !path.isAbsolute(id) && !id.startsWith('\0');
 
-// 作業ディレクトリを core パッケージの node_modules 配下に置く。bundle 結果を実行するとき、
-// external に残った依存（node:* や hono）を core と同じ解決経路で読めるようにするため。
+// 作業ディレクトリを core パッケージ配下の .tmp/ に置く。Scratch 規約に揃えつつ、
+// bundle 結果を実行するとき external に残った依存（node:* や hono）を core と同じ
+// node_modules 解決経路で読めるようにするため。
 const createWorkDir = async (corePackageDir) => {
-  const cacheDir = path.join(corePackageDir, 'node_modules', '.cache');
-  await mkdir(cacheDir, { recursive: true });
-  return mkdtemp(path.join(cacheDir, 'zelt-tree-shaking-'));
+  const scratchDir = path.join(corePackageDir, '.tmp');
+  await mkdir(scratchDir, { recursive: true });
+  return mkdtemp(path.join(scratchDir, 'zelt-tree-shaking-'));
 };
 
 export const bundleConsumer = async ({ corePackageDir, workDir, source, externalHono }) => {
@@ -65,6 +66,7 @@ export const verifyTreeShaking = async ({ corePackageDir, source = DI_ONLY_CONSU
     return { specifiers: [...findSpecifiers(code), ...honoModules, ...cronerModules], forbidden, runtimeError };
   } finally {
     await rm(workDir, { recursive: true, force: true });
+    await rmdir(path.dirname(workDir)).catch(() => {});
   }
 };
 

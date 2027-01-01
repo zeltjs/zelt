@@ -14,7 +14,7 @@ import { createReadCodeBlocks } from './markdown-code.lib';
 // The guide is the user-facing contract. This test does not restate its code: it runs the
 // guide's own code blocks and checks the schemas and responses the guide claims.
 const websiteDir = join(import.meta.dirname, '..');
-const workDir = join(websiteDir, '.generated/graphql-guide');
+const workDir = join(websiteDir, '.tmp/graphql-guide');
 // Sample data differs by language; the expected names are the ones each guide prints.
 const guides = {
   en: {

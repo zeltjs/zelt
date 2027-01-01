@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const DOCS_DIR = join(import.meta.dirname, '../docs');
-const OUTPUT_DIR = join(import.meta.dirname, '../.generated');
+const OUTPUT_DIR = join(import.meta.dirname, '../.tmp/doc-tests');
 
 interface CodeBlock {
   code: string;

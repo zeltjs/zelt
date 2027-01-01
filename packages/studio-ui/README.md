@@ -31,7 +31,7 @@ pnpm --filter @zeltjs/studio-ui dev
 http://localhost:4490/ を開きます。devとpreviewは`/snapshot.json`にtest fixtureを返します。
 
 ```sh
-pnpm --filter @zeltjs/studio-ui build
+pnpm exec vp run @zeltjs/studio-ui#build
 pnpm --filter @zeltjs/studio-ui preview
 ```
 
@@ -80,11 +80,11 @@ routeを登録したmethodのE2E対応はrequestに基づき、method実行の�
 ## 検証
 
 ```sh
-pnpm --filter @zeltjs/studio-ui typecheck
+pnpm exec vp run @zeltjs/studio-ui#typecheck
 pnpm --filter @zeltjs/studio-ui lint
 pnpm exec biome check packages/studio-ui
 pnpm --filter @zeltjs/studio-ui test
-pnpm --filter @zeltjs/studio-ui build
+pnpm exec vp run @zeltjs/studio-ui#build
 pnpm --filter @zeltjs/studio-ui exec playwright install chromium
 pnpm --filter @zeltjs/studio-ui test:browser
 ```

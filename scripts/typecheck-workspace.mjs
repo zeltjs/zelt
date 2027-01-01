@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,8 +8,15 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const config = JSON.parse(readFileSync(join(root, 'tsconfig.json'), 'utf8'));
 // Keep the existing root tsconfig as the authoritative inspection scope.
 const projects = config.references.map((reference) => {
-  const manifest = JSON.parse(readFileSync(join(root, reference.path, 'package.json'), 'utf8'));
-  if (typeof manifest.name !== 'string' || typeof manifest.scripts?.typecheck !== 'string') {
+  const projectDir = join(root, reference.path);
+  const manifest = JSON.parse(readFileSync(join(projectDir, 'package.json'), 'utf8'));
+  const hasViteConfig =
+    existsSync(join(projectDir, 'vite.config.mjs')) ||
+    existsSync(join(projectDir, 'vite.config.ts'));
+  if (
+    typeof manifest.name !== 'string' ||
+    (typeof manifest.scripts?.typecheck !== 'string' && !hasViteConfig)
+  ) {
     throw new Error(`Expected a workspace typecheck target: ${reference.path}`);
   }
   return manifest.name;
