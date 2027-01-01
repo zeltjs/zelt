@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import type { HttpModuleRef, ResolvedRoute } from '@zeltjs/core';
 import { resolveRoutes, ZeltDecoratorUsageError, ZeltPluginConfigurationError } from '@zeltjs/core';
 import type { ResponseSource, TypedResponseInfo } from '@zeltjs/core/inspect';
-import { createResponseInspector, responseContracts } from '@zeltjs/core/inspect';
+import { createResponseInspector } from '@zeltjs/core/inspect';
 import type {
   ClassMetadata,
   InspectOptions,
@@ -224,7 +224,7 @@ const responseBodySchema = (reply: TypedResponseInfo): JsonSchema => {
 };
 
 /** @throws {Error} */
-const responseSchemas = (
+export const responseSchemas = (
   controller: ControllerRouteInfo,
   route: RouteInfo,
   sources: readonly ResponseSource[],
@@ -276,26 +276,6 @@ const withUnknownResponses = (
   responses['default'] = { description };
   return responses;
 };
-
-/** @throws {Error} */
-export const buildResponseSchemaFromTypeInfo = (
-  controller: ControllerRouteInfo,
-  route: RouteInfo,
-  methodInfo: MethodInfo | undefined,
-  schemas: SchemaMap,
-): Record<string, unknown> =>
-  responseSchemas(
-    controller,
-    route,
-    [
-      {
-        source: 'controller',
-        responses: responseContracts(methodInfo?.returnType ?? { kind: 'unknown' }, 'controller'),
-      },
-    ],
-    schemas,
-    false,
-  );
 
 type SchemaContext = {
   readonly inspect: ReturnType<typeof createResponseInspector>;
