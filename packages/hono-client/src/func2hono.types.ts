@@ -56,10 +56,10 @@ type Callable = (...args: never[]) => unknown;
 type Source = readonly [name: string, method: Callable];
 type Opaque<Origin extends string> = { readonly unknownSource: Origin };
 type Reply<T, Origin extends string> = T extends ReplyData
-  ? unknown extends T['body']
+  ? HttpStatusCode extends T['status']
     ? Opaque<Origin>
-    : HttpStatusCode extends T['status']
-      ? Opaque<Origin>
+    : unknown extends T['body']
+      ? TypedResponse<unknown, T['status'], T['format']> | (Opaque<Origin> & { bodyOnly: true })
       : ConvertReply<T>
   : T extends Response
     ? Opaque<Origin>
@@ -148,7 +148,7 @@ type RouteResponseEndpoints<R, Known = Exclude<R, Opaque<string>>> = (
   | ResponseToEndpointOutput<Known>
   | ([Known] extends [never]
       ? OpaqueEndpoint
-      : Exclude<Extract<R, Opaque<string>>, { fallback: true }> extends never
+      : Exclude<Extract<R, Opaque<string>>, { fallback: true } | { bodyOnly: true }> extends never
         ? never
         : OpaqueEndpoint)
 ) &

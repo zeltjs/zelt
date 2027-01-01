@@ -7,7 +7,7 @@ import {
 import { routeResponseSources } from '../features/http/route-responses.feature';
 import type { ResolvedRoute } from '../features/http/routing';
 import type { TypedResponseInfo } from './response-contracts.lib';
-import { responseContracts } from './response-contracts.lib';
+import { hasReplyBrand, responseContracts } from './response-contracts.lib';
 
 export { responseContracts, type TypedResponseInfo } from './response-contracts.lib';
 
@@ -38,11 +38,18 @@ const createBranchReader = (cached: CachedProgram, execution: Type | undefined) 
   const { extractType } = createTypeExtractor(ts, checker, 'always');
   const responseSymbol = checker.resolveName('Response', undefined, ts.SymbolFlags.Type, false);
   const native = responseSymbol && checker.getDeclaredTypeOfSymbol(responseSymbol);
+  const allStatuses = getExportedType(cached, '@zeltjs/core', 'HttpStatusCode');
+  const hasOpenStatus = (type: Type) => {
+    const status = type.getProperty('status');
+    if (!status || !allStatuses || !hasReplyBrand(type.getProperties())) return false;
+    return checker.isTypeAssignableTo(allStatuses, checker.getTypeOfSymbol(status));
+  };
+  const isNativeResponse = (type: Type) => native && checker.isTypeAssignableTo(type, native);
   const extract = (type: Type, kind: string): TypeInfo[] => {
     if (type.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) return [{ kind: 'unknown' }];
     if (kind === 'middleware' && execution && checker.isTypeAssignableTo(type, execution))
       return [];
-    if (native && checker.isTypeAssignableTo(type, native)) return [{ kind: 'unknown' }];
+    if (isNativeResponse(type) || hasOpenStatus(type)) return [{ kind: 'unknown' }];
     return [extractType(type)];
   };
   const branches = (

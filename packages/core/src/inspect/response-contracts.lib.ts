@@ -24,13 +24,15 @@ const reply = (
   const body = property(type, keys[0]);
   const format = literalFormat(property(type, keys[1]));
   const codes = statuses(property(type, keys[2]));
-  if (!body || body.kind === 'unknown' || !format || !codes.length) return [null];
+  if (!body || !format || !codes.length) return [null];
   return codes.map((status) => ({ body, status, format }));
 };
 
+export const hasReplyBrand = (properties: readonly { readonly name: string }[]) =>
+  properties.some((p) => p.name.startsWith('__@HTTP_REPLY_BRAND@'));
+
 const objectResponse = (type: Extract<TypeInfo, { kind: 'object' }>) => {
-  if (type.properties.some((p) => p.name.startsWith('__@HTTP_REPLY_BRAND@')))
-    return reply(type, ['body', 'format', 'status']);
+  if (hasReplyBrand(type.properties)) return reply(type, ['body', 'format', 'status']);
   if (property(type, '_status') && property(type, '_format') && property(type, '_data'))
     return reply(type, ['_data', '_format', '_status']);
   return undefined;

@@ -233,17 +233,20 @@ export const responseSchemas = (
 ) => {
   const responses: Record<string, ResponseEntry> = {};
   const opaque = new Set<string>();
+  const visibleReply = (reply: TypedResponseInfo | null) =>
+    strict && reply?.body.kind === 'unknown' ? null : reply;
   const add = (reply: TypedResponseInfo, base: string) => {
     const status = String(reply.status);
     responses[status] ??= { description: reply.status >= 400 ? 'Error' : 'OK' };
     const media = responseContentType(reply.format);
     if (!media) return;
     const schema = responseBodySchema(reply);
-    if (Object.keys(schema).length)
+    if (reply.body.kind === 'unknown' || Object.keys(schema).length)
       addSchema(responses[status], media, registerSchema(schemas, base, schema), schemas);
   };
   for (const { source, responses: types } of sources) {
-    for (const [index, reply] of types.entries()) {
+    for (const [index, candidate] of types.entries()) {
+      const reply = visibleReply(candidate);
       if (!reply) {
         opaque.add(source);
         continue;

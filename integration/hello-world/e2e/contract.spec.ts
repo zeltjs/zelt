@@ -13,8 +13,10 @@ import {
   boundaries,
   Conflict,
   External,
+  OpaqueBody,
   Order,
   root,
+  Terminal,
 } from '../src/contract.controller';
 
 const projectRoot = resolve(__dirname, '..');
@@ -369,4 +371,46 @@ it('uses ESM declarations and public subpath aliases in NodeNext', async () => {
   expect(doc.paths['/boundary'].post.responses.default.description).toBe(
     'Unknown response from errorHandler:DefaultErrorHandler',
   );
+}, 60000);
+
+it('preserves status and media type for an unknown body while still reporting it', async () => {
+  const distDir = await output();
+  const app = http({ controllers: [OpaqueBody], errorHandlers: [Terminal] });
+  await generateOpenApi(app, { distDir, tsconfig });
+  const doc = JSON.parse(await readFile(join(distDir, 'openapi.json'), 'utf8'));
+  const responses = doc.paths['/opaque-body'].post.responses;
+  expect(Object.keys(responses)).toEqual(['201', '422']);
+  const ref = responses['201'].content['application/json'].schema.$ref;
+  expect(doc.components.schemas[ref.split('/').pop()]).toEqual({});
+  expect(Object.keys(doc.paths['/opaque-body'].get.responses)).toEqual(['422', 'default']);
+  await expect(generateOpenApi(app, { distDir, tsconfig, strict: true })).rejects.toThrow(
+    /POST \/opaque-body.*controller/,
+  );
+  const files = [];
+  for (const portable of [false, true]) {
+    const code = await new GeneratorService().generateFromApp(app, {
+      distDir,
+      tsconfig,
+      projectRoot,
+      portable,
+      loadModule,
+    });
+    const file = join(distDir, `opaque-${portable}.ts`);
+    files.push(file);
+    await writeFile(
+      file,
+      code +
+        `
+      import type {UnknownResponses} from '@zeltjs/hono-client';
+      import type {hc} from 'hono/client';
+      type Assert<T extends true> = T;
+      type Same<A,B> = [A,B] extends [B,A] ? true:false;
+      type Reply = Awaited<ReturnType<ReturnType<typeof hc<AppType>>['opaque-body']['$post']>>;
+      type Status = Assert<Same<Reply['status'],201|422>>;
+      type Body = Assert<Same<Awaited<ReturnType<Extract<Reply,{status:201}>['json']>>,unknown>>;
+      type Source = Assert<Same<Extract<UnknownResponses<AppType>,{method:'POST'}>['source'],'controller'>>;
+    `,
+    );
+  }
+  checkFiles(files);
 }, 60000);

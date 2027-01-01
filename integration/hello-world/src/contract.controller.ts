@@ -1,5 +1,5 @@
 import { JwtMiddleware } from '@zeltjs/auth-jwt';
-import type { Next } from '@zeltjs/core';
+import type { HttpReply, HttpStatusCode, Next } from '@zeltjs/core';
 import {
   Authorized,
   BadRequestException,
@@ -201,3 +201,16 @@ export const counts = http({
   middlewares: [StreamText],
   errorHandlers: [Observe, Terminal],
 });
+
+@Controller('/opaque-body')
+export class OpaqueBody {
+  @Post('/')
+  create() {
+    return response().status(201).json<unknown>({ id: 1 });
+  }
+
+  @Get('/')
+  dynamic(): HttpReply<unknown, HttpStatusCode> {
+    return response().status(201).json<unknown>({ id: 1 });
+  }
+}
