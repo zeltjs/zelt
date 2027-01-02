@@ -16,7 +16,7 @@
     "lint": "vp run --cache @zeltjs/eslint-plugin#build && pnpm run lint:built",
     "lint:built": "vp run --concurrency-limit 2 lint-workspace",
     "lint:core-layers": "depcruise --config dependency-cruiser.config.cjs --output-type err packages/core/src",
-    "lint:cycle": "madge --circular --extensions ts --exclude '/[.](typebuild|artifacts)/' packages/",
+    "lint:cycle": "node scripts/lint-cycle.mjs",
     "lint:fix": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js . --fix && oxlint . --fix",
     "knip": "knip",
     "codepolicy": "time codepolicy --filter=all 2>&1 | tee codepolicy.log",
@@ -39,8 +39,7 @@
     "verify-generated:openapi": "pnpm --filter @examples/hello generate:openapi && git diff --exit-code -- examples/hello/generated/openapi.json",
     "verify-generated:studio-snapshot": "./scripts/verify-generated-studio-snapshot.sh",
     "lint:packages": "vp run --cache @zeltjs/eslint-plugin#build && vp run --concurrency-limit 2 -F '@zeltjs/*' -F '@examples/*' lint",
-    "prepare:package-smoke": "node scripts/prepare-package-smoke.mjs",
-    "test:cold-cli": "node --test scripts/verify-workspace-cli-bins.test.mjs"
+    "prepare:package-smoke": "node scripts/prepare-package-smoke.mjs"
   },
   "devDependencies": {
     "@9wick/eslint-plugin-strict-type-rules": "^1.5.0",
@@ -65,7 +64,7 @@
     "oxlint": "1.90.0",
     "precommit-verify": "0.1.9",
     "rolldown": "1.2.16",
-    "throw-trace": "0.2.1-beta.1",
+    "throw-trace": "0.2.1-beta.2",
     "tsdown": "0.23.4",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1",

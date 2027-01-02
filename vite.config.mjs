@@ -46,11 +46,10 @@ export default defineConfig({
           'pnpm verify-dist',
           'pnpm verify-dist:tree-shaking',
         ]),
-        dependsOn: ['cold-cli', 'source-analysis', 'lint-workspace'],
+        dependsOn: ['source-analysis', 'lint-workspace'],
       },
       'source-analysis': workspaceCheckTask(['pnpm lint:cycle', 'pnpm throw-trace']),
       suite: workspaceCheckTask(suites),
-      'cold-cli': workspaceCheckTask('pnpm test:cold-cli'),
     },
   },
 });

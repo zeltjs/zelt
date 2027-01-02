@@ -92,7 +92,6 @@ export default tseslint.config(
   eslintComments.recommended,
   {
     settings: {
-      // Resolve pnpm links to one physical path so no-cycle visits each dependency once.
       'import-x/resolver': { node: { preserveSymlinks: false } },
     },
     plugins: {
@@ -104,6 +103,11 @@ export default tseslint.config(
   ...strictTypes.configs.recommended,
   ...strictTypes.configs.test,
   ...strictTypes.configs.barrel,
+  {
+    rules: {
+      'import-x/no-cycle': 'off',
+    },
+  },
 
   // ═══════════════════════════════════════════════════════════════════════════
   // Policy per file category

@@ -55,3 +55,38 @@ test('Biome rejects value imports used only as types', (t) => {
   assert.equal(result.status, 1, result.stderr + result.stdout);
   assert.match(result.stderr, /lint\/style\/useImportType/);
 });
+
+test('cycle checks cover packages and examples without following generated output', (t) => {
+  const temporary = join(workspace, '.tmp');
+  mkdirSync(temporary, { recursive: true });
+  const cwd = mkdtempSync(join(temporary, 'cycle-policy-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const check = () => spawnSync(process.execPath, [join(workspace, 'scripts/lint-cycle.mjs')], {
+    cwd, encoding: 'utf8', timeout: 60000,
+  });
+  for (const dir of ['packages/lib/dist', 'examples/app/generated']) {
+    mkdirSync(join(cwd, dir), { recursive: true });
+    writeFileSync(join(cwd, dir, 'a.js'), "import './b.js';");
+    writeFileSync(join(cwd, dir, 'b.js'), "import './a.js';");
+  }
+  writeFileSync(join(cwd, 'packages/lib/index.ts'), "import './dist/a.js';");
+  const clean = check();
+  assert.equal(clean.status, 0, clean.stderr + clean.stdout);
+
+  const fixtures = [
+    ['packages/lib', 'ts'],
+    ['packages/lib', 'js'],
+    ['examples/app', 'tsx'],
+    ['examples/app', 'mjs'],
+  ];
+  for (const [dir, ext] of fixtures) {
+    const suffix = ext.startsWith('ts') ? '' : `.${ext}`;
+    writeFileSync(join(cwd, dir, `first-${ext}.${ext}`), `import './second-${ext}${suffix}';`);
+    writeFileSync(join(cwd, dir, `second-${ext}.${ext}`), `import './first-${ext}${suffix}';`);
+  }
+  const cyclic = check();
+  assert.equal(cyclic.status, 1, cyclic.stderr + cyclic.stdout);
+  for (const [, ext] of fixtures) {
+    assert.ok(cyclic.stderr.includes(`first-${ext}.${ext}`), cyclic.stderr);
+  }
+});
