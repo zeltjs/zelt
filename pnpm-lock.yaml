@@ -128,8 +128,8 @@ importers:
         specifier: 5.0.5
         version: 5.0.5(@types/node@26.6.6)(@vitest/browser-preview@5.1.2)(@vitest/coverage-v8@5.0.5)(jsdom@29.1.1(@noble/hashes@1.8.0))(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
       worktree-cache-copy:
-        specifier: 0.0.1-beta.2
-        version: 0.0.1-beta.2
+        specifier: 0.0.1-beta.3
+        version: 0.0.1-beta.3
 
   examples/drizzle-todo:
     dependencies:
@@ -12528,8 +12528,8 @@ packages:
     engines: {node: '>=16'}
     hasBin: true
 
-  worktree-cache-copy@0.0.1-beta.2:
-    resolution: {integrity: sha512-CgbeRhTsEeo6b1NSkJFEJjh/8Gc5A8MYJFAhTRP5Y8SiRI/HaY1BUpYNghuiwdaCtIi3uLySHmsSQzOumDUmAw==}
+  worktree-cache-copy@0.0.1-beta.3:
+    resolution: {integrity: sha512-jMBALoA847jelvUAoFo2B2xMC3KcE1QWZ94pvAutSTB2ONOs3I5fsUAivOHYFxM3mTGf17rui9jG6juHOb36HQ==}
     engines: {node: '>=22.14.0'}
     hasBin: true
 
@@ -25972,7 +25972,7 @@ snapshots:
       '@cloudflare/workerd-linux-arm64': 1.20261023.1
       '@cloudflare/workerd-windows-64': 1.20261023.1
 
-  worktree-cache-copy@0.0.1-beta.2:
+  worktree-cache-copy@0.0.1-beta.3:
     dependencies:
       jsonc-parser: 3.3.1
 
