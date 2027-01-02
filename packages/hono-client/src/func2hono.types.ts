@@ -91,18 +91,14 @@ type SourceResponses<S, Kind extends string> = S extends Source
 
 type Fallback<T> = T extends Opaque<string> ? T & { fallback: true } : T;
 
-type DefaultResponses<H extends Callable, Reach extends string> = Reach extends 'none'
+type DefaultResponses<Reach extends string> = Reach extends 'none'
   ? never
-  :
-      | Fallback<
-          FromSource<
-            ReturnType<
-              InstanceType<ReturnType<typeof routeResponseSources>['fallback']>['onError']
-            >,
-            'errorHandler:DefaultErrorHandler'
-          >
-        >
-      | (Reach extends 'controller' ? ExtractValidationErrors<H> : never);
+  : Fallback<
+      FromSource<
+        ReturnType<InstanceType<ReturnType<typeof routeResponseSources>['fallback']>['onError']>,
+        'errorHandler:DefaultErrorHandler'
+      >
+    >;
 
 export type Route<
   M extends string,
@@ -111,6 +107,7 @@ export type Route<
   Middlewares extends readonly Source[] = [],
   Handlers extends readonly Source[] = [],
   Reach extends import('@zeltjs/core/inspect').ResponsePlan['fallback'] = 'controller',
+  RequestErrors extends boolean = Reach extends 'controller' ? true : false,
 > = {
   readonly method: M;
   readonly path: P;
@@ -120,7 +117,8 @@ export type Route<
     | ExtractResponse<H>
     | SourceResponses<Middlewares[number], 'middleware'>
     | SourceResponses<Handlers[number], 'errorHandler'>
-    | DefaultResponses<H, Reach>;
+    | DefaultResponses<Reach>
+    | (RequestErrors extends true ? ExtractValidationErrors<H> : never);
 };
 
 // === BuildAppType ===

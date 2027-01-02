@@ -3,10 +3,9 @@ import { parse } from 'hono/utils/cookie';
 import { getPathNoStrict, getQueryParam, getQueryParams } from 'hono/utils/url';
 import { captureContext } from '../../../../kernel';
 import type { ValidationIssue } from '../../error/error.types';
-
-import { UnsupportedMediaTypeException } from '../../http.exceptions';
 import {
   AsyncValidationUnsupportedException,
+  UnsupportedMediaTypeException,
   ValidationFailedException,
 } from '../validated.exceptions';
 import type { ValidationIssueOf } from '../validation-issue.types';

@@ -260,4 +260,14 @@ export type OnlyCodedErrors = AssertNever<
 >;
 ```
 
-既定のハンドラーは `HTTPException` の応答をそのまま返すため、最初の検査に失敗します。厳格に扱うモジュールには、すべての例外に型付きの応答を返す [ErrorHandler](./error-handling.md) を登録します。
+既定のハンドラーは `HTTPException` に指定された任意の応答を返せるため、最初の検査に失敗します。その機能を使わないモジュールでは、[エラーハンドラー](./error-handling.md)の最後に `StrictErrorHandler` を登録できます。
+
+```ts
+import { http, StrictErrorHandler } from '@zeltjs/core';
+
+export const api = http({
+  errorHandlers: [StrictErrorHandler],
+});
+```
+
+`request(schema)` の入力エラーは 400・415 のままです。それ以外の未処理の例外は、`HTTPException` も含めて 500 の `INTERNAL_ERROR` になります。コントローラーやミドルウェアが直接返す型不明の応答は、引き続き `strict: true` で検出されます。

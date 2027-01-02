@@ -126,10 +126,7 @@ export type {
   ValidationIssue,
 } from './features/http/error/error.types';
 export { ErrorHandler } from './features/http/error/error-handler.decorator';
-export {
-  BadRequestException,
-  UnsupportedMediaTypeException,
-} from './features/http/http.exceptions';
+export { StrictErrorHandler } from './features/http/error/strict.error-handler';
 export type {
   ControllerClass,
   HttpBlueprint,
@@ -172,7 +169,9 @@ export { UseMiddleware } from './features/http/middleware/use-middleware.decorat
 export type { ValidationFailedContext } from './features/http/request';
 export {
   AsyncValidationUnsupportedException,
+  BadRequestException,
   requestContext,
+  UnsupportedMediaTypeException,
   ValidationFailedException,
 } from './features/http/request';
 export type {

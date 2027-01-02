@@ -3,8 +3,8 @@ import type { RuntimeApp } from '../../../app';
 import { createApp } from '../../../app';
 import { Config } from '../../../built-in-service';
 import { EnvAdaptor } from '../../../built-in-service/env/env.adaptor';
-import { HTTPException } from '../../../kernel';
-import { BadRequestException } from '../http.exceptions';
+import { defineHttpException, HTTPException } from '../../../kernel';
+import { BadRequestException } from '../request/validated.exceptions';
 
 import { DefaultErrorHandler } from './default.error-handler';
 
@@ -49,7 +49,19 @@ describe('DefaultErrorHandler', () => {
     await devRuntimeApp.shutdown();
   });
 
-  describe('HTTPException with res (defineHttpException pattern)', () => {
+  describe('HTTP and request errors', () => {
+    it('preserves application checks for HTTP errors and custom exception identity', async () => {
+      const Conflict = defineHttpException('Conflict', 409, () => 'conflict');
+      const error = new BadRequestException({ reason: 'bad' }, { status: 422 });
+      expect(error).toBeInstanceOf(HTTPException);
+      expect(error).not.toBeInstanceOf(Conflict);
+      const result = handler.onError(error, dummyContext);
+      expect(result.status).toBe(422);
+      if (result instanceof Response) {
+        expect(await result.json()).toEqual({ code: 'BAD_REQUEST', message: 'bad' });
+      }
+    });
+
     it('returns JSON response from BadRequestException', async () => {
       const err = new BadRequestException({ reason: 'invalid input' });
 

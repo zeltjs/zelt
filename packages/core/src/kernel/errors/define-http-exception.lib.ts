@@ -1,6 +1,20 @@
 import type { ContentfulStatusCode } from './http-status.types';
 
+export const HTTP_ERROR_RESPONSE = Symbol('httpErrorResponse');
+
 export class HTTPException extends Error {
+  // Existing application handlers use instanceof to let request failures reach the default handler.
+  static override [Symbol.hasInstance](value: unknown): boolean {
+    return (
+      // biome-ignore lint/complexity/noThisInStatic: Native instanceof must use the calling subclass as its receiver.
+      super[Symbol.hasInstance](value) ||
+      // biome-ignore lint/complexity/noThisInStatic: Only the base class accepts request errors.
+      (this === HTTPException &&
+        value instanceof Error &&
+        Reflect.get(value, HTTP_ERROR_RESPONSE) === true)
+    );
+  }
+
   readonly res: Response | undefined;
   constructor(
     readonly status: ContentfulStatusCode = 500,

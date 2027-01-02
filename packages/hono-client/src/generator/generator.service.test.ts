@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 
-import { Controller } from '@zeltjs/core';
+import { Controller, http, StrictErrorHandler } from '@zeltjs/core';
 import { describe, expect, it } from 'vitest';
 
 import { GeneratorService } from './generator.service';
@@ -9,6 +9,8 @@ import DefaultController, {
   hiddenController,
   PublicController,
 } from './test/fixtures/aliased.controller';
+
+import { PortableValidatedController } from './test/fixtures/portable-validated.controller';
 
 const portableTestTimeout = 30_000;
 
@@ -122,3 +124,35 @@ describe('GeneratorService', () => {
     ).rejects.toThrow(/strict mode requires resolved route metadata/);
   });
 });
+
+it(
+  'generates strict portable request errors without accepting the unrestricted default handler',
+  async () => {
+    const options = {
+      distDir: resolve(__dirname, '../../generated'),
+      portable: true,
+      projectRoot: resolve(__dirname, '../..'),
+      tsconfig: resolve(__dirname, '../../tsconfig.json'),
+      strict: true,
+    } as const;
+    const service = new GeneratorService();
+    const controllers = [PortableValidatedController];
+    const output = await service.generateFromApp(
+      http({ controllers, errorHandlers: [StrictErrorHandler] }),
+      options,
+    );
+    for (const code of [
+      'BAD_REQUEST',
+      'VALIDATION_FAILED',
+      'UNSUPPORTED_MEDIA_TYPE',
+      'INTERNAL_ERROR',
+    ]) {
+      expect(output).toContain(code);
+    }
+    expect(output).not.toContain('unknownSource');
+    await expect(service.generateFromApp(http({ controllers }), options)).rejects.toThrow(
+      /Unknown response from errorHandler:DefaultErrorHandler/,
+    );
+  },
+  portableTestTimeout,
+);

@@ -1,4 +1,8 @@
-import type { TypedResponse as ReplyData, RequestBodyAccessor } from '@zeltjs/core';
+import type {
+  TypedResponse as ReplyData,
+  RequestBodyAccessor,
+  StrictErrorHandler,
+} from '@zeltjs/core';
 import { response } from '@zeltjs/core';
 import { hc } from 'hono/client';
 import type { TypedResponse } from 'hono/types';
@@ -108,6 +112,29 @@ type ValidatedClient = ReturnType<
 >;
 
 describe('validated route response status', () => {
+  it('preserves request errors with no unknown responses for a strict endpoint', () => {
+    type App = BuildAppType<
+      [
+        Route<
+          'POST',
+          '/validated',
+          ValidatedHandler,
+          [],
+          [['StrictErrorHandler', StrictErrorHandler['onError']]],
+          'none',
+          true
+        >,
+      ]
+    >;
+    type Client = ReturnType<typeof hc<App>>;
+    type Result = Awaited<ReturnType<Client['validated']['$post']>>;
+    expectTypeOf<Result['status']>().toEqualTypeOf<201 | 400 | 415 | 500>();
+    expectTypeOf<UnknownResponses<App>>().toBeNever();
+    expectTypeOf<ErrorResponses<App>['body']['code']>().toEqualTypeOf<
+      'VALIDATION_FAILED' | 'BAD_REQUEST' | 'UNSUPPORTED_MEDIA_TYPE' | 'INTERNAL_ERROR'
+    >();
+  });
+
   it('includes validation error status in typed client response', () => {
     type Response = Awaited<ReturnType<ValidatedClient['validated']['$post']>>;
 

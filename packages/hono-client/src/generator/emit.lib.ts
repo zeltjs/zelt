@@ -23,6 +23,11 @@ const renderImport = (distDir: string, c: SourceBinding): string => {
   return `import type { ${binding} } from '${c.source.specifier ?? toRelativeImport(distDir, c.source.filePath)}';`;
 };
 
+const renderReach = (plan: ResponsePlan) =>
+  plan.requestErrors && plan.fallback !== 'controller'
+    ? `'${plan.fallback}', true`
+    : `'${plan.fallback}'`;
+
 const renderRouteLine = (ctx: EmitContext, c: ControllerWithSource, r: RouteInfo): string => {
   const binding = (cls: ControllerClass) => ctx.dependencies?.get(cls)?.name ?? cls.name;
   const methods = (classes: readonly ControllerClass[], method: string) =>
@@ -32,7 +37,7 @@ const renderRouteLine = (ctx: EmitContext, c: ControllerWithSource, r: RouteInfo
   const plan = ctx.plans?.get(r);
   const extra =
     plan && (plan.middlewares.length || plan.handlers.length || plan.fallback !== 'controller')
-      ? `, ${methods(plan.middlewares, 'use')}, ${methods(plan.handlers, 'onError')}, '${plan.fallback}'`
+      ? `, ${methods(plan.middlewares, 'use')}, ${methods(plan.handlers, 'onError')}, ${renderReach(plan)}`
       : '';
   return `  Route<'${r.method}', '${r.fullPath}', typeof ${c.name}.prototype.${r.methodName}${extra}>,`;
 };

@@ -4,5 +4,7 @@ export { getRequestContext, requestContext, setRequestContext } from './request-
 export type { ValidationFailedContext } from './validated.exceptions';
 export {
   AsyncValidationUnsupportedException,
+  BadRequestException,
+  UnsupportedMediaTypeException,
   ValidationFailedException,
 } from './validated.exceptions';

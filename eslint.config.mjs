@@ -241,21 +241,30 @@ export default tseslint.config(
   },
   {
     name: 'boundary/http-exception',
-    // Forbid direct HTTPException — use defineHttpException in *.exceptions.ts instead
     files: ['packages/**/*.{ts,tsx}'],
     ignores: [
       ...TEST_FILES,
       ...TEST_FIXTURE_FILES,
-      '**/errors/**',
-      '**/define-http-exception.lib.ts',
-      '**/*.exceptions.ts',
+      'packages/core/src/kernel/errors/define-http-exception.lib.ts',
+      // These constructors remain available for applications that throw HTTPException.
+      'packages/auth-jwt/src/jwt.exceptions.ts',
+      'packages/rate-limit/src/rate-limit.exceptions.ts',
     ],
     rules: {
       'no-restricted-syntax': [
         'error',
         {
-          selector: 'NewExpression[callee.name="HTTPException"]',
-          message: 'Use defineHttpException() in *.exceptions.ts instead of direct HTTPException',
+          selector: [
+            'NewExpression[callee.name=/^(HTTPException|UnauthorizedException|RateLimitExceededException|RateLimitUnavailableException)$/]',
+            'CallExpression[callee.name="defineHttpException"]',
+            'ImportSpecifier[imported.name=/^(defineHttpException|UnauthorizedException|RateLimitExceededException|RateLimitUnavailableException)$/]',
+            'ImportSpecifier[imported.name="HTTPException"]:not([local.name="HTTPException"])',
+            'MemberExpression[property.name=/^(HTTPException|defineHttpException|UnauthorizedException|RateLimitExceededException|RateLimitUnavailableException)$/]',
+            'ClassDeclaration[superClass.name="HTTPException"]',
+            'ClassExpression[superClass.name="HTTPException"]',
+          ].join(', '),
+          message:
+            'Return typed HttpReply values from Zelt features. HTTPException is for application code.',
         },
       ],
     },

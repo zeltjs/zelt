@@ -5,6 +5,7 @@ import {
   getExportedType,
 } from '@zeltjs/decorator-metadata/inspect';
 import { match } from 'ts-pattern';
+import { StrictErrorHandler } from '../features/http/error/strict.error-handler';
 import type { HttpReplyFormat } from '../features/http/response/http-reply.types';
 import { routeResponseSources } from '../features/http/route-responses.feature';
 import type { ResolvedRoute } from '../features/http/routing';
@@ -189,6 +190,7 @@ export type ResponsePlan = {
   readonly middlewares: readonly Sources['middlewares'][number]['middleware'][];
   readonly handlers: readonly Handler[];
   readonly fallback: 'controller' | 'middleware' | 'none';
+  readonly requestErrors: boolean;
 };
 type Failure = { ok: false; message: string };
 type PlanResult = { ok: true; value: ResponsePlan } | Failure;
@@ -202,7 +204,7 @@ const chainReader =
   async (
     groups: Sources['errorHandlers'],
     handlers: Set<Handler>,
-  ): Promise<Failure | { ok: true; fallback: boolean }> => {
+  ): Promise<Failure | { ok: true; fallback: boolean; requestErrors: boolean }> => {
     for (const group of groups) {
       for (const cls of group) {
         const type = await methods.returns(cls, 'onError');
@@ -211,10 +213,10 @@ const chainReader =
         if (!(type.flags & (cached.ts.TypeFlags.Void | cached.ts.TypeFlags.Undefined)))
           handlers.add(cls);
         if (!cached.checker.isTypeAssignableTo(cached.checker.getUndefinedType(), type))
-          return { ok: true, fallback: false };
+          return { ok: true, fallback: false, requestErrors: cls === StrictErrorHandler };
       }
     }
-    return { ok: true, fallback: true };
+    return { ok: true, fallback: true, requestErrors: true };
   };
 
 export const createResponsePlanner = (cached?: CachedProgram, context: SourceContext = {}) =>
@@ -229,10 +231,12 @@ const responsePlan = (
   sources: Sources,
   handlers: readonly Handler[],
   fallback: ResponsePlan['fallback'],
+  requestErrors = true,
 ): ResponsePlan => ({
   middlewares: sources.middlewares.map((m) => m.middleware),
   handlers,
   fallback,
+  requestErrors,
 });
 
 const plannerFor = (cached: CachedProgram, methods: Methods) => {
@@ -248,7 +252,10 @@ const plannerFor = (cached: CachedProgram, methods: Methods) => {
       if (!result.ok) return result;
       if (result.fallback && !controller.fallback) fallback = 'middleware';
     }
-    return { ok: true, value: responsePlan(sources, [...handlers], fallback) };
+    return {
+      ok: true,
+      value: responsePlan(sources, [...handlers], fallback, controller.requestErrors),
+    };
   };
 };
 
@@ -288,7 +295,7 @@ const readPlan = (cached: CachedProgram, methods: Methods) => {
     if (!other.ok) return other;
     value.push(...other.value);
     if (
-      plan.fallback === 'controller' &&
+      plan.requestErrors &&
       signature
         .getParameters()
         .some((param) =>

@@ -62,6 +62,10 @@ Returned when an unhandled error occurs (status 500):
 
 In development mode (`NODE_ENV=development`), the actual error message is included for debugging.
 
+## Returning only 500 for unhandled errors
+
+With `http({ errorHandlers: [StrictErrorHandler] })`, an unhandled `HTTPException` returns 500 with `INTERNAL_ERROR`. Its custom status, body and headers are discarded. Request parsing and validation still return 400 or 415. Register custom handlers before `StrictErrorHandler` because later handlers and parent modules will not receive the error.
+
 ## Throwing HTTPExceptions
 
 Use Zelt's `HTTPException` to throw HTTP errors by specifying a status code and either a message or a custom response.
@@ -366,4 +370,4 @@ type LifecycleStateErrorContext = {
 
 `@Authorized()` and `JwtMiddleware` return 401 directly. With roles, `@Authorized` can also return 403. `RateLimitMiddleware` returns 429 or 503. These replies bypass error handlers. To customize them, use the authentication or rate limit service in your own middleware.
 
-Exceptions travel from child to parent, in registration order within each module. Signal decline from `onError()` by returning `undefined`; generators include the next handler while the return type of `onError()` allows `undefined`. Conditional rethrows (`throw`) inside `onError()` do not appear in TypeScript return types and are outside static contract inference (only an unconditional `never` return skips subsequent handlers in the same module). Reaching the default handler adds a typed 500 and an opaque branch for `HTTPException`. Generators include 400 for validation or parsing failures and 415 for unsupported media only when a controller parameter exposes `request(schema)` (for example, `create(req = request(Order))`) and controller exceptions can reach the default handler. Calling `request(schema)` only inside the method still validates at runtime, but the signature does not expose those errors. If a terminal handler maps them to 422, the generated contract uses that status instead. To close the chain, return a typed reply such as `response().status(500).json(...)` on every branch and let TypeScript infer the return type.
+Exceptions travel from child to parent, in registration order within each module. Signal decline from `onError()` by returning `undefined`; generators include the next handler while the return type of `onError()` allows `undefined`. Conditional rethrows (`throw`) inside `onError()` do not appear in TypeScript return types and are outside static contract inference (only an unconditional `never` return skips subsequent handlers in the same module). Reaching the default handler adds a typed 500 and an opaque branch for `HTTPException`. Generators include 400 for validation or parsing failures and 415 for unsupported media only when a controller parameter exposes `request(schema)` (for example, `create(req = request(Order))`) and controller exceptions can reach either the default handler or `StrictErrorHandler`. Calling `request(schema)` only inside the method still validates at runtime, but the signature does not expose those errors. If a terminal handler maps them to 422, the generated contract uses that status instead. To close the chain, return a typed reply such as `response().status(500).json(...)` on every branch and let TypeScript infer the return type.

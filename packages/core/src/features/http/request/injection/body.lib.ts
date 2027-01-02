@@ -6,7 +6,7 @@ import {
   setInternal,
   ZeltContextNotAvailableError,
 } from '../../../../kernel';
-import { BadRequestException, UnsupportedMediaTypeException } from '../../http.exceptions';
+import { BadRequestException, UnsupportedMediaTypeException } from '../validated.exceptions';
 
 type FormBody = Record<string, string | File | (string | File)[]>;
 

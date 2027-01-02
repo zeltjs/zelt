@@ -8,16 +8,19 @@ import {
   createApp,
   ErrorHandler,
   Get,
+  HTTPException,
   http,
   Middleware,
   MiddlewareWithOptions,
   middlewareOptions,
+  Post,
   RoleMiddleware,
   request,
   resolveRoutes,
   response,
   SecureHeadersMiddleware,
   SkipMiddleware,
+  StrictErrorHandler,
   setUser,
   UseMiddleware,
   withResponseHeaders,
@@ -507,4 +510,64 @@ it('preserves a response from another constructor across all HTTP boundaries', a
   expect(
     withResponseHeaders(foreign(), (headers) => headers.set('X-Test', 'ok')).headers.get('X-Test'),
   ).toBe('ok');
+});
+
+it('keeps request failures typed while limiting unhandled exceptions to 500 only in strict modules', async () => {
+  @Controller('/')
+  class Commands {
+    @Post('/body')
+    async create(
+      req = request({
+        '~standard': {
+          version: 1,
+          vendor: 'test',
+          validate: () => ({ issues: [{ message: 'invalid' }] }),
+        },
+      }),
+    ) {
+      return await req.body();
+    }
+
+    @Get('/conflict')
+    conflict() {
+      throw new HTTPException(409, {
+        res: Response.json({ code: 'CONFLICT' }, { headers: { 'x-test': 'custom' } }),
+      });
+    }
+  }
+
+  const app = await createApp([
+    http({
+      children: [
+        http({ path: '/default', controllers: [Commands] }),
+        http({ path: '/strict', controllers: [Commands], errorHandlers: [StrictErrorHandler] }),
+      ],
+    }),
+  ]).createRuntime();
+  onTestFinished(() => app.shutdown());
+  const fetch = (path: string, init?: RequestInit) =>
+    app.http.fetch(new Request(`http://localhost${path}`, init));
+  for (const prefix of ['/default', '/strict']) {
+    for (const [body, type, status, code] of [
+      ['{', 'application/json', 400, 'BAD_REQUEST'],
+      ['{}', 'application/json', 400, 'VALIDATION_FAILED'],
+      ['text', 'text/plain', 415, 'UNSUPPORTED_MEDIA_TYPE'],
+    ] as const) {
+      const result = await fetch(`${prefix}/body`, {
+        method: 'POST',
+        body,
+        headers: { 'content-type': type },
+      });
+      expect(result.status).toBe(status);
+      expect(await result.json()).toMatchObject({ code });
+    }
+  }
+  const normal = await fetch('/default/conflict');
+  expect(normal.status).toBe(409);
+  expect(normal.headers.get('x-test')).toBe('custom');
+  expect(await normal.json()).toEqual({ code: 'CONFLICT' });
+  const strict = await fetch('/strict/conflict');
+  expect(strict.status).toBe(500);
+  expect(strict.headers.has('x-test')).toBe(false);
+  expect(await strict.json()).toMatchObject({ code: 'INTERNAL_ERROR' });
 });

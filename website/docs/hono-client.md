@@ -260,4 +260,14 @@ export type OnlyCodedErrors = AssertNever<
 >;
 ```
 
-The default handler passes through `HTTPException` responses, so it fails the first check. Register an [error handler](./error-handling.md) that returns a typed reply for every exception in a strict module.
+The default handler can return any response supplied by an `HTTPException`, so it fails the first check. If your module does not use that feature, register `StrictErrorHandler` last in its [error handler](./error-handling.md) list.
+
+```ts
+import { http, StrictErrorHandler } from '@zeltjs/core';
+
+export const api = http({
+  errorHandlers: [StrictErrorHandler],
+});
+```
+
+Input errors from `request(schema)` keep their 400 and 415 responses. Other unhandled exceptions, including `HTTPException`, return 500 with `INTERNAL_ERROR`. The generator still rejects unknown responses returned directly by controllers or middleware when `strict: true`.

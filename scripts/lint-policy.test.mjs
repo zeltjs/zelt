@@ -21,6 +21,8 @@ test('the workspace lint policy detects DI, boundary and unsafe conversion viola
     inject(OtherConfig);
     new Error('raw');
     new HTTPException();
+    defineHttpException('Oops', 400);
+    new core.HTTPException();
     const value = input as string;
     function narrow(input: unknown): string;
     function narrow(input: unknown): unknown { return input; }
@@ -31,7 +33,9 @@ test('the workspace lint policy detects DI, boundary and unsafe conversion viola
     '--config', join(workspace, 'eslint.config.mjs'), '-f', 'json', 'packages/core/src/wrong.ts',
   ], { cwd, encoding: 'utf8', timeout: 60000 });
   assert.equal(result.status, 1, result.stderr + result.stdout);
-  const codes = new Set(JSON.parse(result.stdout)[0].messages.map(({ ruleId }) => ruleId));
+  const messages = JSON.parse(result.stdout)[0].messages;
+  assert.equal(messages.filter(({ ruleId }) => ruleId === 'no-restricted-syntax').length, 3);
+  const codes = new Set(messages.map(({ ruleId }) => ruleId));
   for (const code of [
     'zelt/double-dot-naming', 'zelt/decorator-file-naming', 'zelt/config-di-scope',
     'zelt/no-generic-error-constructor', 'zelt/no-overload-cast', '@9wick/strict-type-rules/no-as-assertion',
