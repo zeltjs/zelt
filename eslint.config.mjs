@@ -105,8 +105,7 @@ export default tseslint.config(
   ...strictTypes.configs.barrel,
   {
     rules: {
-      // Traversing workspace dependencies makes each lint task depend on their built JS.
-      'import-x/no-cycle': ['error', { ignoreExternal: true }],
+      'import-x/no-cycle': 'off',
     },
   },
 

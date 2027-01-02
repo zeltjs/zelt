@@ -16,7 +16,7 @@
     "lint": "vp run --cache @zeltjs/eslint-plugin#build && pnpm run lint:built",
     "lint:built": "vp run --concurrency-limit 2 lint-workspace",
     "lint:core-layers": "depcruise --config dependency-cruiser.config.cjs --output-type err packages/core/src",
-    "lint:cycle": "madge --circular --extensions ts --exclude '/[.](typebuild|artifacts)/' packages/",
+    "lint:cycle": "node scripts/lint-cycle.mjs",
     "lint:fix": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js . --fix && oxlint . --fix",
     "knip": "knip",
     "codepolicy": "time codepolicy --filter=all 2>&1 | tee codepolicy.log",
