@@ -107,8 +107,8 @@ importers:
         specifier: 1.2.16
         version: 1.2.16
       throw-trace:
-        specifier: 0.2.1-beta.0
-        version: 0.2.1-beta.0
+        specifier: 0.2.1-beta.1
+        version: 0.2.1-beta.1
       tsdown:
         specifier: 0.23.4
         version: 0.23.4(oxc-resolver@11.24.2)(tsx@4.23.15)(typescript@6.0.3)(unrun@0.2.37(synckit@0.11.13))
@@ -11784,8 +11784,8 @@ packages:
     peerDependencies:
       tslib: ^2
 
-  throw-trace@0.2.1-beta.0:
-    resolution: {integrity: sha512-WEOkegLIq9jtPcDeg1C/Vw4bhY63yfCppWe0Xh0SQcZ1LK8BKvIWhTir95qkzmrLyIfipd1k/cXeN/Ii/6EM7w==}
+  throw-trace@0.2.1-beta.1:
+    resolution: {integrity: sha512-cGUXiDmC28yznxC3QAsENZv0Ekn5VIrsoBzlgBkvAzHxH7PCSt1fTXg2cQQjOsMiHlzhxsPQnRCrnuLRvK/9cg==}
     engines: {node: '>=18'}
     cpu: [x64, arm64]
     os: [linux, darwin, win32]
@@ -25129,7 +25129,7 @@ snapshots:
     dependencies:
       tslib: 2.9.1
 
-  throw-trace@0.2.1-beta.0: {}
+  throw-trace@0.2.1-beta.1: {}
 
   thunky@1.1.0: {}
 
