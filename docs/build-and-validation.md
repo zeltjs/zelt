@@ -97,7 +97,11 @@ before bundling. The CLI copies the UI during its build so that a restored CLI
 contains the same assets as a clean build.
 
 `pnpm format:check` runs Biome. `pnpm lint` builds the local plugin and runs
-ESLint, Oxlint and the core layer check. Precommit checks staged files without
+ESLint in a separate process for each package and example. Vite+ caches these
+checks independently and runs up to two at once. Each process starts at the
+workspace root so the same ESLint overrides apply. A final pass covers files
+outside those directories, followed by workspace-wide Oxlint and the core layer
+check. Precommit checks staged files without
 rewriting them. Vite+ schedules the existing checks. Run
 `pnpm exec vp run --dry-run validation` to inspect which checks will run
 again and `pnpm exec vp run --dry-run suite` for the Vitest suite.
