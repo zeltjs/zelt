@@ -52,11 +52,12 @@ describe('DefaultErrorHandler', () => {
   describe('HTTP and request errors', () => {
     it('preserves application checks for HTTP errors and custom exception identity', async () => {
       const Conflict = defineHttpException('Conflict', 409, () => 'conflict');
+      // @ts-expect-error JavaScript callers cannot override a request error's fixed status.
       const error = new BadRequestException({ reason: 'bad' }, { status: 422 });
       expect(error).toBeInstanceOf(HTTPException);
       expect(error).not.toBeInstanceOf(Conflict);
       const result = handler.onError(error, dummyContext);
-      expect(result.status).toBe(422);
+      expect(result.status).toBe(400);
       if (result instanceof Response) {
         expect(await result.json()).toEqual({ code: 'BAD_REQUEST', message: 'bad' });
       }

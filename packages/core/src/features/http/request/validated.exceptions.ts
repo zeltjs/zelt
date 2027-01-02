@@ -48,13 +48,9 @@ export const UnsupportedMediaTypeException = /* @__PURE__ */ defineRequestError(
       .json({ code: 'UNSUPPORTED_MEDIA_TYPE' as const, message }),
 );
 
-const isRequestError = (error: Error) =>
-  error instanceof BadRequestException ||
-  error instanceof UnsupportedMediaTypeException ||
-  error instanceof ValidationFailedException ||
-  error instanceof AsyncValidationUnsupportedException;
-
 export const requestErrorReply = (error: Error) => {
-  if (isRequestError(error) && error.reply.status !== 500) return error.reply;
+  if (error instanceof BadRequestException) return error.reply;
+  if (error instanceof UnsupportedMediaTypeException) return error.reply;
+  if (error instanceof ValidationFailedException) return error.reply;
   return undefined;
 };
