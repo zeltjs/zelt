@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
@@ -13,33 +13,19 @@ import { graphqlDrizzleSetup } from './graphql-drizzle-setup.lib';
 import { createTwoslashDiskOptions } from './twoslash-disk.lib';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// src/twoslash -> website -> repo root
-const rootDir = path.resolve(__dirname, '../../..');
+const websiteDir = path.resolve(__dirname, '../..');
+const rootDir = path.dirname(websiteDir);
 const tsLibDirectory = path.resolve(rootDir, 'node_modules/typescript/lib');
-
-// Resolve a third-party package's types through pnpm's content-addressed store
-// by prefix instead of hard-coding the (peer-hashed) version directory. The
-// hard-coded path drifts on every dependency bump and only happens to resolve
-// in a non-clean node_modules, which silently breaks type-checking on a fresh
-// install (CI, new worktree).
-const pnpmModulesDir = path.join(rootDir, 'node_modules/.pnpm');
-const pnpmEntries = existsSync(pnpmModulesDir) ? readdirSync(pnpmModulesDir) : [];
-const pnpmTypes = (prefix: string, subpath: string): string[] => {
-  const match = pnpmEntries
-    .filter((dir) => dir.startsWith(prefix))
-    .sort()
-    .pop();
-  return match ? [`./node_modules/.pnpm/${match}/node_modules/${subpath}`] : [];
-};
 
 /**
  * Shared Twoslash options used both by the Docusaurus build (to render
- * type-checked code blocks) and by `scripts/typecheck-docs.ts` (to fail CI
+ * type-checked code blocks) and by `scripts/typecheck-docs.mts` (to fail CI
  * when a doc snippet stops type-checking). Keeping a single definition prevents
  * the compilerOptions/paths from drifting between rendering and verification.
  */
 const twoslashOptions = {
-  vfsRoot: rootDir,
+  // Resolve snippet imports from the website’s direct dependencies.
+  vfsRoot: websiteDir,
   tsLibDirectory,
   compilerOptions: {
     // module: ESNext + moduleResolution: Bundler — matches how the docs are
@@ -55,9 +41,6 @@ const twoslashOptions = {
     esModuleInterop: true,
     skipLibCheck: true,
     baseUrl: rootDir,
-    // @zeltjs/* packages: resolved via explicit paths because pnpm's strict
-    // node_modules structure doesn't work with Twoslash VFS.
-    // Corresponding devDependencies in package.json ensure nx builds them first.
     paths: {
       '@zeltjs/core/async-context': ['./packages/core/dist/async-context/index.d.ts'],
       '@zeltjs/adapter-tinyjs/renderer': ['./packages/adapter-tinyjs/dist/renderer/index.d.ts'],
@@ -78,23 +61,6 @@ const twoslashOptions = {
       '@zeltjs/testing/bun': ['./packages/testing/dist/adapters/bun.d.ts'],
       '@zeltjs/testing/node': ['./packages/testing/dist/adapters/node.d.ts'],
       '@zeltjs/*': ['./packages/*/dist/index.d.ts'],
-      valibot: pnpmTypes('valibot@', 'valibot/dist/index.d.mts'),
-      hono: pnpmTypes('hono@', 'hono/dist/types/index.d.ts'),
-      'hono/*': pnpmTypes('hono@', 'hono/dist/types/*.d.ts'),
-      ioredis: pnpmTypes('ioredis@', 'ioredis/built/index.d.ts'),
-      bullmq: pnpmTypes('bullmq@', 'bullmq/dist/esm/index.d.ts'),
-      'drizzle-orm': pnpmTypes('drizzle-orm@', 'drizzle-orm/index.d.ts'),
-      // drizzle-metadata/register augments modules such as 'drizzle-orm/table', which are files.
-      'drizzle-orm/*': [
-        ...pnpmTypes('drizzle-orm@', 'drizzle-orm/*/index.d.ts'),
-        ...pnpmTypes('drizzle-orm@', 'drizzle-orm/*.d.ts'),
-      ],
-      'drizzle-metadata': pnpmTypes('drizzle-metadata@', 'drizzle-metadata/dist/index.d.ts'),
-      'drizzle-metadata/register': pnpmTypes(
-        'drizzle-metadata@',
-        'drizzle-metadata/dist/register.d.ts',
-      ),
-      postgres: pnpmTypes('postgres@', 'postgres/types/index.d.ts'),
     },
   },
 } satisfies CreateTwoslashOptions;

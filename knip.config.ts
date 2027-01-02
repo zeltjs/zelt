@@ -173,7 +173,7 @@ const config: KnipConfig = {
         'src/twoslash/*.ts',
         'scripts/check-doc-slugs.ts',
         'scripts/extract-doc-tests.ts',
-        'scripts/typecheck-docs.ts',
+        'scripts/typecheck-docs.mts',
         'scripts/check-example-excerpts.ts',
         // Localized content is discovered by the Docusaurus i18n filesystem
         // convention; knip's docusaurus plugin only lists {blog,docs}/**/*.mdx
@@ -218,6 +218,8 @@ const config: KnipConfig = {
         'docusaurus-plugin-llms',
         'drizzle-metadata',
         'drizzle-orm',
+        'hono',
+        'ioredis',
         'postgres',
         'prism-react-renderer',
         'shiki',
