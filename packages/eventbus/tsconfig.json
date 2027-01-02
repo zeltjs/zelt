@@ -12,16 +12,5 @@
     "types": ["node"],
     "emitDeclarationOnly": true
   },
-  "references": [
-    {
-      "path": "../core"
-    },
-    {
-      "path": "../redis"
-    },
-    {
-      "path": "../testing"
-    }
-  ],
   "include": ["src/**/*"]
 }

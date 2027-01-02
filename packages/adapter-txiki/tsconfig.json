@@ -12,10 +12,5 @@
     "types": ["@txikijs/types"],
     "emitDeclarationOnly": true
   },
-  "include": ["src/**/*"],
-  "references": [
-    {
-      "path": "../core"
-    }
-  ]
+  "include": ["src/**/*"]
 }

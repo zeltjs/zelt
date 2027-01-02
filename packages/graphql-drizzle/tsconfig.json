@@ -12,19 +12,5 @@
     "types": ["node"],
     "emitDeclarationOnly": true
   },
-  "include": ["src/**/*"],
-  "references": [
-    {
-      "path": "../cli"
-    },
-    {
-      "path": "../core"
-    },
-    {
-      "path": "../db"
-    },
-    {
-      "path": "../graphql"
-    }
-  ]
+  "include": ["src/**/*"]
 }

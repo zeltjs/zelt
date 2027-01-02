@@ -12,13 +12,5 @@
     "types": ["node"],
     "emitDeclarationOnly": true
   },
-  "include": ["src/**/*"],
-  "references": [
-    {
-      "path": "../core"
-    },
-    {
-      "path": "../openapi"
-    }
-  ]
+  "include": ["src/**/*"]
 }

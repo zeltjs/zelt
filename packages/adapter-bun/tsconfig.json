@@ -12,10 +12,5 @@
     "types": ["bun"],
     "emitDeclarationOnly": true
   },
-  "include": ["src/**/*"],
-  "references": [
-    {
-      "path": "../core"
-    }
-  ]
+  "include": ["src/**/*"]
 }

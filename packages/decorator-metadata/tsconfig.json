@@ -12,10 +12,5 @@
     "types": ["node"],
     "emitDeclarationOnly": true
   },
-  "references": [
-    {
-      "path": "../unsafe-type-lib"
-    }
-  ],
   "include": ["src/**/*"]
 }

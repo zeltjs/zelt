@@ -11,19 +11,42 @@ const suites = globSync(['packages/*/vitest.config.*', 'examples/*/vitest.config
   .sort()
   .map((file) => `vitest run --root '${dirname(file)}'`);
 
+// Run from the root so every process uses the same file patterns and rule overrides.
+const eslint = 'node --max-old-space-size=3072 ./node_modules/eslint/bin/eslint.js';
+const lintRoots = ['packages', 'examples'];
+const lintTasks = Object.fromEntries(
+  globSync(
+    lintRoots.map((root) => `${root}/*/`),
+    { cwd: import.meta.dirname },
+  )
+    .sort()
+    .map((dir) => [
+      `lint-${dir.replace('/', '-')}`,
+      workspaceCheckTask(`${eslint} --no-error-on-unmatched-pattern '${dir}'`),
+    ]),
+);
+
 export default defineConfig({
   run: {
     tasks: {
+      ...lintTasks,
+      'lint-workspace': {
+        ...workspaceCheckTask([
+          `${eslint} . ${lintRoots.map((root) => `--ignore-pattern '${root}/*/'`).join(' ')}`,
+          'oxlint .',
+          'pnpm lint:core-layers',
+        ]),
+        dependsOn: Object.keys(lintTasks),
+      },
       validation: {
         ...workspaceCheckTask([
-          'pnpm run lint:built',
           'pnpm test:runtime-contracts',
           'pnpm verify-dist:runtime-contracts',
           'pnpm --filter website verify:docs',
           'pnpm verify-dist',
           'pnpm verify-dist:tree-shaking',
         ]),
-        dependsOn: ['cold-cli', 'source-analysis'],
+        dependsOn: ['cold-cli', 'source-analysis', 'lint-workspace'],
       },
       'source-analysis': workspaceCheckTask(['pnpm lint:cycle', 'pnpm throw-trace']),
       suite: workspaceCheckTask(suites),

@@ -15,13 +15,5 @@
     },
     "emitDeclarationOnly": true
   },
-  "include": ["src/**/*"],
-  "references": [
-    {
-      "path": "../core"
-    },
-    {
-      "path": "../kv"
-    }
-  ]
+  "include": ["src/**/*"]
 }

@@ -12,22 +12,5 @@
     "types": ["node"],
     "emitDeclarationOnly": true
   },
-  "include": ["src/**/*"],
-  "references": [
-    {
-      "path": "../cli"
-    },
-    {
-      "path": "../core"
-    },
-    {
-      "path": "../adapter-node"
-    },
-    {
-      "path": "../testing"
-    },
-    {
-      "path": "../decorator-metadata"
-    }
-  ]
+  "include": ["src/**/*"]
 }

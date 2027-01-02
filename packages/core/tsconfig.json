@@ -12,13 +12,5 @@
     "types": ["node"],
     "emitDeclarationOnly": true
   },
-  "include": ["src/**/*"],
-  "references": [
-    {
-      "path": "../decorator-metadata"
-    },
-    {
-      "path": "../unsafe-type-lib"
-    }
-  ]
+  "include": ["src/**/*"]
 }
