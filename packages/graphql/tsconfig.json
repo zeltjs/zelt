@@ -13,16 +13,5 @@
     "types": ["node"],
     "emitDeclarationOnly": true
   },
-  "include": ["src/**/*"],
-  "references": [
-    {
-      "path": "../cli"
-    },
-    {
-      "path": "../core"
-    },
-    {
-      "path": "../decorator-metadata"
-    }
-  ]
+  "include": ["src/**/*"]
 }

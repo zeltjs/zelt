@@ -12,19 +12,5 @@
     "types": ["node"],
     "emitDeclarationOnly": true
   },
-  "references": [
-    {
-      "path": "../core"
-    },
-    {
-      "path": "../kv"
-    },
-    {
-      "path": "../validator-valibot"
-    },
-    {
-      "path": "../testing"
-    }
-  ],
   "include": ["src/**/*"]
 }

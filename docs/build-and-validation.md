@@ -1,6 +1,6 @@
 # Build and validation contracts
 
-- `tsdown` owns published `dist/` files. TypeScript project-reference checking
+- `tsdown` owns published `dist/` files. Incremental TypeScript checking
   writes declarations and incremental state to `.typebuild/` only.
 - Typechecking runs after distribution builds and checks each project source.
   Consumer checks use the public declarations installed from distribution artifacts.
@@ -46,8 +46,8 @@ and distributions, mode transitions, workspace and installed package resolution,
 and failure propagation. Existing source, consumer, distribution, documentation,
 lint, exception, snapshot, and runtime checks remain in the validation entry point.
 
-TypeScript references include workspace test dependencies so incremental checking
-tracks their changes. `auth-session` maps its own public name to `src/index.ts`
+TypeScript tracks imported declarations for both source and tests.
+`auth-session` maps its own public name to `src/index.ts`
 while checking source: this preserves declaration merging in its tests after the
 compiler output is moved away from the published entry. Consumer checks still
 resolve the packaged declarations without that source mapping.
@@ -84,14 +84,11 @@ input. The no-emit Studio UI project explicitly enables incremental checking so
 TypeScript retains semantic state instead of expecting nonexistent JavaScript
 outputs on every invocation.
 
-Project ordering and task reuse belong to Vite+. Each package's checker runs the
-TypeScript program with `--project --incremental`, rather than nesting `--build`
-orchestrators. A regression fixture verifies that changing only an imported
-published declaration still invalidates checking. `tsc --build` can otherwise
-report the consumer up to date because its referenced `.typebuild` declaration
-has not changed. The root command derives its project selection from the existing
-root `tsconfig.json` references, preserving the inspection scope. Run
-`pnpm typecheck` to build prerequisites and check that scope.
+Vite+ orders tasks using workspace package dependencies. `pnpm typecheck`
+builds prerequisites and runs each available `@zeltjs/*` typecheck task.
+Precommit includes `@examples/*` after building the workspace. Each package
+runs TypeScript with `--project --incremental`. A regression fixture verifies
+that changing only an imported published declaration invalidates checking.
 
 `pnpm build` runs package, example and website builds in dependency order.
 For a single package and its dependencies use
@@ -135,7 +132,7 @@ and source visibility. UI tests only consume the snapshot.
 ### 守るべき不変条件
 
 1. **L1 と L2 の単方向分離と自出力の非入力化**: L1 タスクキャッシュは L2 キャッシュおよび自タスクの出力ディレクトリ（`dist/`・`build/`・`.typebuild/`）を「入力」にしない（前回実行の残りや L2 の差分が L1 の指紋を変えてはならない）。またディレクトリ単位の除外は親ディレクトリの `readdir` 変化も防ぐため、ディレクトリ本体（`!dir`）と配下（`!dir/**`）の両方を除外する。L1 の「出力」には成果物だけを保存し、L2 専用ディレクトリをアーカイブしない。L2 や独自出力を持つコマンドを L1 でキャッシュする場合は、`package.json` スクリプトの無防備な `--cache` ではなく、`vite.config` のタスク定義で共通契約（`scripts/vite-tasks.mjs`）を宣言する。
-2. **TypeScript `.typebuild/` の自己除外と上流追跡**: 各パッケージの `typecheck` タスクは自パッケージの `.typebuild/**` と全パッケージの `.tsbuildinfo` を L1 入力から除外し、上流パッケージの `.typebuild/*.d.ts` および `dist/*.d.ts` の変更は正当な入力として追跡する。`composite` パッケージは `.typebuild/**` を L1 出力として復元し、`noEmit` パッケージ（`studio-ui`）は L1 出力を空にする。
+2. **TypeScript `.typebuild/` の自己除外と上流追跡**: 各パッケージの `typecheck` タスクは自パッケージの `.typebuild/**` と全パッケージの `.tsbuildinfo` を L1 入力から除外し、実際に読み込む上流パッケージの `dist/*.d.ts` やソースの変更は正当な入力として追跡する。`composite` パッケージは `.typebuild/**` を L1 出力として復元し、`noEmit` パッケージ（`studio-ui`）は L1 出力を空にする。
 3. **Scratch の `.tmp/` 一本化**: テストや検証スクリプトはルート直下や独自名の隠しディレクトリ（`./data/`、`website/.generated/` 等）に作業ファイルを作らない。パッケージ固有の `node_modules` 解決が必要な場合も、そのパッケージ配下の `.tmp/` を使う。
 4. **Worktree 間共有（`worktree-cache-copy`）のリロケート可能性基準**:
    - L1 の正しさをコピー元 worktree の一致に依存させない（不変条件 1 が守られていれば、別 worktree 由来でも L1 は壊れない）。

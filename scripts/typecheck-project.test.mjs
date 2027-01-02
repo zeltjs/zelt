@@ -27,7 +27,6 @@ test('project checking invalidates warm results when imported distribution types
         rootDir: 'src', outDir: '.typebuild', tsBuildInfoFile: '.typebuild/.tsbuildinfo',
       },
       include: ['src'],
-      ...(name === 'consumer' ? { references: [{ path: '../producer' }] } : {}),
     });
   }
   const published = join(root, 'producer', 'dist', 'index.d.ts');

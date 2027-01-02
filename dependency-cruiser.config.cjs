@@ -78,9 +78,6 @@ module.exports = {
     exclude: {
       path: '\\.test\\.ts$',
     },
-    tsConfig: {
-      fileName: 'tsconfig.json',
-    },
     tsPreCompilationDeps: true,
   },
 };

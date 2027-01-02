@@ -12,16 +12,5 @@
     "erasableSyntaxOnly": false,
     "emitDeclarationOnly": true
   },
-  "include": ["src/**/*"],
-  "references": [
-    {
-      "path": "../core"
-    },
-    {
-      "path": "../decorator-metadata"
-    },
-    {
-      "path": "../eventbus"
-    }
-  ]
+  "include": ["src/**/*"]
 }
