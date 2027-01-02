@@ -64,7 +64,7 @@
     "oxlint": "1.90.0",
     "precommit-verify": "0.1.9",
     "rolldown": "1.2.16",
-    "throw-trace": "0.2.1-beta.1",
+    "throw-trace": "0.2.1-beta.2",
     "tsdown": "0.23.4",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1",
